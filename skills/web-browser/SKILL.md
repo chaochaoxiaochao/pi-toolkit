@@ -1,6 +1,6 @@
 ---
 name: web-browser
-description: "Automate and interact with web pages through Chrome or Chromium using the Chrome DevTools Protocol (CDP): navigate, click, fill forms, inspect content, take screenshots, and debug console or network activity. Use when an agent needs a real browser. Supports common macOS/Linux installs and Windows Chrome from WSL. Prefer headless Chrome unless visible browser interaction is required."
+description: "Automate and inspect web pages in Chrome or Chromium through CDP. Use when a task requires real-browser navigation, interaction, screenshots, or console and network debugging."
 license: Apache-2.0; see LICENSE
 ---
 

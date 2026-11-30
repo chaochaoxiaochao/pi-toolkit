@@ -1,6 +1,6 @@
 ---
 name: herdr
-description: "Control herdr, a terminal multiplexer for coding agents. Use only when the user explicitly mentions herdr or asks to use Herdr to inspect or control panes, tabs, workspaces, commands, or another agent. Do not use merely because a task could benefit from a background terminal, delegation, or parallel work. Requires HERDR_ENV=1."
+description: "Control Herdr workspaces, tabs, panes, and coding agents. Use only when the user explicitly asks to inspect or control Herdr."
 ---
 
 # herdr
