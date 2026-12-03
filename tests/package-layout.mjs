@@ -68,6 +68,11 @@ assert.equal(root.peerDependencies["@earendil-works/pi-coding-agent"], ">=1.3.0"
 assert.equal(root.pi.skills.includes("./packages/worktree/skills"), true);
 assert.equal(root.bin["pi-worktree"], "packages/worktree/bin/pi-worktree");
 
+const antiSlopCommentsSkill = readFileSync("skills/anti-slop-comments/SKILL.md", "utf8");
+assert.match(antiSlopCommentsSkill, /^name: anti-slop-comments$/m);
+assert.doesNotMatch(antiSlopCommentsSkill, /^disable-model-invocation:/m);
+assert.equal(existsSync("skills/anti-slop-comments/LICENSE"), true);
+
 assert.match(readFileSync("skills/mermaid/SKILL.md", "utf8"), /^disable-model-invocation: true$/m);
 
 assert.equal(existsSync("skills/agent-team"), false, "the retired Agent Team skill must not be bundled");

@@ -99,6 +99,7 @@ bash scripts/install.sh
 
 | Skill | Purpose |
 |---|---|
+| [`anti-slop-comments`](skills/anti-slop-comments/SKILL.md) | Apply the upstream [`antislop-code`](https://github.com/miqdadbadjuber/anti-slop/blob/main/skills/antislop-code/SKILL.md) rules when writing or cleaning code comments; Pi can select it automatically, or use `/skill:anti-slop-comments` explicitly |
 | `web-browser` | Launch and automate an isolated Chrome/Chromium session through CDP |
 | `mermaid` | Manually invoke `/skill:mermaid` to write Mermaid diagrams or text wireframes in Markdown documents; hidden from automatic model selection |
 | `herdr` | Control Herdr workspaces, tabs, panes, and agents |

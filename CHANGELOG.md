@@ -138,6 +138,7 @@
 
 ## Unreleased
 
+- Bundle the upstream Anti Slop code-comment hygiene skill as `anti-slop-comments`, preserving automatic selection and explicit `/skill:anti-slop-comments` invocation.
 - Claude Cage: replace the socket daemon with one persistent stdio Cage process per Pi runtime, bounded compact streaming, transcript append synchronization, and fail-closed v1 migration.
 
 - Herdr Subagents: accept an optional per-task `thinking` override; `model` and `thinking` remain independently optional, and invalid thinking levels fail before child startup.
