@@ -1,4 +1,5 @@
 export type ReportPromptKind = "initial" | "resumed" | "followup"; // legacy kinds remain readable
+export type ChildAccess = "read" | "write";
 
 const TURN_INTRO: Record<ReportPromptKind, string> = {
 	initial: "",
@@ -6,9 +7,25 @@ const TURN_INTRO: Record<ReportPromptKind, string> = {
 	followup: "This is a new turn in the same logical task.",
 };
 
-export function reportProtocolPrompt(systemPrompt: string, kind: ReportPromptKind = "initial"): string {
+function childPolicy(access: ChildAccess): string[] {
+	return [
+		"Work only on the delegated task. Do not delegate to another agent.",
+		"Inspect the available project evidence before making claims.",
+		access === "read"
+			? "This is a read-only task. Do not modify project files."
+			: "You may modify project files when the delegated task requires it.",
+	];
+}
+
+export function reportProtocolPrompt(
+	systemPrompt: string,
+	kind: ReportPromptKind = "initial",
+	access: ChildAccess = "write",
+): string {
 	return [
 		TURN_INTRO[kind],
+		...childPolicy(access),
+		"",
 		systemPrompt.trim(),
 		"",
 		"Submit your final answer by calling the subagent_report tool.",

@@ -14,6 +14,16 @@ import { FleetController, type FleetWidgetRuntime } from "../src/fleet-controlle
 
 const packageAgentsDir = fileURLToPath(new URL("../agents/", import.meta.url));
 
+function liveSkillReferences(pi: ExtensionAPI): Array<{ name: string; path: string }> {
+	const skills: Array<{ name: string; path: string }> = [];
+	for (const command of pi.getCommands()) {
+		if (command.source !== "skill" || !command.name.startsWith("skill:")) continue;
+		const path = command.sourceInfo.path;
+		if (typeof path === "string" && path.trim()) skills.push({ name: command.name.slice("skill:".length), path });
+	}
+	return skills;
+}
+
 function statusVisual(status: string): { color: "success" | "warning" | "error" | "accent"; glyph: string } {
 	if (status === "completed") return { color: "success", glyph: "✓" };
 	if (status === "blocked") return { color: "warning", glyph: "?" };
@@ -63,7 +73,14 @@ function renderToolResult(result: AgentToolResult<unknown>, _options: ToolRender
 	return new Text(content?.type === "text" ? content.text : "(no output)", 0, 0);
 }
 
-async function handleHerdrCommand(args: string, ctx: ExtensionCommandContext, fleet: FleetController, registeredExposure: { value?: "direct" | "model-only"; source: string }): Promise<void> {
+async function handleHerdrCommand(
+	args: string,
+	ctx: ExtensionCommandContext,
+	fleet: FleetController,
+	registeredExposure: { value?: "direct" | "model-only"; source: string },
+	agentsDirectory = packageAgentsDir,
+	configurationPaths?: ConfigurationPaths,
+): Promise<void> {
 	const section = args.trim() || "active";
 	if (section === "active") {
 		ctx.ui.notify(fleet.active ? activeRunText(fleet.active) : "No active Subagent run.", "info");
@@ -87,14 +104,14 @@ async function handleHerdrCommand(args: string, ctx: ExtensionCommandContext, fl
 		ctx.ui.notify(lines.length ? `Available Pi models:\n${lines.join("\n")}` : "No authenticated Pi models are available.", "info");
 		return;
 	}
-	const configuration = loadSubagentConfiguration(ctx.cwd, packageAgentsDir, ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined);
+	const configuration = loadSubagentConfiguration(ctx.cwd, agentsDirectory, ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined, configurationPaths);
 	if (section === "agents") {
-		ctx.ui.notify(configuration.personas.map((persona) => `${persona.name}: ${persona.source}, ${persona.access}, model=${persona.model ?? "unresolved"} (${persona.modelSource}), thinking=${persona.thinking ?? "default"}, tools=${persona.tools?.join(",") ?? "default"}, skills=${persona.skills.join(",") || "none"}, extensions=${persona.extensions.join(",") || "none"} (${persona.extensionsSource})`).join("\n"), "info");
+		ctx.ui.notify(configuration.personas.map((persona) => `${persona.name}: ${persona.source}, ${persona.access}, model=${persona.model ?? "unresolved"} (${persona.modelSource}), thinking=${persona.thinking ?? "default"}, tools=${persona.tools?.join(",") ?? "none"}, packages=${persona.packages.join(",") || "none"} (${persona.packagesSource}), extensions=${persona.extensions.join(",") || "none"} (${persona.extensionsSource}), skills=${persona.skills.join(",") || "none"} (${persona.skillsSource})`).join("\n"), "info");
 		return;
 	}
 	if (section === "settings") {
 		const settings = configuration.settings;
-		const values: Record<string, string | number | undefined> = { defaultConcurrency: settings.defaultConcurrency, maxConcurrency: settings.maxConcurrency, stalledWarningSeconds: settings.stalledWarningSeconds, abortGraceSeconds: settings.abortGraceSeconds, defaultModel: settings.defaultModel, defaultThinking: settings.defaultThinking, defaultExtensions: JSON.stringify(settings.defaultExtensions ?? []) };
+		const values: Record<string, string | number | undefined> = { defaultConcurrency: settings.defaultConcurrency, maxConcurrency: settings.maxConcurrency, stalledWarningSeconds: settings.stalledWarningSeconds, abortGraceSeconds: settings.abortGraceSeconds, defaultModel: settings.defaultModel, defaultThinking: settings.defaultThinking };
 		const lines = [`exposure=${registeredExposure.value ?? "Pi default"} (${registeredExposure.source}; loaded at extension registration)`, ...Object.entries(values).map(([key, value]) => `${key}=${String(value ?? "unset")} (${configuration.settingSources[key] ?? "built-in"})`)];
 		if (configuration.diagnostics.length) lines.push("Diagnostics:", ...configuration.diagnostics);
 		ctx.ui.notify(lines.join("\n"), "info");
@@ -169,9 +186,11 @@ export function registerHerdrSubagents(pi: ExtensionAPI, dependencies: HerdrSuba
 				onUpdate?.(update);
 			}, ctx, {
 				agentsDirectory: packageAgentsDir,
+				configurationPaths: dependencies.configurationPaths,
 				herdr,
 				owner: { sessionId: ownerSessionId, processId: process.pid },
 				runId,
+				getLiveSkills: () => liveSkillReferences(pi),
 			});
 			runPromises.set(runId, promise);
 			inFlight.add(promise);
@@ -211,6 +230,7 @@ export function registerHerdrSubagents(pi: ExtensionAPI, dependencies: HerdrSuba
 				onUpdate?.(update);
 			}, ctx, {
 				agentsDirectory: packageAgentsDir,
+				configurationPaths: dependencies.configurationPaths,
 				herdr,
 				owner: { sessionId: ownerSessionId, processId: process.pid },
 				cancelRun: async (runId) => {
@@ -243,7 +263,7 @@ export function registerHerdrSubagents(pi: ExtensionAPI, dependencies: HerdrSuba
 	pi.registerCommand("herdr-subagents", {
 		description: "Inspect effective subagent agents, models, and settings",
 		getArgumentCompletions: (prefix) => ["active", "history", "agents", "models", "settings", "focus "].filter((value) => value.startsWith(prefix)).map((value) => ({ value, label: value })),
-		handler: (args, ctx) => handleHerdrCommand(args, ctx, fleet, registeredExposure),
+		handler: (args, ctx) => handleHerdrCommand(args, ctx, fleet, registeredExposure, packageAgentsDir, dependencies.configurationPaths),
 	});
 }
 

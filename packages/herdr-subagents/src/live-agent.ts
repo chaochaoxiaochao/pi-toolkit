@@ -6,6 +6,8 @@ import type { HerdrAutomation } from "./herdr.ts";
 import { parseReport, type PersistedReport, type TaskRuntimeState } from "./records.ts";
 import { attemptReportPath, attemptStatePath, createAttemptId, parseAttemptState } from "./attempts.ts";
 import { writeJsonAtomic } from "./state.ts";
+import type { ResolvedParentLoadout } from "./parent-resources.ts";
+import { BUILTIN_TOOLS } from "./personas.ts";
 
 export interface LiveTaskRecord {
 	id: string;
@@ -17,6 +19,10 @@ export interface LiveTaskRecord {
 	tools?: string[];
 	skills?: string[];
 	extensions?: string[];
+	promptTemplates?: string[];
+	themes?: string[];
+	loadout?: ResolvedParentLoadout;
+	projectTrusted?: boolean;
 	currentAttemptId?: string;
 }
 
@@ -33,26 +39,59 @@ export function childEnvironment(taskDirectory: string, environment: NodeJS.Proc
 
 export function childPiArgs(task: LiveTaskRecord, systemPromptFile: string): string[] {
 	const args = [
-		"--approve", "--session", task.sessionFile,
+		task.projectTrusted === false ? "--no-approve" : "--approve",
+		"--session", task.sessionFile,
 		"--name", `Subagent: ${task.name ?? task.agent ?? "worker"}`,
-		"--no-extensions", "--extension", "builtin:codemode",
+		"--no-extensions",
 		"--extension", fileURLToPath(new URL("../extensions/subagent-report.ts", import.meta.url)),
-		"--no-skills", "--append-system-prompt", systemPromptFile,
+		"--no-skills", "--no-prompt-templates", "--no-themes", "--no-mcp",
+		"--append-system-prompt", systemPromptFile,
 	];
-	for (const extension of task.extensions ?? []) args.push("--extension", extension);
+	const selectedTools = new Set(task.tools ?? []);
+	if (selectedTools.has("codemode")) args.push("--extension", "builtin:codemode");
+	for (const extension of new Set(task.extensions ?? [])) args.push("--extension", extension);
+	for (const skill of new Set(task.skills ?? [])) args.push("--skill", skill);
+	for (const promptTemplate of new Set(task.promptTemplates ?? [])) args.push("--prompt-template", promptTemplate);
+	for (const theme of new Set(task.themes ?? [])) args.push("--theme", theme);
 	if (task.model) args.push("--model", task.model);
 	if (task.thinking) args.push("--thinking", task.thinking);
-	if (task.tools?.length) {
-		// Pi keeps this allowlist after startup, including editor protocol switches.
-		const editorTools = task.tools.includes("edit") ? ["apply_patch"] : [];
-		args.push("--tools", [...new Set([...task.tools, ...editorTools, "codemode", "subagent_report"])].join(","));
-	} else args.push("--tools", "+codemode");
-	for (const skill of task.skills ?? []) args.push("--skill", skill);
+	args.push("--no-builtin-tools");
+	if (selectedTools.size > 0) args.push("--tools", [...selectedTools].map((tool) => `+${tool}`).join(","));
+	const excludedTools = [...BUILTIN_TOOLS].filter((tool) => !selectedTools.has(tool));
+	if (excludedTools.length > 0) args.push("--exclude-tools", excludedTools.join(","));
 	return args;
 }
 
 export function liveAgentName(taskId: string, _attempt = 1): string {
 	return `herdr-subagent-${taskId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12)}`;
+}
+
+export function startupErrorFromPaneOutput(output: string): string | undefined {
+	const lines = output
+		.replaceAll(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter(Boolean);
+	const specific = lines.findLast((line) =>
+		/model\b.*\bnot found\b/i.test(line) ||
+		/\bprovider\b.*\b(?:not found|unavailable|unknown)\b/i.test(line) ||
+		/\b(?:unknown|invalid)\b.*\b(?:model|provider)\b/i.test(line)
+	);
+	if (specific) return specific;
+	return lines.findLast((line) =>
+		/^(?:error|fatal)(?::|\b)/i.test(line) ||
+		/\bfailed to (?:load|start|initialize|resolve)\b/i.test(line) ||
+		/\bcannot (?:load|find|resolve)\b/i.test(line)
+	);
+}
+
+async function childStartupError(herdr: HerdrAutomation, paneId: string, signal?: AbortSignal): Promise<string | undefined> {
+	if (!herdr.readPane) return undefined;
+	try {
+		return startupErrorFromPaneOutput(await herdr.readPane(paneId, signal));
+	} catch {
+		return undefined;
+	}
 }
 
 async function pause(signal?: AbortSignal): Promise<void> {
@@ -94,10 +133,18 @@ export async function promptLiveAgent(options: {
 	await writeJsonAtomic(taskFile, durableTask);
 	options.onAttemptPersisted?.(attemptId);
 	const agentName = options.agentName ?? liveAgentName(options.task.id);
-	if (options.start !== false) await options.herdr.startAgent({
-		name: agentName, kind: "pi", paneId: options.paneId,
-		args: childPiArgs(options.task, options.systemPromptFile), signal: options.signal,
-	});
+	if (options.start !== false) {
+		try {
+			await options.herdr.startAgent({
+				name: agentName, kind: "pi", paneId: options.paneId,
+				args: childPiArgs(options.task, options.systemPromptFile), signal: options.signal,
+			});
+		} catch (error) {
+			const startupError = await childStartupError(options.herdr, options.paneId, options.signal);
+			if (startupError) throw new Error(startupError, { cause: error });
+			throw error;
+		}
+	}
 	// Delivery is attempted exactly once; a retry could submit the text twice.
 	// A delivery error alone does not prove failure: the child may have accepted
 	// the prompt. Only the child's attempt state file proves acceptance.
@@ -142,6 +189,8 @@ export async function promptLiveAgent(options: {
 			}
 			await updateRuntime();
 			if (deliveryError !== undefined && !existsSync(attemptStateFile)) {
+				const startupError = await childStartupError(options.herdr, options.paneId, options.signal);
+				if (startupError) throw new Error(startupError, { cause: deliveryError });
 				const detail = deliveryError instanceof Error ? deliveryError.message : String(deliveryError);
 				throw new Error(`Child Pi did not accept the prompt: ${detail}`);
 			}
@@ -152,6 +201,8 @@ export async function promptLiveAgent(options: {
 				// The child publishes by atomic rename before it exits. Reconcile disk once;
 				// there is no timing-based drain and no semantic use of idle/done.
 				if (existsSync(attemptReportFile)) break;
+				const startupError = await childStartupError(options.herdr, options.paneId, options.signal);
+				if (startupError) throw new Error(startupError);
 				throw new Error("Child Pi exited without submitting a subagent_report.");
 			}
 			const observed = options.herdr.waitForAgentChange

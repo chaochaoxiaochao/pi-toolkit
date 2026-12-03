@@ -130,7 +130,7 @@ async function run(tasks, concurrency, herdr = fakeHerdr(), signal) {
 	}
 	assert.equal(personas.get("worker").access, "write");
 	assert.equal(personas.get("worker").description, "General-purpose worker for one focused task");
-	assert.match(personas.get("worker").systemPrompt, /Do not delegate to another agent/);
+	assert.match(personas.get("worker").systemPrompt, /Complete the assigned implementation task/);
 	const missing = { name: "review", prompt: "Read-only review" };
 	for (const params of [
 		{ tasks: [missing] },
@@ -161,7 +161,9 @@ async function run(tasks, concurrency, herdr = fakeHerdr(), signal) {
 	for (const [index, name] of ["reviewer", "explorer", "reviewer"].entries()) {
 		const directory = parallel.details.tasks[index].recordDirectory;
 		const instructions = readFileSync(join(directory, "system-prompt.md"), "utf8");
-		assert.ok(instructions.startsWith(personas.get(name).systemPrompt), "Each child must receive its selected Persona body");
+		assert.ok(instructions.includes(personas.get(name).systemPrompt), "Each child must receive its selected Persona body");
+		assert.match(instructions, /Work only on the delegated task. Do not delegate to another agent/);
+		assert.match(instructions, /This is a read-only task. Do not modify project files/);
 		assert.ok(instructions.includes("Submit your final answer by calling the subagent_report tool."));
 		assert.doesNotMatch(instructions, /process exits/);
 	}
@@ -284,7 +286,7 @@ assert.throws(() => applyTaskStatus(terminal, "running"), /terminal tasks are im
 	assert.equal(registeredTools.get("herdr_subagents")?.exposure, undefined, "Unconfigured Subagent execution must inherit Pi's exposure default");
 	assert.equal(registeredTools.get("herdr_subagents_control")?.exposure, undefined, "Unconfigured Subagent control must inherit Pi's exposure default");
 	mkdirSync(join(lifecycleRoot, ".pi"), { recursive: true });
-	writeFileSync(join(lifecycleRoot, ".pi", "herdr-subagents.json"), JSON.stringify({ exposure: "model-only", defaultExtensions: [] }));
+	writeFileSync(join(lifecycleRoot, ".pi", "herdr-subagents.json"), JSON.stringify({ exposure: "model-only", personas: { reviewer: { packages: [] } } }));
 	const configuredTools = new Map();
 	const configuredCommands = new Map();
 	registerHerdrSubagents({
@@ -296,9 +298,9 @@ assert.throws(() => applyTaskStatus(terminal, "running"), /terminal tasks are im
 	assert.equal(configuredTools.get("herdr_subagents_control")?.exposure, "model-only", "Project configuration applies consistently to both Subagent tools");
 	const notifications = [];
 	await configuredCommands.get("herdr-subagents").handler("settings", { cwd: lifecycleRoot, ui: { notify(message) { notifications.push(message); } } });
-	assert.match(notifications[0], /defaultExtensions=\[\] \(project\)/, "Settings must show empty defaults and their source");
+	assert.doesNotMatch(notifications[0], /defaultExtensions/, "Removed extension defaults must not appear in settings");
 	await configuredCommands.get("herdr-subagents").handler("agents", { cwd: lifecycleRoot, ui: { notify(message) { notifications.push(message); } } });
-	assert.match(notifications[1], /: (?:package|global|project), (?:read|write), model=.*thinking=.*tools=.*skills=.*extensions=/, "User-facing inspection must retain detailed configuration fields");
+	assert.match(notifications[1], /: (?:package|global|project), (?:read|write), model=.*thinking=.*tools=.*packages=.*extensions=.*skills=/, "User-facing inspection must retain detailed resource configuration fields");
 }
 
 {

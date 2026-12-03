@@ -48,6 +48,7 @@ export interface HerdrAutomation {
 	waitForTabUnfocused(tabId: string, signal?: AbortSignal): Promise<void>;
 	paneExists(paneId: string, signal?: AbortSignal): Promise<boolean>;
 	isTaskRunning(paneId: string, signal?: AbortSignal): Promise<boolean>;
+	readPane?(paneId: string, signal?: AbortSignal): Promise<string>;
 	closeTab(tabId: string, signal?: AbortSignal): Promise<void>;
 }
 
@@ -249,6 +250,10 @@ export class CliHerdrAutomation implements HerdrAutomation {
 			if (error instanceof HerdrCommandError && /pane[_ -]?not[_ -]?found|unknown pane/i.test(`${error.message}\n${error.stderr}`)) return false;
 			throw error;
 		}
+	}
+
+	async readPane(paneId: string, signal?: AbortSignal): Promise<string> {
+		return await runCommand(this.binary, ["pane", "read", paneId, "--source", "recent-unwrapped", "--lines", "120"], signal);
 	}
 
 	async closeTab(tabId: string, signal?: AbortSignal): Promise<void> {

@@ -125,7 +125,19 @@ Use a boolean for `enabled` and an array of non-empty strings for `models`. Set 
 
 Configuration is read when the extension loads. After changing it, use `/reload` or restart Pi. Already running subagents retain their loaded configuration; start a new child to read changes. Parent sessions and subagents that load Codex Edit use the same user file when they share the same agent directory, regardless of working directory or toolkit/standalone distribution. The implementation keeps both tools registered for session replay and changes only the active tool set on `session_start` and `model_select`.
 
-Herdr Subagents does not automatically inherit the parent's extensions. To enable Codex Edit for a writing Persona, include the installed Codex Edit extension file in that Persona's `extensions` array in `~/.pi/agent/herdr-subagents.json`. You may instead use top-level `defaultExtensions` when the Persona has no explicit extension list; Persona-specific lists replace defaults, not merge with them. Preserve any authentication-provider extensions already configured. Read-only Personas should not gain editing tools.
+Herdr Subagents does not automatically inherit the parent's Extensions. To enable Codex Edit for a Persona, select the parent-installed runtime unit by name:
+
+```json
+{
+  "personas": {
+    "worker": {
+      "extensions": ["@maxiaochao/pi-codex-edit:codex-edit"]
+    }
+  }
+}
+```
+
+The selector is a local parent-catalog identity, not an npm source. Preserve any Provider or authentication packages already selected in that Persona's `packages` list. The Extension owns its dynamic `apply_patch` tool; Persona `tools` controls only Pi built-ins.
 
 ## Documentation
 

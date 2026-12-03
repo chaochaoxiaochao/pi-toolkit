@@ -21,9 +21,10 @@ try {
 		maxConcurrency: 1,
 		defaultModel: "openai-codex/test-model",
 		defaultThinking: "high",
-		defaultExtensions: ["npm:@maxiaochao/pi-openai-account-pool"],
 		personas: { reviewer: {
-			skills: ["unrelated-skill"],
+			packages: ["@maxiaochao/pi-openai-account-pool"],
+			extensions: ["@maxiaochao/pi-codex-edit:codex-edit"],
+			skills: ["web-browser"],
 		} },
 	});
 	const before = readFileSync(paths.globalConfig, "utf8");
@@ -31,50 +32,71 @@ try {
 	assert.deepEqual(persona, {
 		model: "openai-codex/test-model",
 		thinking: "high",
-		extensions: ["npm:@maxiaochao/pi-openai-account-pool"],
+		packages: ["@maxiaochao/pi-openai-account-pool"],
+		extensions: ["@maxiaochao/pi-codex-edit:codex-edit"],
+		skills: ["web-browser"],
 	});
 
 	const fixture = join(root, "fixture.json");
-	const probe = join(root, "local-package");
-	write(fixture, { personas: { reviewer: { ...persona, extensions: [...persona.extensions, probe] } } });
+	write(fixture, { personas: { reviewer: persona } });
 	const isolated = loadSubagentConfiguration(root, agents, undefined, { ...paths, globalConfig: fixture });
 	const reviewer = isolated.personas.find(({ name }) => name === "reviewer");
 	assert.equal(isolated.settings.maxConcurrency, 4);
 	assert.equal(reviewer.access, "read");
-	assert.deepEqual(reviewer.skills, []);
-	assert.deepEqual(reviewer.extensions, ["npm:@maxiaochao/pi-openai-account-pool", probe]);
-	const args = childPiArgs({ ...reviewer, sessionFile: join(root, "session.jsonl") }, join(root, "system.md"));
+	assert.deepEqual(reviewer.packages, ["@maxiaochao/pi-openai-account-pool"]);
+	assert.deepEqual(reviewer.extensions, ["@maxiaochao/pi-codex-edit:codex-edit"]);
+	assert.deepEqual(reviewer.skills, ["web-browser"]);
+	const args = childPiArgs({
+		...reviewer,
+		sessionFile: join(root, "session.jsonl"),
+		projectTrusted: true,
+		extensions: ["/parent/account-pool.ts", "/parent/codex-edit.ts"],
+		skills: ["/parent/web-browser/SKILL.md"],
+	}, join(root, "system.md"));
 	assert.equal(args[args.indexOf("--model") + 1], "openai-codex/test-model");
 	assert.ok(args.includes("--no-extensions"));
-	assert.ok(args.includes("npm:@maxiaochao/pi-openai-account-pool"));
-	assert.ok(args.includes(probe));
+	assert.ok(args.includes("/parent/account-pool.ts"));
+	assert.ok(args.includes("/parent/codex-edit.ts"));
+	assert.ok(args.includes("/parent/web-browser/SKILL.md"));
 	assert.equal(readFileSync(paths.globalConfig, "utf8"), before);
-	console.log("PASS smoke preserves configured model and authentication extensions without copying unrelated settings");
+	console.log("PASS smoke preserves configured model and parent resource selectors without copying package sources");
 
 	write(paths.projectConfig, { personas: { reviewer: {
 		model: "custom/project-model",
 		thinking: "low",
-		extensions: ["./provider with spaces.ts", "../provider-package", "~/provider.ts", "npm:provider@1.0.0", "git:github.com/example/provider@v1", "builtin:codemode", "https://example.test/provider.git"],
+		packages: ["@example/provider"],
+		extensions: ["rtk"],
+		skills: [],
 	} } });
 	assert.deepEqual(smokePersona(root, agents, undefined, paths), {
 		model: "custom/project-model",
 		thinking: "low",
-		extensions: [join(root, "provider with spaces.ts"), join(root, "..", "provider-package"), "~/provider.ts", "npm:provider@1.0.0", "git:github.com/example/provider@v1", "builtin:codemode", "https://example.test/provider.git"],
+		packages: ["@example/provider"],
+		extensions: ["rtk"],
+		skills: [],
 	});
-	console.log("PASS smoke honors project precedence and keeps local and native package sources valid in a temporary cwd");
+	console.log("PASS smoke honors independent project resource precedence and explicit clearing");
 
-	write(paths.projectConfig, { personas: { reviewer: { extensions: [] } } });
+	write(paths.projectConfig, { personas: { reviewer: { extensions: ["npm:@example/provider"] } } });
+	assert.throws(() => smokePersona(root, agents, undefined, paths), /requires a reviewer Persona/);
+	const invalid = loadSubagentConfiguration(root, agents, undefined, paths);
+	assert.ok(invalid.diagnostics.some((entry) => /must name a parent resource, not a Pi source/.test(entry)));
+	console.log("PASS smoke rejects legacy package sources instead of resolving them in the fixture cwd");
+
+	write(paths.projectConfig, { personas: { reviewer: { packages: [], extensions: [], skills: [] } } });
 	assert.deepEqual(smokePersona(root, agents, " custom/override-model ", paths), {
 		model: "custom/override-model",
 		thinking: "high",
+		packages: [],
 		extensions: [],
+		skills: [],
 	});
 	mkdirSync(paths.globalAgents, { recursive: true });
 	writeFileSync(join(paths.globalAgents, "reviewer.md"), "---\nname: reviewer\ndescription: Custom user reviewer\naccess: write\ntools: write\n---\nUnrelated user prompt.\n");
 	const selected = smokePersona(root, agents, undefined, paths);
-	assert.deepEqual(Object.keys(selected).sort(), ["extensions", "model", "thinking"]);
+	assert.deepEqual(Object.keys(selected).sort(), ["extensions", "model", "packages", "skills", "thinking"]);
 	assert.equal(selected.model, "openai-codex/test-model");
-	console.log("PASS smoke supports model overrides and explicit extension clearing without copying Persona tools or prompts");
+	console.log("PASS smoke copies only model, thinking, and resource selectors, not Persona tools or prompts");
 } finally {
 	rmSync(root, { recursive: true, force: true });
 }

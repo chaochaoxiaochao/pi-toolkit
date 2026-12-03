@@ -1,3 +1,11 @@
+## Unreleased
+
+- Replace child package/source resolution with strict parent resource loadouts.
+- Add per-Persona `packages`, `extensions`, and `skills` selectors for exact parent-installed resources. Expand selected packages into their enabled Extensions, Skills, prompt templates, and themes, and persist package versions and absolute paths in task records.
+- Remove `defaultExtensions` and Persona Markdown `skills`/`extensions`. Reject Pi source strings and filesystem paths instead of installing or resolving child resources.
+- Isolate Pi built-in tools from Extension-owned tools. Load Codemode only when selected, and remove the `edit` to `apply_patch` special case.
+- Propagate project trust to child approval flags and preserve specific child startup errors such as missing models or Providers.
+
 ## 2026-11-25 - v0.12.0
 
 - Keep Provider errors recoverable and stop queued work after hard failures

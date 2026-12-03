@@ -47,6 +47,9 @@ try {
 		writeJson(settings, { error: { code: "pane_not_found", message: "unknown pane one" } });
 		assert.equal(await herdr[method]("one"), false);
 	}
+	writeJson(settings, { raw: "Error: Model not found: provider/model\n" });
+	assert.equal(await herdr.readPane("one"), "Error: Model not found: provider/model\n");
+	assert.deepEqual(readJson(join(f.root, "args.json")), ["pane", "read", "one", "--source", "recent-unwrapped", "--lines", "120"]);
 	writeJson(settings, { raw: "{invalid" });
 	await assert.rejects(herdr.getAgentState("agent"), /invalid JSON/);
 	writeJson(settings, { result: {} });

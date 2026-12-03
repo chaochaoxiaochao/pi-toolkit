@@ -1,3 +1,8 @@
+## Unreleased
+
+- Herdr Subagents: replace child package-source resolution with strict parent resource loadouts. Personas now select exact installed packages, Extensions, and effective Skills by name. Children receive absolute local paths, inherit project trust, and do not fetch resources.
+- Herdr Subagents: remove `defaultExtensions` and Persona Markdown resource lists. Isolate built-in tools from Extension-owned tools, make Codemode opt-in, preserve whole-package prompts/themes, and surface specific startup model or Provider errors.
+
 ## 2026-11-27 - v0.15.15
 
 - background-tasks v0.5.2: Add concise pre-call guidance for long-running shell commands and waits
