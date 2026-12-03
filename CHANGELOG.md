@@ -2,10 +2,6 @@
 
 - Add bordered user message boxes
 
-## Unreleased
-
-- Add a bordered, Markdown-aware user-message presentation adapted from `pi-ui-enhancement`, without changing session or model content.
-
 ## 2026-12-03 - v0.17.1
 
 - background-tasks v0.5.3: Move shell jobs to the shared Session Job Runtime and bundle private Core
