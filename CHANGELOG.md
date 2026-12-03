@@ -1,3 +1,7 @@
+## Unreleased
+
+- Codex Edit: recover uniquely matched, non-overlapping replacement chunks emitted out of source order while preserving safe rejection for ambiguous, overlapping, or stale patches.
+
 ## 2026-12-03 - v0.16.0
 
 - herdr-subagents v0.13.0: Use exact parent resource loadouts with no-install diagnostics

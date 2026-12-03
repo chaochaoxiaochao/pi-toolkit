@@ -1,3 +1,8 @@
+## Unreleased
+
+- Accept uniquely matched, non-overlapping replacement chunks when one `Update File` emits them out of source order.
+- Keep ordered cursor matching as the primary path, and reject ambiguous, overlapping, insertion-only, or genuinely stale fallback matches.
+
 ## 2026-10-23 - v0.2.1
 
 - preflight path hierarchy conflicts and preserve moved-file permissions

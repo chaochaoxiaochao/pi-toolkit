@@ -61,7 +61,7 @@ test("scheduler rejects malformed ratios and unknown cohorts", () => {
 });
 
 test("reported production incidents stay linked to executable protocol regressions", () => {
-  assert.equal(incidentCases.length, 5);
+  assert.equal(incidentCases.length, 6);
   assert.equal(new Set(incidentCases.map(({ id }) => id)).size, incidentCases.length);
   assert.equal(incidentCases.filter(({ tier }) => tier === "agent-and-protocol").length, 4);
   assert.ok(incidentCases.some(({ tier }) => tier === "protocol-only"));
