@@ -1,3 +1,7 @@
+## Unreleased
+
+- Codex Edit: recover uniquely matched, non-overlapping replacement chunks emitted out of source order while preserving safe rejection for ambiguous, overlapping, or stale patches.
+
 ## 2026-11-27 - v0.15.15
 
 - background-tasks v0.5.2: Add concise pre-call guidance for long-running shell commands and waits

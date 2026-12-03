@@ -8,7 +8,7 @@ A Pi extension that gives selected GPT models the same `apply_patch` editing pro
 
 GPT models used through the Codex harness are trained to edit with OpenAI's `apply_patch` protocol, while Pi's native editor uses a different `oldText/newText` contract. This package exposes the Codex-harness editing interface inside Pi for explicitly allowed models. Models that do not match the rules continue to see Pi's native `edit`; the extension never replaces the editor universally.
 
-The implementation follows Codex's ordered hunk matching semantics and supports the same Add/Delete/Update/Move patch shape, then adds workspace, symlink, overwrite, preflight, and mutation-queue safeguards required by Pi.
+The primary matcher follows Codex's ordered hunk semantics and supports the same Add/Delete/Update/Move patch shape. Pi-side safeguards add workspace, symlink, overwrite, preflight, and mutation queues, plus a narrow recovery path for uniquely matched non-overlapping replacement chunks emitted out of source order.
 
 ## Demo
 
@@ -63,10 +63,13 @@ The tool accepts raw Codex patch text between `*** Begin Patch` and `*** End Pat
 - `Update File`
 - `Move to`
 - multiple update hunks with `@@` context
+- uniquely matched non-overlapping replacement chunks whose patch order differs from source order
 - repeated `Update File` blocks for the same path, applied in patch order
 - EOF-oriented insertions
 
 Before writing, it parses the complete patch, resolves paths, rejects workspace escapes and unsafe symlink/parent paths, reads all source files, and computes every update in memory. Only after preflight succeeds does it mutate files. It returns per-file diff details and reports committed paths if a later filesystem operation fails.
+
+Within one `Update File`, matching first uses the normal forward cursor. If that fails, Codex Edit retries replacement chunks against the same pre-edit file and accepts them only when every target is unique and the ranges do not overlap. Ambiguous repeated text, overlapping ranges, insertion-only fallback, and genuinely stale expected lines still fail without writing.
 
 Repeated plain updates to one file are coalesced into one file operation and each block sees the result of the previous block. Conflicting reuse of a path by add/delete/move operations is still rejected. Empty update chunks, missing `patch` arguments, and stale expected lines fail without guessing or partially applying the patch.
 

@@ -125,8 +125,8 @@ function findCandidates(lines, pattern, start, eof, compare) {
   return candidates;
 }
 
-function locate(lines, pattern, start, eof, label) {
-  if (pattern.length === 0) return Math.min(start, lines.length);
+function findPreferredCandidates(lines, pattern, start, eof) {
+  if (pattern.length === 0) return [Math.min(start, lines.length)];
   const comparisons = [
     (left, right) => left === right,
     (left, right) => left.trimEnd() === right.trimEnd(),
@@ -134,9 +134,66 @@ function locate(lines, pattern, start, eof, label) {
   ];
   for (const compare of comparisons) {
     const candidates = findCandidates(lines, pattern, start, eof, compare);
-    if (candidates.length > 0) return candidates[0];
+    if (candidates.length > 0) return candidates;
   }
-  throw new Error(`Failed to find expected lines${label ? ` in ${label}` : ""}: ${pattern.join("\\n")}`);
+  return [];
+}
+
+class ExpectedLinesNotFoundError extends Error {}
+
+function locate(lines, pattern, start, eof, label) {
+  const candidates = findPreferredCandidates(lines, pattern, start, eof);
+  if (candidates.length > 0) return candidates[0];
+  throw new ExpectedLinesNotFoundError(`Failed to find expected lines${label ? ` in ${label}` : ""}: ${pattern.join("\\n")}`);
+}
+
+function locateChunksInOrder(lines, chunks, path) {
+  const replacements = [];
+  let cursor = 0;
+  for (const chunk of chunks) {
+    if (chunk.context !== undefined) cursor = locate(lines, [chunk.context], cursor, false, path) + 1;
+    const start = locate(lines, chunk.oldLines, cursor, chunk.endOfFile, path);
+    replacements.push({ start, length: chunk.oldLines.length, next: chunk.newLines });
+    cursor = start + chunk.oldLines.length;
+  }
+  return replacements;
+}
+
+function findUnorderedChunkCandidates(lines, chunk) {
+  if (chunk.oldLines.length === 0) return [];
+  if (chunk.context === undefined) {
+    return findPreferredCandidates(lines, chunk.oldLines, 0, chunk.endOfFile);
+  }
+
+  const contextCandidates = findPreferredCandidates(lines, [chunk.context], 0, false);
+  const candidates = new Set();
+  for (const contextStart of contextCandidates) {
+    for (const start of findPreferredCandidates(lines, chunk.oldLines, contextStart + 1, chunk.endOfFile)) {
+      candidates.add(start);
+    }
+  }
+  return [...candidates];
+}
+
+function locateChunksOutOfOrder(lines, chunks, path, orderedError) {
+  const replacements = chunks.map((chunk, order) => {
+    const candidates = findUnorderedChunkCandidates(lines, chunk);
+    if (candidates.length === 0) throw orderedError;
+    if (candidates.length > 1) {
+      throw new Error(`Cannot safely apply out-of-order chunk ${order + 1} in ${path}: expected lines match multiple locations`);
+    }
+    return { start: candidates[0], length: chunk.oldLines.length, next: chunk.newLines };
+  });
+
+  const bySourcePosition = [...replacements].sort((left, right) => left.start - right.start);
+  for (let index = 1; index < bySourcePosition.length; index += 1) {
+    const previous = bySourcePosition[index - 1];
+    const current = bySourcePosition[index];
+    if (current.start === previous.start || current.start < previous.start + previous.length) {
+      throw new Error(`Cannot safely apply out-of-order chunks in ${path}: chunks overlap`);
+    }
+  }
+  return replacements;
 }
 
 export function applyUpdate(content, chunks, path) {
@@ -147,16 +204,20 @@ export function applyUpdate(content, chunks, path) {
   const hadFinalNewline = normalized.endsWith("\n");
   const lines = normalized === "" ? [] : normalized.split("\n");
   if (hadFinalNewline) lines.pop();
-  const replacements = [];
-  let cursor = 0;
-  for (const chunk of chunks) {
-    if (chunk.context !== undefined) cursor = locate(lines, [chunk.context], cursor, false, path) + 1;
-    const start = locate(lines, chunk.oldLines, cursor, chunk.endOfFile, path);
-    replacements.push({ start, length: chunk.oldLines.length, next: chunk.newLines });
-    cursor = start + chunk.oldLines.length;
+  let replacements;
+  let recoveredOutOfOrder = false;
+  try {
+    replacements = locateChunksInOrder(lines, chunks, path);
+  } catch (orderedError) {
+    if (!(orderedError instanceof ExpectedLinesNotFoundError)) throw orderedError;
+    replacements = locateChunksOutOfOrder(lines, chunks, path, orderedError);
+    recoveredOutOfOrder = true;
   }
   const output = [...lines];
-  for (const replacement of [...replacements].reverse()) output.splice(replacement.start, replacement.length, ...replacement.next);
+  const applicationOrder = recoveredOutOfOrder
+    ? [...replacements].sort((left, right) => right.start - left.start)
+    : [...replacements].reverse();
+  for (const replacement of applicationOrder) output.splice(replacement.start, replacement.length, ...replacement.next);
   let next = output.join("\n");
   if (hadFinalNewline || next.length > 0) next += "\n";
   if (ending === "\r\n") next = next.replace(/\n/g, "\r\n");

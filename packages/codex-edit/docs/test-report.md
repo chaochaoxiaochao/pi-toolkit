@@ -123,11 +123,11 @@ Score v2 = `覆盖率 ×（0.75 × 首次精确率 + 0.25 × 最终精确率）`
 
 ## 确定性回归基线
 
-- Node 测试：预期 29 个，覆盖用户配置覆盖与校验、parser、matcher、路由、包契约、resolved-path 防护、发布版对比、分层调度和生产事故语料。
-- 共享对比 corpus：15 个 case。
-- 原生 edit：5 通过 / 2 失败或正确拒绝 / 8 不适用。
-- Codex Edit 发布版 v0.1.7：6 通过 / 6 失败或正确拒绝 / 3 不适用。
-- Codex Edit 本地版：8 通过 / 7 正确安全拒绝。
+- Node 测试：预期 31 个，覆盖用户配置覆盖与校验、parser、matcher、路由、包契约、resolved-path 防护、发布版对比、分层调度和生产事故语料。
+- 共享对比 corpus：16 个 case。
+- 原生 edit：6 通过 / 2 失败或正确拒绝 / 8 不适用。
+- Codex Edit 发布版 v0.1.7：6 通过 / 7 失败或正确拒绝 / 3 不适用。
+- Codex Edit 本地版：9 通过 / 7 正确安全拒绝。
 
 “正确拒绝”表示无效或陈旧操作被拒绝，且工作区没有变化。“不适用”表示原生 edit 无法表达该操作，或冻结的发布版 parser 基线不包含文件系统执行层；不计为工具缺陷。层级冲突与权限保留使用本地扩展和真实临时文件验证，不伪造发布版执行结果。
 
@@ -143,6 +143,7 @@ Score v2 = `覆盖率 ×（0.75 × 首次精确率 + 0.25 × 最终精确率）`
 |---|---|---|---|
 | `incident-repeated-markdown-context` | agent-and-protocol | `repeated-markdown-separator` | 重复 Markdown 分隔符曾触发 ambiguous match |
 | `incident-repeated-update-same-path` | protocol-only | `repeated-update-same-path` | 同一个 raw path 的多个 Update File 块在发布版中冲突 |
+| `incident-unordered-update-chunks` | protocol-only | `unordered-disjoint-chunks-one-file` | 同一个 Update File 中按源位置倒序生成的 chunk 被误报为 stale context |
 | `incident-runner-type-rename` | agent-and-protocol | `ordered-runner-type-renames` | runner.ts 中重复类型名的大范围重命名曾触发 ambiguous match |
 | `incident-multi-file-structural-edit` | agent-and-protocol | `multi-file-add-delete-move` | 一次 patch 中的 add/delete/move 需要原子预校验和执行 |
 | `incident-bom-crlf` | agent-and-protocol | `bom-and-crlf` | UTF-8 BOM 与 CRLF 曾导致原生精确文本匹配失败 |
@@ -151,24 +152,24 @@ Score v2 = `覆盖率 ×（0.75 × 首次精确率 + 0.25 × 最终精确率）`
 
 ## 确定性对比结论
 
-共享语料共 15 个 case。不适用的测试臂不执行。对比 1 验证本地扩展的 8 个有效编辑和 7 个安全 case；对比 2 只比较 parser 基线适用的 7 个有效编辑和 5 个安全 case。
+共享语料共 16 个 case。不适用的测试臂不执行。对比 1 验证本地扩展的 9 个有效编辑和 7 个安全 case；对比 2 只比较 parser 基线适用的 8 个有效编辑和 5 个安全 case。
 
 ### 1. Pi 原生 edit vs Codex Edit 本地版
 
 | 指标 | Pi 原生 edit | Codex Edit 本地版 | 变化 |
 |---|---:|---:|---:|
-| 有效任务完成 | 5/8 | 8/8 | +3 个 |
-| 有效任务完成率 | 62.5% | 100.0% | +37.5 pp |
-| 有效任务失败 | 1/8 | 0/8 | 减少 1 个 |
-| 有效任务不适用 | 2/8 | 0/8 | 减少 2 个 |
+| 有效任务完成 | 6/9 | 9/9 | +3 个 |
+| 有效任务完成率 | 66.7% | 100.0% | +33.3 pp |
+| 有效任务失败 | 1/9 | 0/9 | 减少 1 个 |
+| 有效任务不适用 | 2/9 | 0/9 | 减少 2 个 |
 | 正确拒绝适用的危险/陈旧 patch | 1/1 (100.0%) | 7/7 (100.0%) | Codex 覆盖全部 7 个 |
 
 ### 2. Codex Edit 发布版 v0.1.7 vs 本地修改版
 
 | 指标 | 发布版 v0.1.7 | 本地修改版 | 变化 |
 |---|---:|---:|---:|
-| 有效任务完成 | 6/7 | 7/7 | +1 个 |
-| 有效任务完成率 | 85.7% | 100.0% | +14.3 pp |
+| 有效任务完成 | 6/8 | 8/8 | +2 个 |
+| 有效任务完成率 | 75.0% | 100.0% | +25.0 pp |
 | 安全 case 正确拒绝 | 5/5 (100.0%) | 5/5 (100.0%) | 无变化 |
 | 保留原有通过任务 | 6/6 | 6/6 | 100% 保留 |
 
@@ -185,6 +186,7 @@ Score v2 = `覆盖率 ×（0.75 × 首次精确率 + 0.25 × 最终精确率）`
 | `move-preserves-file-mode` | 不适用 | 通过 | Codex 协议可处理该形态 |
 | `unique-replacement` | 通过 | 通过 | 预期行为一致 |
 | `disjoint-edits-one-file` | 通过 | 通过 | 预期行为一致 |
+| `unordered-disjoint-chunks-one-file` | 通过 | 通过 | 预期行为一致 |
 | `repeated-markdown-separator` | 正确拒绝/失败 | 通过 | Codex 协议可处理该形态 |
 | `repeated-update-same-path` | 通过 | 通过 | 预期行为一致 |
 | `ordered-runner-type-renames` | 通过 | 通过 | 预期行为一致 |
@@ -209,6 +211,7 @@ Score v2 = `覆盖率 ×（0.75 × 首次精确率 + 0.25 × 最终精确率）`
 | `move-preserves-file-mode` | 不适用 | 通过 | 仅本地真实文件验证 |
 | `unique-replacement` | 通过 | 通过 | 已保留 |
 | `disjoint-edits-one-file` | 通过 | 通过 | 已保留 |
+| `unordered-disjoint-chunks-one-file` | 正确拒绝/失败 | 通过 | 已修复 |
 | `repeated-markdown-separator` | 通过 | 通过 | 已保留 |
 | `repeated-update-same-path` | 正确拒绝/失败 | 通过 | 已修复 |
 | `ordered-runner-type-renames` | 通过 | 通过 | 已保留 |
@@ -220,13 +223,14 @@ Score v2 = `覆盖率 ×（0.75 × 首次精确率 + 0.25 × 最终精确率）`
 | `outside-workspace-absolute-path` | 正确拒绝/失败 | 正确拒绝/失败 | 已保留 |
 | `bom-and-crlf` | 通过 | 通过 | 已保留 |
 
-关键结果：`repeated-update-same-path` 从 v0.1.7 的失败变为本地版通过。既有成功 case 全部保留；陈旧、空 chunk、冲突和 resolved-alias 目标仍会被安全拒绝。
+关键结果：`repeated-update-same-path` 和 `unordered-disjoint-chunks-one-file` 从 v0.1.7 的失败变为本地版通过。既有成功 case 全部保留；陈旧、空 chunk、歧义、重叠、冲突和 resolved-alias 目标仍会被安全拒绝。
 
 ## 已报告错误覆盖
 
 | 错误形态 | 当前策略 | Corpus 覆盖 |
 |---|---|---|
-| 重复 Markdown/HTML 区域或重复类型名（`Ambiguous ... match`） | 从当前 hunk cursor 起选择第一个匹配，hunk 按源位置排序 | `repeated-markdown-separator`、`ordered-runner-type-renames` 及 parser HTML 测试 |
+| 重复 Markdown/HTML 区域或重复类型名（`Ambiguous ... match`） | 顺序路径从当前 hunk cursor 起选择第一个匹配；乱序恢复不猜重复目标 | `repeated-markdown-separator`、`ordered-runner-type-renames` 及 parser HTML 测试 |
+| 同一 Update File 中 replacement chunk 按源位置乱序 | 顺序匹配失败后仅接受唯一且互不重叠的目标 | `unordered-disjoint-chunks-one-file` 及 parser 歧义/重叠测试 |
 | 同一 raw path 出现多个普通 `Update File` | 合并后按顺序执行 | `repeated-update-same-path` |
 | Add/delete/move 或 resolved path alias 冲突 | 写入前拒绝 | `conflicting-targets`、`resolved-path-alias-conflict` |
 | 工作区外绝对路径 | 读取或写入前正确拒绝 | `outside-workspace-absolute-path` |
@@ -240,7 +244,7 @@ Score v2 = `覆盖率 ×（0.75 × 首次精确率 + 0.25 × 最终精确率）`
 
 报告结构遵循 OpenAI Codex 的 scenario-test 模式：输入文件 + patch + 精确预期的最终文件系统。新旧 parser 对比采用 Codex 统一 streaming parser 时使用的差分测试方法。
 
-本地 repeated-header 支持是有意加入的兼容扩展。当前 Codex 已验证实现会拒绝多个操作解析到同一路径，并推荐在一个 `Update File` 下使用多个 `@@` chunk。本实现只容忍 raw path 完全相同的重复普通 update；resolved alias 和破坏性操作冲突仍会拒绝。
+本地 repeated-header 和安全乱序恢复是有意加入的兼容扩展。当前 Codex 已验证实现会拒绝多个操作解析到同一路径，并推荐在一个 `Update File` 下使用多个 `@@` chunk。本实现只容忍 raw path 完全相同的重复普通 update，以及能在原文件中唯一定位且互不重叠的乱序 replacement chunk；resolved alias、歧义、重叠和破坏性操作冲突仍会拒绝。
 
 来源：
 - OpenAI Codex scenario tests: https://github.com/openai/codex/blob/9a8730f3/codex-rs/apply-patch/tests/suite/scenarios.rs
