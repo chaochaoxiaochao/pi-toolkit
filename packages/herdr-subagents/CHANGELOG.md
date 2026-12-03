@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-03 - v0.14.0
 
+- Add read-only asynchronous runs on the shared Session Job Runtime
 - Run foreground and background batches through the shared Session Job Runtime.
 - Add explicit read-only `background: true` dispatch with durable acceptance, one active batch per parent session, automatic terminal delivery, one `waiting_interaction` notice per attempt, and cancellation consumption without restoring the retired queue/respond/resume lifecycle.
 

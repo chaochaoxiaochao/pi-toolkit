@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-03 - v0.17.0
 
+- herdr-subagents v0.14.0: Add read-only asynchronous runs on the shared Session Job Runtime
 - Bundle the upstream Anti Slop code-comment hygiene skill as `anti-slop-comments`, preserving automatic selection and explicit `/skill:anti-slop-comments` invocation.
 - Add a private bundled toolkit Core with one Session Job Runtime shared by Background Tasks and Herdr Subagents.
 - Add read-only asynchronous Herdr batches with durable acceptance, automatic result delivery, one active batch per parent session, and unchanged foreground execution semantics.
