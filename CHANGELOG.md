@@ -1,3 +1,7 @@
+## Unreleased
+
+- Herdr Subagents: make the read-only background boundary discoverable before tool execution and identify `worker` as foreground-only without increasing model-facing prompt size.
+
 ## 2026-12-03 - v0.17.2
 
 - Add bordered user message boxes

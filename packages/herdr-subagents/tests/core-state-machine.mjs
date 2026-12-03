@@ -154,7 +154,7 @@ async function run(tasks, concurrency, herdr = fakeHerdr(), signal) {
 		assert.ok(!listed.content[0].text.includes(persona.systemPrompt), "Persona listings must not embed the child instructions");
 	}
 	assert.equal(personas.get("worker").access, "write");
-	assert.equal(personas.get("worker").description, "General-purpose worker for one focused task");
+	assert.equal(personas.get("worker").description, "Foreground-only worker for one focused file-changing task");
 	assert.match(personas.get("worker").systemPrompt, /Complete the assigned implementation task/);
 	const missing = { name: "review", prompt: "Read-only review" };
 	for (const params of [
@@ -306,7 +306,7 @@ assert.throws(() => applyTaskStatus(terminal, "running"), /terminal tasks are im
 	const description = registeredTools.get("herdr_subagents").description;
 	assert.match(description, /reviewer for independent reviews/);
 	assert.match(description, /explorer for investigation/);
-	assert.match(description, /worker for file changes/);
+	assert.match(description, /worker for foreground file changes/);
 	assert.doesNotMatch(description, /\banalyst\b/);
 	assert.ok(taskSchema.required.includes("agent"), "The model-facing schema must require agent");
 	assert.equal(taskSchema.properties.agent.enum, undefined, "Custom Persona names must remain valid");

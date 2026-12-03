@@ -368,8 +368,10 @@ try {
 	assert.deepEqual(schema.properties.tasks.items.required, ["name", "prompt", "agent"], "model and thinking are independently optional");
 	assert.equal(schema.properties.tasks.items.properties.model.description, "User-requested model override; otherwise omit.");
 	assert.equal(schema.properties.tasks.items.properties.thinking.description, "User-requested thinking-level override; otherwise omit.");
+	assert.match(inside.tool.description, /worker for foreground file changes/);
 	assert.match(inside.tool.description, /serial execution and read-only parallelism/);
-	assert.match(schema.properties.concurrency.description, /Values above 1 require read-only Personas; write-capable Personas require 1/);
+	assert.equal(schema.properties.concurrency.description, "Maximum active Agents. Values above 1 require read-only Personas.");
+	assert.equal(schema.properties.background.description, "Return after durable acceptance; completion is delivered automatically. Only Personas declared read-only are accepted.");
 	assert.deepEqual(inside.tool.prepareArguments({ prompt: "inspect", agent: "explorer", label: "probe" }), {
 		tasks: [{ name: "probe", prompt: "inspect", agent: "explorer" }], label: "probe",
 	});

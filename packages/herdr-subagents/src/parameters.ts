@@ -12,8 +12,8 @@ const HerdrSubagentsTaskParams = Type.Object({
 export const HerdrSubagentsParams = Type.Object({
 	tasks: Type.Array(HerdrSubagentsTaskParams, { minItems: 1, description: "Ordered tasks to execute. Use one item for a single task; independent read-only tasks may run concurrently." }),
 	label: Type.Optional(Type.String({ minLength: 1, maxLength: 48, description: "Short Herdr run-tab label." })),
-	concurrency: Type.Optional(Type.Integer({ minimum: 1, description: "Maximum active Agents. Values above 1 require read-only Personas; write-capable Personas require 1 or the batch is rejected." })),
-	background: Type.Optional(Type.Boolean({ description: "Return after the durable run is accepted and deliver its final result automatically. Omit to wait for completion." })),
+	concurrency: Type.Optional(Type.Integer({ minimum: 1, description: "Maximum active Agents. Values above 1 require read-only Personas." })),
+	background: Type.Optional(Type.Boolean({ description: "Return after durable acceptance; completion is delivered automatically. Only Personas declared read-only are accepted." })),
 }, { additionalProperties: false });
 
 export const HerdrSubagentsControlParams = Type.Object({

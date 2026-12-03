@@ -1,3 +1,7 @@
+## Unreleased
+
+- Clarify that background runs accept only Personas declared read-only and that `worker` is foreground-only, while reducing model-facing schema text.
+
 ## 2026-12-03 - v0.14.0
 
 - Add read-only asynchronous runs on the shared Session Job Runtime

@@ -1,6 +1,6 @@
 ---
 name: worker
-description: General-purpose worker for one focused task
+description: Foreground-only worker for one focused file-changing task
 access: write
 tools: read, bash, edit, write, grep, find, ls, codemode
 ---
