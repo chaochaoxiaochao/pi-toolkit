@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-03 - v0.17.3
 
+- herdr-subagents v0.14.1: Clarify background access limits in model-facing guidance
 - Herdr Subagents: make the read-only background boundary discoverable before tool execution and identify `worker` as foreground-only without increasing model-facing prompt size.
 
 ## 2026-12-03 - v0.17.2
