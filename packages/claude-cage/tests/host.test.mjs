@@ -418,8 +418,27 @@ test("clean cancellation remains usable and upstream-looking error text cannot t
 	const error = await retryAssistantCall(() => app.provider.streamSimple(picked,
 		normalizeContext({ messages: [user("raw guest failure")] })).result(), { enabled: true, maxRetries: 2, baseDelayMs: 1 });
 	assert.equal(error.stopReason, "error");
+	assert.equal(error.errorMessage,
+		"Claude Cage could not complete the request. Automatic replay is disabled; check the configured guest.");
 	assert.equal(isRetryableAssistantError(error), false);
 	assert.equal(operations().filter(({ phase }) => phase === "turn").length, 2);
+	await app.shutdown();
+});
+
+test("five-hour plan limits show the reset time without triggering Pi retry", async (t) => {
+	const { dir, operations } = await fakeProfile(t);
+	saveCatalog(dir, JSON.parse(readFileSync(join(dir, "claude-cage.json"), "utf8")), [model]);
+	const app = mount(dir);
+	const picked = app.provider.getModels()[0];
+	const error = await retryAssistantCall(() => app.provider.streamSimple(picked,
+		normalizeContext({ messages: [user("five-hour usage limit")] })).result(),
+		{ enabled: true, maxRetries: 2, baseDelayMs: 1 });
+	assert.equal(error.stopReason, "error");
+	assert.equal(error.errorMessage,
+		"Claude Cage: Claude's 5-hour usage allowance is exhausted; it resets at 3pm (Asia/Singapore). " +
+		"Wait for the reset before sending another request.");
+	assert.equal(isRetryableAssistantError(error), false);
+	assert.equal(operations().filter(({ phase }) => phase === "turn").length, 1);
 	await app.shutdown();
 });
 

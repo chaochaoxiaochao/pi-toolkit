@@ -21,6 +21,7 @@ The commands above use no real Claude account or model request. Separately autho
 - Shared Pi `partial` identity and linear wire growth for thousands of thinking deltas.
 - One sequential stdio service, status/models, cancellation, timeout, bad transcript hashes, and EOF cleanup.
 - One persistent Cage process per Pi runtime, full/append transcript transfer, history reset, clean cancellation, no duplicate retry, fatal disconnect latching, and setup reservation.
+- Claude Code five-hour plan-limit errors retain their reported reset time, stay distinct from generic retryable failures, and do not trigger Pi retry.
 - Safe model projection: one-hour prompt-cache metadata is retained only for adaptive-thinking models; unsafe or unknown models do not enable Pi warming.
 - Environment-selected long retention, explicit disabled-cache requests, warming usage with a large cache read and no large rewrite, and preemption by real turns, status/model requests, and setup.
 - Fresh v2 installation safety, marker-owned v1 replacement, foreign/symlink refusal, and old-daemon stop failure before deletion.

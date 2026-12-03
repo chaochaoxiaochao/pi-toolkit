@@ -136,14 +136,31 @@ function checkedMessage(value: unknown, model: Model<Api>): AssistantMessage {
 	return value as unknown as AssistantMessage;
 }
 
+function fiveHourLimitMessage(detail: string): string | undefined {
+	if (!/\byou(?:['’])?ve hit your 5[- ]hour limit\b/i.test(detail)) return;
+	const reset = detail.match(
+		/\bresets\s+([0-9]{1,2}(?::[0-9]{2})?\s*(?:am|pm)(?:\s*\([^)\r\n]{1,64}\))?)/i,
+	)?.[1];
+	return reset
+		? `Claude Cage: Claude's 5-hour usage allowance is exhausted; it resets at ${reset}. ` +
+			"Wait for the reset before sending another request."
+		: "Claude Cage: Claude's 5-hour usage allowance is exhausted. Wait for the usage window to reset before sending another request.";
+}
+
 function safeFailure(message: AssistantMessage, detail: string, aborted: boolean): AssistantMessage {
+	const safeDetail = detail.slice(0, 800).replace(/[\x00-\x1f\x7f]/g, " ").trim() || "request failed";
 	const result: AssistantMessage = {
 		...message, stopReason: aborted ? "aborted" : "error",
 		errorMessage: aborted ? "Claude Cage request cancelled." :
-			`Claude Cage: ${detail.slice(0, 800).replace(/[\x00-\x1f\x7f]/g, " ").trim() || "request failed"}`,
+			`Claude Cage: ${safeDetail}`,
 	};
 	if (isFatalConnectionError(detail)) {
 		result.errorMessage = detail;
+		return result;
+	}
+	const planLimit = !aborted ? fiveHourLimitMessage(safeDetail) : undefined;
+	if (planLimit) {
+		result.errorMessage = planLimit;
 		return result;
 	}
 	// Pi classifies error text, not a structured retry flag. A proxy cannot prove

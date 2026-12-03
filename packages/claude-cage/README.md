@@ -101,6 +101,7 @@ Pi startup does not install files, inspect login, or discover models. `/claude-c
 - One logical frame or reconstructed transcript can be at most 256 MiB.
 - Writes are sliced and honor stdio backpressure. Thinking output is transferred as deltas rather than repeated cumulative snapshots.
 - Clean provider errors, billing rejection, clean cancellation, and confirmed timeout cleanup leave the runtime usable.
+- Claude Code five-hour plan-limit failures show the reported reset time and are not replayed automatically.
 - A real model turn, status request, model discovery, or setup operation preempts an active Pi cache-warming turn before it enters the sequential guest request path.
 - A malformed protocol, transcript hash mismatch, unexpected process loss, or uncertain outcome closes the connection. Pi shows a red error beginning `Claude Cage connection failed and is closed.` Run `/reload` before using the provider again. The bridge does not reconnect or replay an uncertain request.
 
