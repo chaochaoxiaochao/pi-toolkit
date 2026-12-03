@@ -305,7 +305,7 @@ assert.throws(() => applyTaskStatus(terminal, "running"), /terminal tasks are im
 	const taskSchema = registeredTools.get("herdr_subagents").parameters.properties.tasks.items;
 	const description = registeredTools.get("herdr_subagents").description;
 	assert.match(description, /reviewer for independent reviews/);
-	assert.match(description, /explorer for codebase investigation/);
+	assert.match(description, /explorer for investigation/);
 	assert.match(description, /worker for file changes/);
 	assert.doesNotMatch(description, /\banalyst\b/);
 	assert.ok(taskSchema.required.includes("agent"), "The model-facing schema must require agent");
