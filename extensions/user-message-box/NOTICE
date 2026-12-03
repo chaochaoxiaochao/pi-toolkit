@@ -1,0 +1,8 @@
+This extension derives its native user-message box renderer from:
+
+- pi-ui-enhancement, commit 37388ea8d4a85f50055612e945ea3fe6775fc90c
+  https://github.com/ahati/pi-ui-enhancement
+- pi-tool-display by MasuRii and contributors
+  https://github.com/MasuRii/pi-tool-display
+
+The upstream MIT license is retained in LICENSE.upstream. Only the user-message presentation code is adapted; no tool renderer or execution code is included.

@@ -1,6 +1,6 @@
 # pi-toolkit
 
-Personal Pi distribution that bundles focused extensions, agent skills, the Night Owl theme, global instructions, and the `pi-worktree` CLI.
+Personal Pi distribution that bundles focused extensions, a bordered user-message style, agent skills, the Night Owl theme, global instructions, and the `pi-worktree` CLI.
 
 ## Install
 
@@ -64,6 +64,14 @@ Use `--local` with install or remove when the package declaration belongs to a p
 Root and child versions remain independent, but repository release tooling publishes a modified child and a new toolkit snapshot from the same commit. Run `pi update --extensions` to update all installed packages. Explicit version sources such as `npm:@maxiaochao/pi-toolkit@0.9.3` remain pinned.
 
 ## Toolkit-only features
+
+### User message box
+
+The toolkit renders each user prompt inside a full-width bordered box with a `user` label, themed background, Markdown support, and width-aware wrapping. It changes presentation only. Session content and model context remain unchanged.
+
+![Bordered user message](extensions/user-message-box/docs/screenshot.png)
+
+The renderer is adapted from the MIT-licensed [`pi-ui-enhancement`](https://github.com/ahati/pi-ui-enhancement) user-message implementation. Attribution and the retained license are in `extensions/user-message-box/`.
 
 ### OpenAI 12-hour prompt cache
 

@@ -70,6 +70,7 @@ assert.deepEqual(root.pi.extensions, [
   "./extensions/openai-cache-12h/index.ts",
   "./packages/cache-export/extensions/cache-export.ts",
   "./extensions/btw/index.ts",
+  "./extensions/user-message-box/index.ts",
   "./packages/codex-edit/extensions/codex-edit.ts",
   "./packages/herdr-subagents/extensions/herdr-subagents.ts",
   "./packages/scheduler/extensions/scheduler.ts",
@@ -78,6 +79,8 @@ assert.deepEqual(root.pi.extensions, [
 ]);
 assert.equal(existsSync("extensions/openai-cache-12h/index.ts"), true);
 assert.equal(existsSync("extensions/openai-cache-12h/tests/cache-policy.mjs"), true);
+assert.equal(existsSync("extensions/user-message-box/index.ts"), true);
+assert.equal(existsSync("extensions/user-message-box/tests/user-message-box.mjs"), true);
 for (const script of ["test", "test:root", "load-test", "load-test:root"]) {
   assert.match(root.scripts[script], /extensions\/openai-cache-12h/);
 }

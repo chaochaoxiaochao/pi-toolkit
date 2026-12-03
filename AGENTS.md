@@ -11,7 +11,8 @@ pi-toolkit/
 ├── package.json                 # 主组合包；workspaces = packages/* + common/*
 ├── extensions/
 │   ├── btw/                     # 主包独有侧聊实现与测试
-│   └── openai-cache-12h/        # 主包独有 OpenAI 12 小时缓存策略
+│   ├── openai-cache-12h/        # 主包独有 OpenAI 12 小时缓存策略
+│   └── user-message-box/        # 主包独有用户消息边框显示
 ├── packages/
 │   ├── todo/                    # @maxiaochao/pi-todo 权威源码
 │   ├── claude-cage/             # 可选宿主 provider 与客机后台服务
@@ -35,11 +36,11 @@ pi-toolkit/
 
 ## 组织原则
 
-- `packages/*` 是子包功能实现的单一源码；根 manifest 直接加载默认启用子包的路径，不设置 wrapper。`extensions/` 只放主包独有功能，例如 BTW 与 OpenAI 12 小时缓存策略。
+- `packages/*` 是子包功能实现的单一源码；根 manifest 直接加载默认启用子包的路径，不设置 wrapper。`extensions/` 只放主包独有功能，例如 BTW、用户消息框与 OpenAI 12 小时缓存策略。
 - `common/toolkit-core` 只放至少有两个真实调用方的稳定运行时机制。它不是 Pi package，不注册 Extension/Tool，不独立发布；公开包通过精确依赖和 `bundledDependencies` 内嵌，打包统一使用 `node scripts/pack-package.mjs`。
-- 主包 tarball 直接包含默认启用子包的运行源码，不依赖 npm 上的子包版本，因此主包与子包可以独立发版。默认启用 cache-export、codex-edit、herdr-subagents、scheduler、background-tasks、worktree，并加载主包独有的 BTW 与 OpenAI 12 小时缓存策略；Claude Cage、Todo 与 OpenAI Account Pool 不在根 tarball 或默认 loadout 中。
+- 主包 tarball 直接包含默认启用子包的运行源码，不依赖 npm 上的子包版本，因此主包与子包可以独立发版。默认启用 cache-export、codex-edit、herdr-subagents、scheduler、background-tasks、worktree，并加载主包独有的 BTW、用户消息框与 OpenAI 12 小时缓存策略；Claude Cage、Todo 与 OpenAI Account Pool 不在根 tarball 或默认 loadout 中。
 - 用户在完整工具包和已内嵌的独立子包之间二选一；同时安装可能重复注册 extension、skill 或 bin。Claude Cage、Todo 与 OpenAI Account Pool 是例外，三者都不内嵌，可以与完整工具包一起安装。
-- BTW 与 OpenAI 12 小时缓存策略保留在主包，不发布子包。
+- BTW、用户消息框与 OpenAI 12 小时缓存策略保留在主包，不发布子包。
 - 每个子包必须包含 `package.json`、`README.md`、`TESTING.md`、`CHANGELOG.md`、确定性测试，以及适合该包的加载或集成检查。
 - 每个子包 README 必须说明功能、来源/设计动机、安装与更新、可复制示例，并引用真实实现生成的媒体。除 Herdr Subagents 外，每个子包包含 `docs/screenshot.png` 和 `docs/demo.gif`；Herdr Subagents 包含 `docs/screenshot.png` 和完整的 `docs/demo.webm`，README 通过 GitHub attachment URL 直接显示视频，不保留 GIF。执行 `node scripts/capture-package-media.mjs` 统一重生成媒体并进入 tarball。
 
@@ -64,6 +65,7 @@ pi-toolkit/
 - `packages/cache-export/src/tau-assets.ts` 来自 `huggingface/tau` 的 `session_usage.py`，只能重生成，不能手改。
 - Herdr Subagents 的实现可能存在并行工作；重构 package 接线时保留其未提交实现改动。
 - Worktree 包同时拥有 CLI、Extension、completion、postinstall 与 skill；CLI 是 Git 操作的唯一实现，Extension 的 command/tool 必须复用 `create --json`，不能只同步其中一层。
+- User Message Box 只修改 Pi 原生 `UserMessageComponent` 的显示，不修改会话消息、模型上下文或输入编辑器。修改时验证 Markdown、窄宽终端、主题背景、`/reload` 原型恢复和真实 Chrome TUI。
 - 扩展依赖 Pi 内置包时放 `peerDependencies`（`@earendil-works/pi-*`、`typebox`），不要安装实体副本。
 - 不用 `.mjs` 写扩展入口；Pi `/reload` 对 `.ts/.js` 使用 jiti，Node 原生 `.mjs` 缓存不会刷新。
 

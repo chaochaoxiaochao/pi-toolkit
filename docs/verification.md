@@ -1,5 +1,13 @@
 # Package split verification
 
+## Bordered user messages (2026-12-03, unreleased)
+
+- Added the root-owned `extensions/user-message-box` presentation extension. It wraps Pi's native user messages in a themed, full-width border with a `user` label, horizontal and vertical padding, Markdown-aware wrapping, and preserved terminal prompt zones. It does not change message persistence, model context, the input editor, tools, Thinking, or the footer.
+- The implementation is adapted from the MIT-licensed `ahati/pi-ui-enhancement` user-message renderer. The extension retains the upstream license and attribution and contains none of the upstream tool-rendering or prompt-modification code.
+- The deterministic renderer test passed for Markdown content, exact terminal width, title and bottom borders, and `/reload` restoration of Pi's original `UserMessageComponent.render`.
+- A real Pi PTY in xterm.js was clicked and exercised through headless Chrome CDP. The submitted `emm` prompt rendered inside the titled box and the offline fixture replied normally. Evidence is in `.cache/verification/user-message-box/`.
+- The tracked 1200 × 700 screenshot loaded at nonzero dimensions in `docs/package-media-gallery.html`; no gallery image was broken.
+
 ## Shared Session Job Runtime and asynchronous Herdr runs (2026-12-03, unreleased)
 
 - Added the private, non-published `common/toolkit-core` source package. Root, Background Tasks and Herdr Subagents bundle the exact Core version under their tarball-local `node_modules`; the root tarball contains one copy and excludes nested child `node_modules`.
