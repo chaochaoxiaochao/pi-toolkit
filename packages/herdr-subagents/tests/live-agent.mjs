@@ -208,3 +208,28 @@ console.log("PASS unaccepted prompt delivery fails with the Herdr cause instead 
 	}
 }
 console.log("PASS child startup preserves the pane's specific model error instead of the Herdr readiness timeout");
+
+{
+	const directory = mkdtempSync(join(tmpdir(), "herdr-startup-observation-error-"));
+	writeFileSync(join(directory, "task.json"), "{}");
+	try {
+		const error = await promptLiveAgent({
+			task: { id: "startup-observation-error", sessionFile: join(directory, "session.jsonl") },
+			paneId: "pane",
+			prompt: "work",
+			systemPromptFile: join(directory, "system.md"),
+			herdr: {
+				async startAgent() { throw new Error("timed out waiting for agent startup"); },
+				async readPane() { throw new Error("pane read failed"); },
+				async promptAgent() {},
+				async isTaskRunning() { return false; },
+			},
+		}).then(() => assert.fail("startup observation failure must not complete"), (error) => error);
+		assert.match(error.message, /timed out waiting for agent startup/);
+		assert.match(error.message, /could not read the child pane.*pane read failed/);
+		assert.ok(error.cause instanceof AggregateError);
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+}
+console.log("PASS startup pane-read failures remain visible alongside the original startup error");

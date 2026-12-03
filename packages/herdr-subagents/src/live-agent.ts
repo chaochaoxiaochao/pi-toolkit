@@ -85,13 +85,30 @@ export function startupErrorFromPaneOutput(output: string): string | undefined {
 	);
 }
 
-async function childStartupError(herdr: HerdrAutomation, paneId: string, signal?: AbortSignal): Promise<string | undefined> {
-	if (!herdr.readPane) return undefined;
+interface ChildStartupObservation {
+	diagnostic?: string;
+	readError?: unknown;
+}
+
+async function childStartupObservation(herdr: HerdrAutomation, paneId: string, signal?: AbortSignal): Promise<ChildStartupObservation> {
+	if (!herdr.readPane) return {};
 	try {
-		return startupErrorFromPaneOutput(await herdr.readPane(paneId, signal));
-	} catch {
-		return undefined;
+		return { diagnostic: startupErrorFromPaneOutput(await herdr.readPane(paneId, signal)) };
+	} catch (readError) {
+		return { readError };
 	}
+}
+
+function startupFailure(error: unknown, observation: ChildStartupObservation): Error {
+	if (observation.diagnostic) return new Error(observation.diagnostic, { cause: error });
+	if (observation.readError) {
+		const original = error instanceof Error ? error.message : String(error);
+		const readError = observation.readError instanceof Error ? observation.readError.message : String(observation.readError);
+		return new Error(`${original} (could not read the child pane for a startup diagnostic: ${readError})`, {
+			cause: new AggregateError([error, observation.readError], original),
+		});
+	}
+	return error instanceof Error ? error : new Error(String(error));
 }
 
 async function pause(signal?: AbortSignal): Promise<void> {
@@ -140,9 +157,7 @@ export async function promptLiveAgent(options: {
 				args: childPiArgs(options.task, options.systemPromptFile), signal: options.signal,
 			});
 		} catch (error) {
-			const startupError = await childStartupError(options.herdr, options.paneId, options.signal);
-			if (startupError) throw new Error(startupError, { cause: error });
-			throw error;
+			throw startupFailure(error, await childStartupObservation(options.herdr, options.paneId, options.signal));
 		}
 	}
 	// Delivery is attempted exactly once; a retry could submit the text twice.
@@ -189,8 +204,8 @@ export async function promptLiveAgent(options: {
 			}
 			await updateRuntime();
 			if (deliveryError !== undefined && !existsSync(attemptStateFile)) {
-				const startupError = await childStartupError(options.herdr, options.paneId, options.signal);
-				if (startupError) throw new Error(startupError, { cause: deliveryError });
+				const observation = await childStartupObservation(options.herdr, options.paneId, options.signal);
+				if (observation.diagnostic || observation.readError) throw startupFailure(deliveryError, observation);
 				const detail = deliveryError instanceof Error ? deliveryError.message : String(deliveryError);
 				throw new Error(`Child Pi did not accept the prompt: ${detail}`);
 			}
@@ -201,8 +216,8 @@ export async function promptLiveAgent(options: {
 				// The child publishes by atomic rename before it exits. Reconcile disk once;
 				// there is no timing-based drain and no semantic use of idle/done.
 				if (existsSync(attemptReportFile)) break;
-				const startupError = await childStartupError(options.herdr, options.paneId, options.signal);
-				if (startupError) throw new Error(startupError);
+				const observation = await childStartupObservation(options.herdr, options.paneId, options.signal);
+				if (observation.diagnostic || observation.readError) throw startupFailure(new Error("Child Pi exited without submitting a subagent_report."), observation);
 				throw new Error("Child Pi exited without submitting a subagent_report.");
 			}
 			const observed = options.herdr.waitForAgentChange

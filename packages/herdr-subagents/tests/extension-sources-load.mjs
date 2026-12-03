@@ -66,6 +66,7 @@ try {
 	const reviewer = configuration.personas.find(({ name }) => name === "reviewer");
 	const catalog = await discoverParentResourceCatalog({ cwd: root, agentDir, projectTrusted: true });
 	assert.ok(!catalog.packages.some(({ name }) => name.includes("does-not-exist")));
+	assert.ok(catalog.installFailures.some(({ source, message }) => source.includes("does-not-exist") && /did not resolve without installation/.test(message)));
 	assert.equal(existsSync(join(agentDir, "npm", "node_modules", "herdr-parent-resource-fixture-does-not-exist-7f4c9")), false, "missing npm source must be skipped, not installed");
 	const loadout = resolveParentLoadout(catalog, {
 		packages: reviewer.packages,

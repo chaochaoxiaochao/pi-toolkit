@@ -5,6 +5,8 @@
 - Remove `defaultExtensions` and Persona Markdown `skills`/`extensions`. Reject Pi source strings and filesystem paths instead of installing or resolving child resources.
 - Isolate Pi built-in tools from Extension-owned tools. Load Codemode only when selected, and remove the `edit` to `apply_patch` special case.
 - Propagate project trust to child approval flags and preserve specific child startup errors such as missing models or Providers.
+- Treat manifest-less local Extension directories as standalone parent Extensions instead of aborting catalog discovery.
+- Report configured parent Packages that no-install discovery skipped, and retain pane-read failures alongside the original child startup error.
 
 ## 2026-11-25 - v0.12.0
 

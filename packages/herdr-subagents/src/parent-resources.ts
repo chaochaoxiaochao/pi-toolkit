@@ -38,7 +38,14 @@ export interface ParentResourceCatalog {
 	packageSkills: ParentResourceEntry[];
 	prompts: ParentResourceEntry[];
 	themes: ParentResourceEntry[];
-	installFailures: Array<{ source: string; scope: ParentResourceScope; message: string }>;
+	installFailures: ParentInstallFailure[];
+}
+
+export interface ParentInstallFailure {
+	source: string;
+	scope: ParentResourceScope;
+	message: string;
+	packageName?: string;
 }
 
 export interface LiveSkillReference {
@@ -69,7 +76,7 @@ interface ResolvedPathsLike {
 	skills: ResolvedResourceLike[];
 	prompts: ResolvedResourceLike[];
 	themes: ResolvedResourceLike[];
-	installFailures?: Array<{ source: string; scope: ParentResourceScope; message: string }>;
+	installFailures?: ParentInstallFailure[];
 }
 
 interface LoadedSkillLike {
@@ -117,6 +124,19 @@ export interface PackageManifestIdentity {
 }
 
 const LEGACY_SOURCE_PREFIXES = ["npm:", "git:", "http:", "https:", "file:", "ssh:", "builtin:", "git+"];
+
+function configuredPackageName(source: string): string | undefined {
+	if (!source.startsWith("npm:")) return undefined;
+	const spec = source.slice("npm:".length);
+	if (spec.startsWith("@")) {
+		const slash = spec.indexOf("/");
+		if (slash < 0) return undefined;
+		const version = spec.indexOf("@", slash + 1);
+		return version < 0 ? spec : spec.slice(0, version);
+	}
+	const version = spec.indexOf("@");
+	return version < 0 ? spec : spec.slice(0, version);
+}
 
 export function resourceIdFromPath(path: string): string {
 	const normalized = path.replace(/[\\/]+$/, "");
@@ -213,7 +233,7 @@ function owningResolvedResource(path: string, resources: ResolvedResourceLike[])
 function packageIdentityForResource(resource: ResolvedResourceLike): ParentPackageIdentity | undefined {
 	if (resource.metadata.origin !== "package" || !resource.metadata.packageRoot) return undefined;
 	const manifest = findNearestPackageIdentity(resource.path, resource.metadata.packageRoot);
-	if (!manifest) throw new Error(`Cannot determine package identity for ${resource.path}.`);
+	if (!manifest) return undefined;
 	return {
 		name: manifest.name,
 		...(manifest.version ? { version: manifest.version } : {}),
@@ -269,7 +289,32 @@ async function defaultDiscoveryDependencies(): Promise<ParentResourceDiscoveryDe
 				settingsManager,
 				commandOutput: "capture",
 			});
-			return manager.resolve(async () => "skip") as Promise<ResolvedPathsLike>;
+			const resolved = await manager.resolve(async () => "skip") as ResolvedPathsLike;
+			const resolvedSources = new Set([
+				...resolved.extensions,
+				...resolved.skills,
+				...resolved.prompts,
+				...resolved.themes,
+			].map((resource) => resource.metadata.source));
+			const installFailures = (resolved.installFailures ?? []).map((failure) => ({
+				...failure,
+				...(configuredPackageName(failure.source) ? { packageName: configuredPackageName(failure.source) } : {}),
+			}));
+			for (const configured of manager.listConfiguredPackages()) {
+				if (resolvedSources.has(configured.source) || installFailures.some((failure) => failure.source === configured.source && failure.scope === configured.scope)) continue;
+				const manifest = configured.installedPath
+					? findNearestPackageIdentity(configured.installedPath, configured.installedPath)
+					: undefined;
+				installFailures.push({
+					source: configured.source,
+					scope: configured.scope,
+					message: "Configured parent Package did not resolve without installation. It may be missing, version-mismatched, or contain no Pi resources.",
+					...(manifest?.name || configuredPackageName(configured.source)
+						? { packageName: manifest?.name ?? configuredPackageName(configured.source) }
+						: {}),
+				});
+			}
+			return { ...resolved, installFailures };
 		},
 		loadSkills(options, paths) {
 			return pi.loadSkills({
@@ -342,6 +387,12 @@ function availableNames(entries: ParentResourceEntry[]): string {
 }
 
 function resolveExtensionSelection(catalog: ParentResourceCatalog, selector: string): ParentResourceEntry {
+	const separator = selector.startsWith("@") ? selector.indexOf(":", selector.indexOf("/") + 1) : selector.indexOf(":");
+	const packageName = separator > 0 ? selector.slice(0, separator) : undefined;
+	const relatedFailure = packageName
+		? catalog.installFailures.find((failure) => failure.packageName === packageName)
+		: undefined;
+	if (relatedFailure) throw new Error(`Parent Extension '${selector}' is unavailable: ${relatedFailure.message}`);
 	const matches = catalog.extensions.filter((entry) =>
 		entry.canonicalId === selector || (!entry.package && entry.id === selector)
 	);
@@ -367,10 +418,10 @@ function resolvePackageSelection(catalog: ParentResourceCatalog, selector: strin
 	packageIdentity: ParentPackageIdentity;
 	resources: ParentResourceEntry[];
 } {
+	const relatedFailure = catalog.installFailures.find((failure) => failure.packageName === selector);
+	if (relatedFailure) throw new Error(`Parent Package '${selector}' is unavailable: ${relatedFailure.message}`);
 	const matches = catalog.packages.filter((entry) => entry.name === selector);
 	if (matches.length === 0) {
-		const relatedFailure = catalog.installFailures.find((failure) => failure.source.includes(selector));
-		if (relatedFailure) throw new Error(`Parent Package '${selector}' is unavailable: ${relatedFailure.message}`);
 		throw new Error(`Unknown parent Package '${selector}'. Available Packages: ${[...new Set(catalog.packages.map((entry) => entry.name))].sort().join(", ") || "(none)"}.`);
 	}
 	if (matches.length > 1) throw new Error(`Parent Package '${selector}' is ambiguous: ${matches.map((entry) => entry.root).join(", ")}.`);

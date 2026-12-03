@@ -63,6 +63,25 @@ try {
 	assert.equal(catalog.extensions[0].canonicalId, "@example/child:child");
 	assert.equal(catalog.skills[0].id, "inspect");
 
+	const manifestlessRoot = join(root, "manifestless-extension");
+	const manifestlessExtension = join(manifestlessRoot, "standalone.ts");
+	mkdirSync(manifestlessRoot);
+	writeFileSync(manifestlessExtension, "fixture");
+	const manifestlessCatalog = await discoverParentResourceCatalog({ cwd: root, projectTrusted: true }, {
+		resolve: async () => ({
+			extensions: [{
+				path: manifestlessExtension,
+				enabled: true,
+				metadata: { source: manifestlessRoot, scope: "user", origin: "package", packageRoot: manifestlessRoot },
+			}],
+			skills: [], prompts: [], themes: [], installFailures: [],
+		}),
+		loadSkills: () => [],
+	});
+	assert.deepEqual(manifestlessCatalog.packages, []);
+	assert.equal(manifestlessCatalog.extensions[0].canonicalId, "standalone");
+	assert.equal(manifestlessCatalog.extensions[0].package, undefined);
+
 	const loadout = resolveParentLoadout(catalog, {
 		packages: ["@example/child"],
 		extensions: ["@example/child:child"],
@@ -84,6 +103,12 @@ try {
 	assert.throws(() => resolveParentLoadout(ambiguous, { packages: [], extensions: ["@example/child:child"], skills: [] }, true), /ambiguous/);
 	const duplicatePackage = { ...catalog, packages: [...catalog.packages, { ...catalog.packages[0], root: join(root, "duplicate-child") }] };
 	assert.throws(() => resolveParentLoadout(duplicatePackage, { packages: ["@example/child"], extensions: [], skills: [] }, true), /ambiguous/);
+	const failedPackage = {
+		...catalog,
+		installFailures: [{ source: "npm:@example/child@9.9.9", scope: "user", packageName: "@example/child", message: "Configured parent Package did not resolve without installation." }],
+	};
+	assert.throws(() => resolveParentLoadout(failedPackage, { packages: ["@example/child"], extensions: [], skills: [] }, true), /unavailable/);
+	assert.throws(() => resolveParentLoadout(failedPackage, { packages: [], extensions: ["@example/child:child"], skills: [] }, true), /unavailable/);
 	console.log("PASS parent catalog uses nested identities, strict names, exact effective Skills, and whole-package resource expansion");
 } finally {
 	rmSync(root, { recursive: true, force: true });
