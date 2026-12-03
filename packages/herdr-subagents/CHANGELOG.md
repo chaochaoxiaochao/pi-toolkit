@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-03 - v0.13.0
 
+- Use exact parent resource loadouts with no-install diagnostics
 - Replace child package/source resolution with strict parent resource loadouts.
 - Add per-Persona `packages`, `extensions`, and `skills` selectors for exact parent-installed resources. Expand selected packages into their enabled Extensions, Skills, prompt templates, and themes, and persist package versions and absolute paths in task records.
 - Remove `defaultExtensions` and Persona Markdown `skills`/`extensions`. Reject Pi source strings and filesystem paths instead of installing or resolving child resources.
