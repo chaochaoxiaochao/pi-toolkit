@@ -9,10 +9,35 @@ import { normalizeHerdrSubagentsArguments, registerHerdrSubagents } from "../ext
 import { applyTaskStatus } from "../src/records.ts";
 import { executeHerdrSubagents, executeHerdrSubagentsControl } from "../src/tool.ts";
 
+delete process.env.PI_HERDR_SUBAGENTS_CHILD;
 process.env.HERDR_ENV = "1";
 process.env.HERDR_WORKSPACE_ID = "test-workspace";
 
 const root = mkdtempSync(join(tmpdir(), "herdr-state-machine-"));
+
+function addHandler(events, name, handler) {
+	const previous = events.get(name);
+	const list = previous?.handlers ?? [];
+	list.push(handler);
+	const invokeSync = (...args) => {
+		const values = list.map((registered) => registered(...args));
+		const select = (resolved) => resolved.findLast((value) => value !== undefined);
+		return values.some((value) => value && typeof value.then === "function")
+			? Promise.all(values).then(select)
+			: select(values);
+	};
+	const invokeSerial = async (...args) => {
+		let selected;
+		for (const registered of list) {
+			const value = await registered(...args);
+			if (value !== undefined) selected = value;
+		}
+		return selected;
+	};
+			const combined = name === "session_start" || name === "session_shutdown" ? invokeSerial : invokeSync;
+	combined.handlers = list;
+	events.set(name, combined);
+}
 
 function task(name, prompt, access = "read") {
 	return { name, prompt, agent: "worker", access, skills: [], systemPrompt: "Finish the delegated task." };
@@ -253,9 +278,10 @@ assert.throws(() => applyTaskStatus(terminal, "running"), /terminal tasks are im
 	const registeredTools = new Map();
 	const herdrCalls = [];
 	registerHerdrSubagents({
-		on(name, handler) { events.set(name, handler); },
+		on(name, handler) { addHandler(events, name, handler); },
 		registerTool(tool) { registeredTools.set(tool.name, tool); },
 		registerCommand() {},
+		sendMessage() {},
 	}, {
 		herdr: {
 			async isTabFocused(tabId) { herdrCalls.push(["isTabFocused", tabId]); return false; },
@@ -268,6 +294,7 @@ assert.throws(() => applyTaskStatus(terminal, "running"), /terminal tasks are im
 	await events.get("session_start")?.({}, {
 		cwd: lifecycleRoot,
 		mode: "rpc",
+		isIdle: () => true,
 		sessionManager: { getSessionId: () => "new-session" },
 		ui: { notify() {} },
 	});

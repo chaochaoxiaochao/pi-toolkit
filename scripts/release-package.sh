@@ -37,16 +37,16 @@ cd "$ROOT_DIR"
 ROLLBACK_RELEASE_METADATA=1
 rollback_release_metadata() {
   if [[ "$ROLLBACK_RELEASE_METADATA" == 1 ]]; then
-    git restore -- package.json CHANGELOG.md "$PACKAGE_DIR/package.json" "$PACKAGE_DIR/CHANGELOG.md"
+    git restore -- package.json package-lock.json CHANGELOG.md "$PACKAGE_DIR/package.json" "$PACKAGE_DIR/CHANGELOG.md"
   fi
 }
 trap rollback_release_metadata ERR
 
 echo "==> 1/6 version bumps (child: $CHILD_LEVEL, root: $ROOT_LEVEL)"
 if [[ "$CHILD_LEVEL" != initial ]]; then
-  npm --prefix "$PACKAGE_DIR" version "$CHILD_LEVEL" --no-git-tag-version
+  npm version "$CHILD_LEVEL" --workspace "packages/$SLUG" --no-git-tag-version --ignore-scripts
 fi
-npm version "$ROOT_LEVEL" --no-git-tag-version
+npm version "$ROOT_LEVEL" --no-git-tag-version --ignore-scripts
 CHILD_VERSION=$(node -p "require('./packages/$SLUG/package.json').version")
 ROOT_VERSION=$(node -p "require('./package.json').version")
 CHILD_TAG="$SLUG-v$CHILD_VERSION"
@@ -72,14 +72,14 @@ echo "==> 4/6 release checks against final package versions"
 while IFS= read -r line; do
   path=${line:3}
   case "$path" in
-    package.json|CHANGELOG.md|"packages/$SLUG/package.json"|"packages/$SLUG/CHANGELOG.md") ;;
+    package.json|package-lock.json|CHANGELOG.md|"packages/$SLUG/package.json"|"packages/$SLUG/CHANGELOG.md") ;;
     *) echo "release checks changed unexpected file: $path" >&2; false ;;
   esac
 done < <(git status --porcelain)
 ROLLBACK_RELEASE_METADATA=0
 
 echo "==> 5/6 one commit, two tags"
-git add package.json CHANGELOG.md "$PACKAGE_DIR/package.json" "$PACKAGE_DIR/CHANGELOG.md"
+git add package.json package-lock.json CHANGELOG.md "$PACKAGE_DIR/package.json" "$PACKAGE_DIR/CHANGELOG.md"
 git commit -m "release $SLUG v${CHILD_VERSION} and toolkit v${ROOT_VERSION}"
 git tag "$CHILD_TAG"
 git tag "$ROOT_TAG"

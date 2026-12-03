@@ -9,6 +9,30 @@ import { batchFixture, durableRun, readJson, readTask, waitGate, writeJson } fro
 process.env.HERDR_ENV = "1";
 process.env.HERDR_WORKSPACE_ID = "test-workspace";
 delete process.env.PI_HERDR_SUBAGENTS_CHILD;
+
+function addHandler(events, name, handler) {
+	const previous = events.get(name);
+	const list = previous?.handlers ?? [];
+	list.push(handler);
+	const invokeSync = (...args) => {
+		const values = list.map((registered) => registered(...args));
+		const select = (resolved) => resolved.findLast((value) => value !== undefined);
+		return values.some((value) => value && typeof value.then === "function")
+			? Promise.all(values).then(select)
+			: select(values);
+	};
+	const invokeSerial = async (...args) => {
+		let selected;
+		for (const registered of list) {
+			const value = await registered(...args);
+			if (value !== undefined) selected = value;
+		}
+		return selected;
+	};
+			const combined = name === "session_start" || name === "session_shutdown" ? invokeSerial : invokeSync;
+	combined.handlers = list;
+	events.set(name, combined);
+}
 {
 	const f = batchFixture();
 	try {
@@ -43,9 +67,10 @@ console.log("PASS durable run cancellation respects selected run and parent owne
 	const events = new Map(), tools = new Map();
 	const ctx = {
 		cwd: f.root, mode: "rpc", sessionManager: { getSessionId: () => "parent-session" },
+		isIdle: () => true,
 		ui: { setWidget() {}, notify() {} },
 	};
-	registerHerdrSubagents({ on: (name, handler) => events.set(name, handler), registerTool: (tool) => tools.set(tool.name, tool), registerCommand() {} }, {
+	registerHerdrSubagents({ on: (name, handler) => addHandler(events, name, handler), registerTool: (tool) => tools.set(tool.name, tool), registerCommand() {}, sendMessage() {} }, {
 		herdr: f.herdr, isEditor: () => false, configurationCwd: f.root,
 		configurationPaths: { globalConfig: join(f.root, "absent-global.json"), projectConfig: join(f.root, "absent-project.json"), globalAgents: join(f.root, "absent-global-agents"), projectAgents: join(f.root, "absent-project-agents") },
 	});
@@ -55,14 +80,16 @@ console.log("PASS durable run cancellation respects selected run and parent owne
 		let runA, runB;
 		a = tools.get("herdr_subagents").execute("a", { tasks: [{ name: "a", prompt: "a", agent: "explorer" }] }, undefined, (update) => { runA = update.details.runId; }, ctx);
 		const signalA = await started.a.promise;
-		b = tools.get("herdr_subagents").execute("b", { tasks: [{ name: "b", prompt: "b", agent: "explorer" }] }, undefined, (update) => { runB = update.details.runId; }, ctx);
-		const signalB = await started.b.promise;
-		assert.notEqual(runA, runB);
+		const overlapping = await tools.get("herdr_subagents").execute("overlap", { tasks: [{ name: "b", prompt: "b", agent: "explorer" }] }, undefined, undefined, ctx);
+		assert.equal(overlapping.isError, true);
+		assert.equal(overlapping.details.activeRunId, runA);
 		const cancel = await tools.get("herdr_subagents_control").execute("cancel", { action: "cancel", runId: runA }, undefined, undefined, ctx);
 		assert.equal(cancel.details.cancelled, true);
 		assert.equal(signalA.aborted, true);
-		assert.equal(signalB.aborted, false, "cancel A must not abort in-flight B");
 		assert.equal((await a).details.status, "cancelled");
+		b = tools.get("herdr_subagents").execute("b", { tasks: [{ name: "b", prompt: "b", agent: "explorer" }] }, undefined, (update) => { runB = update.details.runId; }, ctx);
+		const signalB = await started.b.promise;
+		assert.notEqual(runA, runB);
 		const foreign = durableRun(f.root, "foreign-owner", "running", { ownerSessionId: "another-parent" });
 		await events.get("session_shutdown")({}, ctx);
 		assert.equal(signalB.aborted, true);
@@ -78,7 +105,7 @@ console.log("PASS durable run cancellation respects selected run and parent owne
 		f.close();
 	}
 }
-console.log("PASS registered control cancels only its in-flight run; session shutdown aborts and joins owned work, not foreign owners");
+console.log("PASS one active registered run is enforced; control cancellation and session shutdown abort owned work, not foreign owners");
 
 for (const mode of ["aborted", "probe-error", "close-error", "missing", "deferred-abort", "deferred-success"]) {
 	const f = batchFixture();

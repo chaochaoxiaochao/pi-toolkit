@@ -12,4 +12,8 @@ if PUBLISHED_VERSION=$(npm view "$NAME@$VERSION" version 2>/dev/null) && [[ "$PU
 fi
 
 echo "publishing $NAME@$VERSION"
-(cd "$PACKAGE_DIR" && npm publish)
+TEMP_DIR=$(mktemp -d)
+trap 'rm -rf "$TEMP_DIR"' EXIT
+PACK_JSON=$(node scripts/pack-package.mjs "$PACKAGE_DIR" --json --pack-destination "$TEMP_DIR")
+PACK_FILE=$(node -e 'const [pack]=JSON.parse(process.argv[1]); process.stdout.write(pack.filename)' "$PACK_JSON")
+npm publish "$TEMP_DIR/$PACK_FILE"

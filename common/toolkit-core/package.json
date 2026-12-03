@@ -1,0 +1,17 @@
+{
+  "name": "@maxiaochao/pi-toolkit-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Private shared runtime modules bundled into pi-toolkit packages.",
+  "type": "module",
+  "files": [
+    "src"
+  ],
+  "exports": {
+    "./session-jobs": "./src/session-jobs/index.ts"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types tests/package.mjs && node --experimental-strip-types tests/runtime.mjs && node --experimental-strip-types tests/delivery.mjs && node --experimental-strip-types tests/broker.mjs"
+  },
+  "license": "MIT"
+}

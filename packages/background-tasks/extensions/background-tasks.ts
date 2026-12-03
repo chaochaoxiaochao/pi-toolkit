@@ -1,6 +1,7 @@
 import { StringEnum } from "@earendil-works/pi-ai";
-import { createLocalBashOperations, type AgentBeforeSettleEvent, type BashOperations, type ExtensionAPI, type ExtensionContext, type TurnEndEvent } from "@earendil-works/pi-coding-agent";
+import { createLocalBashOperations, type BashOperations, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
+import { bindSessionJobRuntime, type CompletionEntry } from "@maxiaochao/pi-toolkit-core/session-jobs";
 import { stripVTControlCharacters } from "node:util";
 import { Type } from "typebox";
 import { BackgroundTasks, errorText, summary, systemClock, type Clock, type TaskSnapshot } from "../src/background-tasks.ts";
@@ -10,8 +11,6 @@ import { BackgroundFooter, findNativeFooter, FINISHED_VISIBLE_MS, WIDGET_KEY, du
 const actions = ["start", "list", "output", "cancel"] as const;
 const startNotice = "Completion will resume you automatically. Continue independent work if any remains; otherwise end the turn now. Do not call Bash sleep, tail logs, or use list/output solely to wait.";
 const PROGRESS_INTERVAL_MS = 30 * 60_000;
-// Bound model-visible status text when many completions accumulate.
-const NOTIFICATION_MAX_BYTES = 16 * 1024;
 type Action = typeof actions[number];
 interface Params {
 	action: Action;
@@ -63,6 +62,24 @@ function completionText(task: TaskSnapshot): string {
 	return lines.join("\n");
 }
 
+function completionEntry(task: TaskSnapshot): CompletionEntry {
+	return {
+		id: task.id,
+		group: "background-task",
+		payload: task,
+		render(entries) {
+			const tasks = entries.map((entry) => entry.payload as TaskSnapshot).sort((left, right) => left.ended_at! - right.ended_at!);
+			const parts = ["[Background task finished]", ...tasks.map(completionText)];
+			return {
+				customType: "background-task-finished",
+				display: true,
+				details: { tasks, ...(tasks.length === 1 ? { task: tasks[0] } : {}) },
+				content: `${parts.join("\n\n")}\n\nInspect logs progressively as needed: search for relevant terms or read bounded ranges; avoid loading the whole log by default.`,
+			};
+		},
+	};
+}
+
 export default function (pi: ExtensionAPI, dependencies: {
 	operations?: BashOperations;
 	clock?: Clock;
@@ -70,25 +87,20 @@ export default function (pi: ExtensionAPI, dependencies: {
 	progressIntervalMs?: number;
 } = {}) {
 	const clock = dependencies.clock ?? systemClock;
+	let jobs!: ReturnType<typeof bindSessionJobRuntime>;
 	const progressIntervalMs = dependencies.progressIntervalMs ?? PROGRESS_INTERVAL_MS;
 	if (!Number.isFinite(progressIntervalMs) || progressIntervalMs <= 0) throw new Error("Progress interval must be positive");
 	let manager: BackgroundTasks | undefined;
 	let context: ExtensionContext | undefined;
 	let generation = 0;
 	let timer: unknown;
-	let notificationTimer: unknown;
 	let progressTimer: unknown;
 	let completedNormally = true;
 	let interrupted = false;
-	const pending = new Map<string, TaskSnapshot>();
 	const progressBytes = new Map<string, number>();
 	let mounted: { footer: BackgroundFooter; tui: { requestRender(): void } } | undefined;
 	let panel: { close(): void } | undefined;
 
-	const clearNotificationTimer = () => {
-		if (notificationTimer !== undefined) clock.clearTimeout(notificationTimer);
-		notificationTimer = undefined;
-	};
 	const clearProgressTimer = () => {
 		if (progressTimer !== undefined) clock.clearTimeout(progressTimer);
 		progressTimer = undefined;
@@ -96,11 +108,11 @@ export default function (pi: ExtensionAPI, dependencies: {
 	const runningTasks = () => manager?.list().tasks.filter((task) => task.status === "running") ?? [];
 	const scheduleProgress = () => {
 		clearProgressTimer();
-		if (interrupted || pending.size > 0 || runningTasks().length === 0) return;
+		if (interrupted || jobs.hasPendingDeliveries() || runningTasks().length === 0) return;
 		const epoch = generation;
 		progressTimer = clock.setTimeout(() => {
 			progressTimer = undefined;
-			if (generation !== epoch || !context || !manager || interrupted || pending.size > 0) return;
+			if (generation !== epoch || !context || !manager || interrupted || jobs.hasPendingDeliveries()) return;
 			const tasks = runningTasks();
 			if (tasks.length === 0) return;
 			if (!context.isIdle()) {
@@ -127,81 +139,30 @@ export default function (pi: ExtensionAPI, dependencies: {
 			}
 		}, progressIntervalMs);
 	};
-	const takeNotification = () => {
-		clearNotificationTimer();
-		if (pending.size === 0) return;
-		if (!manager) throw new Error("Cannot deliver background results without their session manager");
-		const tasks = [...pending.values()].sort((a, b) => a.ended_at! - b.ended_at!);
-		const selected: TaskSnapshot[] = [];
-		const parts = ["[Background task finished]"];
-		const guidance = "\n\nInspect logs progressively as needed: search for relevant terms or read bounded ranges; avoid loading the whole log by default.";
-		const more = "\n\nMore completed task results remain pending.";
-		for (const record of tasks) {
-			const task = manager.get(record.id);
-			const text = completionText(task);
-			if (Buffer.byteLength([...parts, text].join("\n\n") + guidance + more) > NOTIFICATION_MAX_BYTES) break;
-			parts.push(text);
-			selected.push(task);
-		}
-		if (!selected.length) throw new Error("A background completion exceeds the notification byte limit");
-		for (const task of selected) pending.delete(task.id);
-		return {
-			customType: "background-task-finished", display: true,
-			details: { tasks: selected, ...(selected.length === 1 ? { task: selected[0] } : {}) },
-			content: parts.join("\n\n") + guidance + (pending.size ? more : ""),
-		};
-	};
-	const scheduleNotification = (delay = 0) => {
-		if (interrupted || notificationTimer !== undefined || pending.size === 0) return;
-		const epoch = generation;
-		notificationTimer = clock.setTimeout(() => {
-			notificationTimer = undefined;
-			if (generation !== epoch || !context) return;
-			if (!context.isIdle()) {
-				// Manual compaction has no agent boundary when it finishes.
-				// Keep one wake pending, without expiring unread results or polling every second.
-				scheduleNotification(Math.min(delay === 0 ? 1000 : delay * 2, 30_000));
-				return;
-			}
-			const message = takeNotification();
-			if (!message) return;
-			try { pi.sendMessage(message, { triggerTurn: true, deliverAs: "steer" }); }
-			catch (error) {
-				// Native Pi reports async send/run failures itself; this covers synchronous adapters.
-				for (const task of message.details.tasks) pending.set(task.id, task);
-				console.error(`Background completion notification failed: ${errorText(error)}`);
-			}
-		}, delay);
-	};
-	const deliverAtBoundary = (event: TurnEndEvent | AgentBeforeSettleEvent) => {
+	const updateBoundaryState = (event: { outcome: "completed" | "aborted" | "error" }) => {
 		completedNormally = event.outcome === "completed";
 		if (event.outcome === "aborted") interrupted = true;
 		if (!completedNormally || interrupted) {
-			clearNotificationTimer();
+			clearProgressTimer();
 			return;
 		}
-		const message = takeNotification();
-		if (message) return { entries: [...event.entries, { type: "custom_message" as const, ...message }], continue: true };
 	};
-	pi.on("turn_end", deliverAtBoundary);
-	pi.on("agent_before_settle", deliverAtBoundary);
+	pi.on("turn_end", updateBoundaryState);
+	pi.on("agent_before_settle", updateBoundaryState);
 	pi.on("before_agent_start", (event) => {
-		if (event.messageType !== "user" || !interrupted) return;
-		// Only a new user prompt releases an interrupt, not another extension's custom wake.
+		if (event.messageType !== "user") return;
+		// Only a new user prompt releases an interrupt or failed boundary, not another extension's custom wake.
 		interrupted = false;
-		const message = takeNotification();
-		if (message) return { message };
+		completedNormally = true;
 	});
 	pi.on("agent_start", clearProgressTimer);
 	pi.on("agent_settled", (event) => {
 		if (event.aborted) {
 			interrupted = true;
-			clearNotificationTimer();
 			clearProgressTimer();
 			return;
 		}
 		if (!completedNormally) return;
-		scheduleNotification();
 		scheduleProgress();
 	});
 
@@ -260,9 +221,7 @@ export default function (pi: ExtensionAPI, dependencies: {
 		manager = undefined;
 		context = undefined;
 		clearTimer();
-		clearNotificationTimer();
 		clearProgressTimer();
-		pending.clear();
 		progressBytes.clear();
 		completedNormally = true;
 		interrupted = false;
@@ -277,12 +236,16 @@ export default function (pi: ExtensionAPI, dependencies: {
 			await previous?.shutdown();
 		}
 	};
+	pi.on("session_shutdown", dispose);
+	jobs = bindSessionJobRuntime(pi, dependencies.clock ? { clock } : {});
 	pi.on("session_start", async (_event, ctx) => {
 		await dispose();
 		context = ctx;
 		const epoch = generation;
 		manager = new BackgroundTasks({
 			operations: dependencies.operations ?? createLocalBashOperations(), clock, logRoot: dependencies.logRoot,
+			runtime: jobs.requireRuntime(),
+			completion: completionEntry,
 			onChange() {
 				if (generation !== epoch) return;
 				refresh();
@@ -295,8 +258,6 @@ export default function (pi: ExtensionAPI, dependencies: {
 				if (generation !== epoch || !context) return;
 				clearProgressTimer();
 				progressBytes.delete(task.id);
-				pending.set(task.id, task);
-				scheduleNotification();
 			},
 		});
 		if (ctx.hasUI && ctx.mode === "tui") {
@@ -322,8 +283,6 @@ export default function (pi: ExtensionAPI, dependencies: {
 			}
 		}
 	});
-	pi.on("session_shutdown", dispose);
-
 	const perform = async (params: Params, cwd: string) => {
 		validate(params);
 		if (!manager) throw new Error("Background tasks session is not ready");
@@ -369,8 +328,7 @@ export default function (pi: ExtensionAPI, dependencies: {
 				// A terminal result was consumed by the model.
 				// User panel inspections and running snapshots do not acknowledge completion.
 				if (params.action === "output" && "task" in result.data && result.data.task.status !== "running") {
-					pending.delete(result.data.task.id);
-					if (pending.size === 0) clearNotificationTimer();
+					jobs.requireRuntime().consume(result.data.task.id);
 				}
 				return { content: [{ type: "text" as const, text: result.text }], structuredContent: result.data, details: result.details, isError: result.isError };
 			} catch (error) {

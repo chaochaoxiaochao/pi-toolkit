@@ -19,13 +19,13 @@ NOTE="${2:-release maintenance updates}"
 ROLLBACK_RELEASE_METADATA=1
 rollback_release_metadata() {
   if [[ "$ROLLBACK_RELEASE_METADATA" == 1 ]]; then
-    git restore -- package.json CHANGELOG.md
+    git restore -- package.json package-lock.json CHANGELOG.md
   fi
 }
 trap rollback_release_metadata ERR
 
 echo "==> 1/5 version bump ($LEVEL)"
-npm version "$LEVEL" --no-git-tag-version
+npm version "$LEVEL" --no-git-tag-version --ignore-scripts
 VERSION=$(node -p "require('./package.json').version")
 
 echo "==> 2/5 changelog"
@@ -41,14 +41,14 @@ echo "==> 3/5 release checks against final package version"
 while IFS= read -r line; do
   path=${line:3}
   case "$path" in
-    package.json|CHANGELOG.md) ;;
+    package.json|package-lock.json|CHANGELOG.md) ;;
     *) echo "release checks changed unexpected file: $path" >&2; false ;;
   esac
 done < <(git status --porcelain)
 ROLLBACK_RELEASE_METADATA=0
 
 echo "==> 4/5 commit and tag"
-git add package.json CHANGELOG.md
+git add package.json package-lock.json CHANGELOG.md
 git commit -m "release v${VERSION}"
 git tag "v${VERSION}"
 

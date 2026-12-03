@@ -17,7 +17,25 @@ const children = [
   ["worktree", "@maxiaochao/pi-worktree", "extensions/worktree.ts", true],
 ];
 
-assert.deepEqual(root.workspaces, ["packages/*"]);
+assert.deepEqual(root.workspaces, ["packages/*", "common/*"]);
+const core = JSON.parse(readFileSync("common/toolkit-core/package.json", "utf8"));
+const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
+assert.equal(core.name, "@maxiaochao/pi-toolkit-core");
+assert.equal(core.private, true);
+assert.equal(core.pi, undefined);
+assert.equal(core.keywords?.includes("pi-package") ?? false, false);
+assert.equal(Object.values(lock.packages).some((entry) => entry.peer === true), false, "package-lock must not install host peer packages");
+assert.equal(lock.packages[""].version, root.version);
+assert.equal(lock.packages["common/toolkit-core"].version, core.version);
+for (const [slug] of children) {
+  const manifest = JSON.parse(readFileSync(join("packages", slug, "package.json"), "utf8"));
+  assert.equal(lock.packages[`packages/${slug}`].version, manifest.version, `${slug} lockfile version mismatch`);
+}
+for (const manifestPath of ["package.json", "packages/background-tasks/package.json", "packages/herdr-subagents/package.json"]) {
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  assert.equal(manifest.dependencies["@maxiaochao/pi-toolkit-core"], core.version, `${manifestPath} core dependency mismatch`);
+  assert.equal(manifest.bundledDependencies.includes("@maxiaochao/pi-toolkit-core"), true, `${manifestPath} must bundle core`);
+}
 for (const [slug, name, extension, bundled] of children) {
   const directory = join("packages", slug);
   for (const file of ["package.json", "README.md", "TESTING.md", "CHANGELOG.md"]) {
@@ -150,6 +168,9 @@ assert.match(releaseScript, /git commit -m "release \$SLUG v\$\{CHILD_VERSION\} 
 assert.match(releaseScript, /\.\/scripts\/release-check\.sh "\$SLUG"/);
 assert.ok(releaseScript.indexOf("npm version") < releaseScript.indexOf('./scripts/release-check.sh "$SLUG"'), "child release checks must exercise final versions");
 assert.match(releaseScript, /trap rollback_release_metadata ERR/);
+assert.match(releaseScript, /npm version "\$CHILD_LEVEL" --workspace "packages\/\$SLUG" --no-git-tag-version --ignore-scripts/);
+assert.match(releaseScript, /git restore -- package\.json package-lock\.json CHANGELOG\.md/);
+assert.match(releaseScript, /git add package\.json package-lock\.json CHANGELOG\.md/);
 assert.match(releaseScript, /release checks changed unexpected file/);
 assert.match(releaseScript, /update-release-changelog\.mjs/);
 assert.match(releaseScript, /npm run release:check -- \$ROOT_TAG/);
@@ -163,7 +184,8 @@ assert.match(rootReleaseScript, /\.\/scripts\/release-check\.sh/);
 assert.match(rootReleaseScript, /git push --atomic origin main "v\$\{VERSION\}"/);
 assert.ok(rootReleaseScript.indexOf("npm version") < rootReleaseScript.indexOf("./scripts/release-check.sh"), "root release checks must exercise the final version");
 assert.match(rootReleaseScript, /trap rollback_release_metadata ERR/);
-assert.match(rootReleaseScript, /git add package\.json CHANGELOG\.md/);
+assert.match(rootReleaseScript, /git restore -- package\.json package-lock\.json CHANGELOG\.md/);
+assert.match(rootReleaseScript, /git add package\.json package-lock\.json CHANGELOG\.md/);
 assert.match(rootReleaseScript, /npm run release:check -- v\$\{VERSION\}/);
 assert.equal(root.scripts["release:check"], "node scripts/post-release-check.mjs");
 for (const name of ["test", "test:root"]) assert.match(root.scripts[name], /node tests\/post-release-check\.mjs/);
@@ -172,13 +194,14 @@ assert.match(releaseCheckScript, /npm run test:root/);
 assert.match(releaseCheckScript, /npm run load-test:root/);
 assert.match(releaseCheckScript, /run npm --prefix "\$PACKAGE_DIR" test/);
 assert.match(releaseCheckScript, /has_package_script "\$PACKAGE_DIR" load-test/);
-assert.match(releaseCheckScript, /run npm pack "\.\/\$PACKAGE_DIR" --dry-run/);
+assert.match(releaseCheckScript, /run node scripts\/pack-package\.mjs "\.\/\$PACKAGE_DIR" --dry-run/);
 assert.match(releaseCheckScript, /npm --prefix packages\/herdr-subagents run test:real-herdr/);
-assert.match(releaseCheckScript, /if \[\[ "\$SLUG" == herdr-subagents \]\]/);
+assert.match(releaseCheckScript, /if \[\[ "\$SLUG" == herdr-subagents \|\| "\$CORE_CHANGED" == 1 \]\]/);
 assert.match(releaseCheckScript, /git diff --quiet "\$BASE_TAG" -- packages\/herdr-subagents/);
-assert.match(releaseCheckScript, /npm pack --dry-run/);
+assert.match(releaseCheckScript, /node scripts\/pack-package\.mjs \. --dry-run/);
 assert.match(publishIfNeededScript, /npm view "\$NAME@\$VERSION" version/);
 assert.match(publishIfNeededScript, /npm publish/);
+assert.match(publishIfNeededScript, /scripts\/pack-package\.mjs/);
 assert.equal(existsSync(".github/workflows/publish-package.yml"), false);
 assert.match(publishWorkflow, /tags:\s*\n\s*- "v\*"/);
 assert.doesNotMatch(publishWorkflow, /npm test|npm run load-test|release-check\.sh|Install test runtime/);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { existsSync, readFileSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { BackgroundTasks } from "../src/background-tasks.ts";
 import { fixture, flush } from "./helpers.mjs";
@@ -57,6 +57,21 @@ test("invalid inputs have no execution or log side effects", async () => {
 		assert.throws(() => f.tasks.get("not-mine"), /unknown/i);
 		assert.equal(f.calls.length, 0);
 		assert.equal(f.tasks.list().total, 0);
+	} finally { await f.close(); }
+});
+
+test("a shared runtime start failure rolls back the reserved slot, timer and log", async () => {
+	const runtime = {
+		start() { throw new Error("runtime rejected start"); },
+		async cancel() { throw new Error("unexpected cancel"); },
+	};
+	const f = fixture({ runtime });
+	try {
+		assert.throws(() => f.tasks.start({ command: "never starts" }, f.root), /runtime rejected start/);
+		assert.equal(f.tasks.list().total, 0);
+		assert.equal(f.clock.timers.size, 0);
+		assert.equal(f.calls.length, 0);
+		assert.equal(readdirSync(f.root, { recursive: true }).some((entry) => String(entry).endsWith(".log")), false);
 	} finally { await f.close(); }
 });
 

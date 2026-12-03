@@ -31,6 +31,7 @@ function harness(mode = "tui", hasUI = true, dependencies = {}) {
 	const tui = { children: [container], requestRender() { renders++; } };
 	const ctx = {
 		cwd: f.root, mode, hasUI, isIdle: () => { idleChecks.push(f.clock.now()); return idle; },
+		sessionManager: { getSessionId: () => "background-task-fixture" },
 		ui: {
 			setWidget(key, factory) {
 				if (!factory) { widgets.delete(key); return; }
@@ -55,7 +56,29 @@ function harness(mode = "tui", hasUI = true, dependencies = {}) {
 		},
 	};
 	const pi = {
-		on(name, handler) { handlers.set(name, handler); },
+		on(name, handler) {
+			const previous = handlers.get(name);
+			const list = previous?.handlers ? previous.handlers : [];
+			list.push(handler);
+			const invokeSync = (...args) => {
+				const values = list.map((registered) => registered(...args));
+				const select = (resolved) => resolved.findLast((value) => value !== undefined);
+				return values.some((value) => value && typeof value.then === "function")
+					? Promise.all(values).then(select)
+					: select(values);
+			};
+			const invokeSerial = async (...args) => {
+				let selected;
+				for (const registered of list) {
+					const value = await registered(...args);
+					if (value !== undefined) selected = value;
+				}
+				return selected;
+			};
+			const combined = name === "session_start" || name === "session_shutdown" ? invokeSerial : invokeSync;
+			combined.handlers = list;
+			handlers.set(name, combined);
+		},
 		registerTool(value) { tool = value; },
 		registerShortcut(name, value) { shortcuts.set(name, value); },
 		registerCommand(name, value) { commands.set(name, value); },

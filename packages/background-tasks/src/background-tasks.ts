@@ -4,6 +4,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { BashOperations } from "@earendil-works/pi-coding-agent";
+import {
+	SessionJobRuntime,
+	type CompletionEntry,
+	type JobHandle,
+	type JobRunContext,
+	type JobRunResult,
+} from "@maxiaochao/pi-toolkit-core/session-jobs";
 import { TaskLog, type LogWrite, type OutputView } from "./output.ts";
 
 export interface Clock {
@@ -42,7 +49,6 @@ interface Task {
 	command: string;
 	data: TaskSnapshot;
 	log: TaskLog;
-	controller: AbortController;
 	timer?: unknown;
 	done: Promise<void>;
 	stop?: Exclude<TaskStatus, "running" | "succeeded">;
@@ -73,6 +79,9 @@ export class BackgroundTasks {
 	private readonly taskBytes: number;
 	private readonly sessionBytes: number;
 	private readonly tasks = new Map<string, Task>();
+	private readonly runtime: SessionJobRuntime;
+	private readonly ownsRuntime: boolean;
+	private readonly completion?: (task: TaskSnapshot) => CompletionEntry | undefined;
 	private directory?: string;
 	private bytes = 0;
 	private closed = false;
@@ -86,6 +95,8 @@ export class BackgroundTasks {
 		logRoot?: string;
 		logWrite?: LogWrite;
 		limits?: { taskBytes: number; sessionBytes: number };
+		runtime?: SessionJobRuntime;
+		completion?: (task: TaskSnapshot) => CompletionEntry | undefined;
 	}) {
 		this.operations = options.operations;
 		this.clock = options.clock ?? systemClock;
@@ -95,6 +106,9 @@ export class BackgroundTasks {
 		this.logWrite = options.logWrite;
 		this.taskBytes = options.limits?.taskBytes ?? 32 * 1024 * 1024;
 		this.sessionBytes = options.limits?.sessionBytes ?? 256 * 1024 * 1024;
+		this.runtime = options.runtime ?? new SessionJobRuntime({ ownerId: `background-tasks:${randomUUID()}`, clock: this.clock });
+		this.ownsRuntime = options.runtime === undefined;
+		this.completion = options.completion;
 		if (this.taskBytes <= 0 || this.sessionBytes <= 0) throw new Error("Log limits must be positive");
 	}
 
@@ -122,13 +136,37 @@ export class BackgroundTasks {
 				started_at: this.clock.now(), timeout, elapsed_seconds: 0, log_path: log.path,
 				bytes: 0, capture_complete: false,
 			},
-			log, controller: new AbortController(), done: Promise.resolve(), captureLost: false,
+			log, done: Promise.resolve(), captureLost: false,
 		};
 		// This path is synchronous: reserve the slot before any execution can await.
 		this.tasks.set(id, task);
 		task.timer = this.clock.setTimeout(() => this.stop(task, "timed_out", `Runtime limit of ${timeout} seconds reached`), timeout * 1000);
 		const accepted = this.snapshot(task);
-		task.done = this.run(task, params.command);
+		let handle: JobHandle<TaskSnapshot>;
+		try {
+			handle = this.runtime.start<TaskSnapshot>({
+				id,
+				kind: "shell",
+				label: task.data.description || "shell task",
+				run: (context) => this.run(task, params.command, context),
+				completion: (job) => {
+					if (this.closed) return undefined;
+					if (!job.result) throw new Error(`Shell job '${job.id}' settled without a result`);
+					return this.completion?.(job.result);
+				},
+			});
+		} catch (error) {
+			this.tasks.delete(id);
+			if (task.timer !== undefined) this.clock.clearTimeout(task.timer);
+			task.timer = undefined;
+			let closeError: unknown;
+			try { task.log.finish(); }
+			catch (caught) { closeError = caught; }
+			rmSync(task.log.path, { force: true });
+			if (closeError) throw new AggregateError([error, closeError], "Cannot roll back failed background task start");
+			throw error;
+		}
+		task.done = handle.settled.then(() => undefined);
 		this.changed();
 		return accepted;
 	}
@@ -167,20 +205,23 @@ export class BackgroundTasks {
 		for (const task of this.tasks.values()) this.stop(task, "cancelled", "Session closed");
 		this.shutdownPromise = Promise.all([...this.tasks.values()].map((task) => task.done)).then(() => {
 			if (this.directory) rmSync(this.directory, { recursive: true, force: true });
+		}).then(async () => {
+			if (this.ownsRuntime) await this.runtime.shutdown();
 		});
 		return this.shutdownPromise;
 	}
 
-	private async run(task: Task, command: string): Promise<void> {
+	private async run(task: Task, command: string, context: JobRunContext<unknown>): Promise<JobRunResult<TaskSnapshot>> {
 		try {
 			const { exitCode } = await this.operations.exec(command, task.data.cwd, {
-				signal: task.controller.signal,
+				signal: context.signal,
 				onData: (data) => this.append(task, data),
 			});
 			if (exitCode !== null) task.data.exit_code = exitCode;
-			if (!task.stop && exitCode !== 0) this.stop(task, "failed", `Command exited with ${exitCode === null ? "no exit code" : `code ${exitCode}`}`);
+			if (!task.stop && exitCode !== 0) this.markStopped(task, "failed", `Command exited with ${exitCode === null ? "no exit code" : `code ${exitCode}`}`);
 		} catch (error) {
-			this.stop(task, "failed", errorText(error));
+			if (!task.stop && context.signal.aborted) this.markStopped(task, "cancelled", errorText(context.signal.reason ?? error));
+			else if (!task.stop) this.markStopped(task, "failed", errorText(error));
 		} finally {
 			if (task.timer !== undefined) this.clock.clearTimeout(task.timer);
 			task.timer = undefined;
@@ -197,6 +238,15 @@ export class BackgroundTasks {
 				catch (error) { console.error(`Background completion notification failed: ${errorText(error)}`); }
 			}
 		}
+		const status = task.data.status === "succeeded" ? "completed"
+			: task.data.status === "cancelled" ? "cancelled"
+			: "failed";
+		return {
+			status,
+			result: this.snapshot(task),
+			...(task.data.reason ? { error: task.data.reason } : {}),
+			authoritative: true,
+		};
 	}
 
 	private append(task: Task, data: Buffer): void {
@@ -223,9 +273,13 @@ export class BackgroundTasks {
 
 	private stop(task: Task, status: NonNullable<Task["stop"]>, reason: string): void {
 		if (task.data.status !== "running" || task.stop) return;
+		this.markStopped(task, status, reason);
+		void this.runtime.cancel(task.data.id, reason);
+	}
+
+	private markStopped(task: Task, status: NonNullable<Task["stop"]>, reason: string): void {
 		task.stop = status;
 		task.data.reason = summary(reason, 500);
-		task.controller.abort();
 	}
 
 	private running(): number { return [...this.tasks.values()].filter((task) => task.data.status === "running").length; }

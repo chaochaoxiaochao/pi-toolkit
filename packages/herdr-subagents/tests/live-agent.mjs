@@ -6,6 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promptLiveAgent } from "../src/live-agent.ts";
+import { writeJsonAtomic } from "../src/state.ts";
 
 async function scenario(finish, { acknowledgement = "error", observationFailure = false } = {}) {
 	const directory = mkdtempSync(join(tmpdir(), "herdr-live-contract-"));
@@ -128,7 +129,7 @@ console.log("PASS idle/done acknowledgements, observation errors and report-firs
 				async promptAgent() {
 					const task = JSON.parse(readFileSync(join(directory, "task.json"), "utf8"));
 					mkdirSync(join(directory, "attempts"), { recursive: true });
-					writeFileSync(join(directory, "attempts", `${task.currentAttemptId}.json`), JSON.stringify({ attemptId: task.currentAttemptId, state: "working", at: new Date().toISOString() }));
+					await writeJsonAtomic(join(directory, "attempts", `${task.currentAttemptId}.json`), { attemptId: task.currentAttemptId, state: "working", at: new Date().toISOString() });
 					started.resolve(task.currentAttemptId);
 				},
 				async isTaskRunning() { return true; },
@@ -140,12 +141,12 @@ console.log("PASS idle/done acknowledgements, observation errors and report-firs
 		});
 		const attemptId = await started.promise;
 		await new Promise((resolve) => setTimeout(resolve, 0));
-		writeFileSync(join(directory, "attempts", `${attemptId}.json`), JSON.stringify({
+		await writeJsonAtomic(join(directory, "attempts", `${attemptId}.json`), {
 			attemptId, state: "waiting_interaction", at: new Date().toISOString(), diagnostic: "Provider quota requires attention.",
-		}));
+		});
 		wake();
 		await waiting.promise;
-		writeFileSync(join(directory, "attempts", `${attemptId}.json`), JSON.stringify({ attemptId, state: "working", at: new Date().toISOString() }));
+		await writeJsonAtomic(join(directory, "attempts", `${attemptId}.json`), { attemptId, state: "working", at: new Date().toISOString() });
 		wake();
 		await workingAgain.promise;
 		mkdirSync(join(directory, "reports"), { recursive: true });

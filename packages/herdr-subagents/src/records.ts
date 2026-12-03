@@ -121,6 +121,7 @@ export interface TaskActivity {
 	runtimeState?: TaskRuntimeState;
 	runtimeDiagnostic?: string;
 	runtimeUpdatedAt?: string;
+	currentAttemptId?: string;
 }
 
 export function projectTaskActivity(task: TaskRecord, index = task.order - 1): TaskActivity {
@@ -140,6 +141,7 @@ export function projectTaskActivity(task: TaskRecord, index = task.order - 1): T
 		...(task.runtimeState ? { runtimeState: task.runtimeState } : {}),
 		...(task.runtimeDiagnostic ? { runtimeDiagnostic: task.runtimeDiagnostic } : {}),
 		...(task.runtimeUpdatedAt ? { runtimeUpdatedAt: task.runtimeUpdatedAt } : {}),
+		...(task.currentAttemptId ? { currentAttemptId: task.currentAttemptId } : {}),
 	};
 }
 

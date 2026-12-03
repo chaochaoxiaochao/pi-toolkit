@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Read-only verification of one root-tag release, including its optional child.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -97,9 +97,18 @@ export async function checkRelease({ tag, timeout = 600, interval = 10, cwd = ro
       const publishedDir = join(temp, `published-${index}`);
       mkdirSync(expectedDir);
       mkdirSync(publishedDir);
-      const pack = (source, destination) => json("npm", ["pack", source, "--ignore-scripts", "--json", "--registry", registry, "--pack-destination", destination], { cwd: snapshot })[0];
-      const expected = pack(resolve(snapshot, target.path), expectedDir);
-      const published = pack(spec, publishedDir);
+      const packHelper = join(snapshot, "scripts", "pack-package.mjs");
+      const bundlesCore = target.manifest.dependencies?.["@maxiaochao/pi-toolkit-core"]
+        || (target.manifest.bundledDependencies ?? target.manifest.bundleDependencies ?? []).includes("@maxiaochao/pi-toolkit-core");
+      if (bundlesCore && !existsSync(packHelper)) throw new Error(`${spec} bundles toolkit Core but its tag snapshot has no scripts/pack-package.mjs`);
+      const packSource = (source, destination) => existsSync(packHelper)
+        ? json("node", [packHelper, source, "--json", "--pack-destination", destination], { cwd: snapshot })[0]
+        : json("npm", ["pack", source, "--ignore-scripts", "--json", "--registry", registry, "--pack-destination", destination], { cwd: snapshot })[0];
+      const packPublished = (source, destination) => json("npm", [
+        "pack", source, "--ignore-scripts", "--json", "--registry", registry, "--pack-destination", destination,
+      ], { cwd: snapshot })[0];
+      const expected = packSource(resolve(snapshot, target.path), expectedDir);
+      const published = packPublished(spec, publishedDir);
       if (published.integrity !== metadata.dist.integrity) throw new Error(`npm integrity changed for ${spec}`);
       const files = (pack) => pack.files.map(({ path, mode }) => ({ path, mode })).sort((a, b) => a.path.localeCompare(b.path));
       if (JSON.stringify(files(expected)) !== JSON.stringify(files(published))) throw new Error(`tarball file list or modes differ for ${spec}`);

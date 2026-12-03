@@ -6,7 +6,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Container } from "@earendil-works/pi-tui";
 import { registerHerdrSubagents } from "../extensions/herdr-subagents.ts";
 
-function harness(execute: (...args: any[]) => Promise<any>) {
+function harness(execute: (...args: any[]) => Promise<any>, executeControl?: (...args: any[]) => Promise<any>) {
 	const handlers = new Map<string, (...args: any[]) => any>();
 	const commands: string[] = [];
 	let tool: Record<string, any> | undefined;
@@ -25,7 +25,29 @@ function harness(execute: (...args: any[]) => Promise<any>) {
 		notify() {},
 	};
 	registerHerdrSubagents({
-		on(name: string, handler: (...args: any[]) => any) { handlers.set(name, handler); },
+		on(name: string, handler: (...args: any[]) => any) {
+			const previous: any = handlers.get(name);
+			const list = previous?.handlers ?? [];
+			list.push(handler);
+			const invokeSync = (...args: any[]) => {
+				const values = list.map((registered) => registered(...args));
+				const select = (resolved: any[]) => resolved.findLast((value) => value !== undefined);
+				return values.some((value) => value && typeof value.then === "function")
+					? Promise.all(values).then(select)
+					: select(values);
+			};
+			const invokeSerial = async (...args: any[]) => {
+				let selected;
+				for (const registered of list) {
+					const value = await registered(...args);
+					if (value !== undefined) selected = value;
+				}
+				return selected;
+			};
+			const combined: any = name === "session_start" || name === "session_shutdown" ? invokeSerial : invokeSync;
+			combined.handlers = list;
+			handlers.set(name, combined);
+		},
 		registerTool(definition: Record<string, any>) {
 			if (definition.name === "herdr_subagents") tool = definition;
 			if (definition.name === "herdr_subagents_control") controlTool = definition;
@@ -35,7 +57,7 @@ function harness(execute: (...args: any[]) => Promise<any>) {
 	} as never, {
 		herdr: { async focusPane(paneId: string) { focused.resolve(paneId); } } as never,
 		execute: execute as never,
-		executeControl: execute as never,
+		...(executeControl ? { executeControl: executeControl as never } : {}),
 		isEditor: (value) => value === editor,
 		createFleetWidget(lines) { renderedLines = lines; return new Container(); },
 	});
@@ -46,6 +68,47 @@ function harness(execute: (...args: any[]) => Promise<any>) {
 		get terminalInput() { return terminalInput; },
 		get renderedLines() { return renderedLines; },
 	};
+}
+
+async function verifyCancelConsumption() {
+	const cwd = mkdtempSync(join(tmpdir(), "herdr-cancel-contract-"));
+	let runId;
+	const batch = async (_params, signal, onUpdate, _ctx, dependencies) => {
+		runId = dependencies.runId;
+		onUpdate?.({ content: [{ type: "text", text: "accepted" }], details: {
+			runId, label: "cancel-race", status: "starting", summary: "starting", tasks: [], activity: [],
+			documents: [], effectiveConcurrency: 1, requestedConcurrency: 1,
+		} });
+		await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+		return { content: [{ type: "text", text: "authoritative report won" }], details: {
+			runId, label: "cancel-race", status: "completed", summary: "reported", documents: [],
+			tasks: [{ index: 0, name: "review", status: "completed", summary: "reported", documents: [] }],
+			activity: [], effectiveConcurrency: 1, requestedConcurrency: 1,
+		} };
+	};
+	const instance = harness(batch);
+	const context = {
+		cwd, mode: "rpc", ui: instance.ui, isIdle: () => false,
+		sessionManager: { getSessionId: () => "cancel-contract-session" },
+	};
+	try {
+		await instance.handlers.get("session_start")?.({}, context);
+		const started = await instance.tool?.execute("background", {
+			background: true,
+			tasks: [{ name: "review", prompt: "review", agent: "explorer" }],
+		}, undefined, undefined, { cwd, ui: instance.ui });
+		runId = started.details.runId;
+		const cancelled = await instance.controlTool?.execute("cancel", { action: "cancel", runId }, undefined, undefined, { cwd, ui: instance.ui });
+		assert.equal(cancelled.details.cancelled, false, "the control result must not claim cancellation when an authoritative report wins");
+		assert.equal(cancelled.details.settledStatus, "completed", "an authoritative report must win the cancellation race");
+		assert.match(cancelled.details.settledResult.content[0].text, /authoritative report won/);
+		assert.match(cancelled.content[0].text, /settled as completed before cancellation/);
+		assert.match(cancelled.content[0].text, /authoritative report won/);
+		assert.equal(instance.handlers.get("turn_end")?.({ entries: [], outcome: "completed" }, context), undefined, "explicit cancel consumes the automatic completion");
+	} finally {
+		await instance.handlers.get("session_shutdown")?.({}, context);
+		rmSync(cwd, { recursive: true, force: true });
+	}
 }
 
 async function verifyPublicUiWiring() {
@@ -70,7 +133,7 @@ async function verifyPublicUiWiring() {
 			}, isError: true };
 		});
 		await instance.handlers.get("session_start")?.({}, {
-			cwd, mode: "tui", ui: instance.ui, sessionManager: { getSessionId: () => "contract-session" },
+			cwd, mode: "tui", ui: instance.ui, isIdle: () => true, sessionManager: { getSessionId: () => "contract-session" },
 		});
 		assert.ok(instance.tool && instance.controlTool);
 		let returned = false;
@@ -112,6 +175,159 @@ async function verifyPublicUiWiring() {
 	}
 }
 
+async function verifyBackgroundWiring() {
+	const cwd = mkdtempSync(join(tmpdir(), "herdr-background-contract-"));
+	const started = Promise.withResolvers<void>();
+	const waiting = Promise.withResolvers<void>();
+	const finish = Promise.withResolvers<void>();
+	let childSignal: AbortSignal | undefined;
+	let parentUpdates = 0;
+	const instance = harness(async (_params, signal, onUpdate) => {
+		childSignal = signal;
+		onUpdate?.({ content: [{ type: "text", text: "accepted" }], details: {
+			runId: "background", label: "background", status: "starting", summary: "starting", tasks: [],
+			activity: [], documents: [], effectiveConcurrency: 1, requestedConcurrency: 1,
+		} });
+		started.resolve();
+		await waiting.promise;
+		for (const runtimeUpdatedAt of ["2026-01-01T00:00:00.000Z", "2026-01-01T00:00:01.000Z"]) {
+			onUpdate?.({ content: [{ type: "text", text: "waiting" }], details: {
+				runId: "background", label: "background", status: "running", summary: "waiting", tasks: [],
+				activity: [{
+					index: 0, name: "review", agent: "explorer", status: "running", runtimeState: "waiting_interaction",
+					runtimeDiagnostic: "Provider needs correction", runtimeUpdatedAt, currentAttemptId: "attempt-1",
+				}],
+				documents: [], effectiveConcurrency: 1, requestedConcurrency: 1,
+			} });
+		}
+		await finish.promise;
+		return { content: [{ type: "text", text: "complete" }], details: {
+			runId: "background", label: "background", status: "completed", summary: `complete ${"x".repeat(20_000)}`, documents: [],
+			tasks: [{ index: 0, name: "review", status: "completed", summary: "done", documents: [] }],
+			activity: [], effectiveConcurrency: 1, requestedConcurrency: 1,
+		} };
+	});
+	const context = {
+		cwd, mode: "rpc", ui: instance.ui, isIdle: () => false,
+		sessionManager: { getSessionId: () => "background-contract-session" },
+	};
+	try {
+		await instance.handlers.get("session_start")?.({}, context);
+		const toolController = new AbortController();
+		const result = await instance.tool?.execute("background", {
+			background: true,
+			tasks: [{ name: "review", prompt: "review", agent: "explorer" }],
+		}, toolController.signal, () => { parentUpdates++; }, { cwd, ui: instance.ui });
+		await started.promise;
+		const updatesAtDetach = parentUpdates;
+		assert.equal(result.details.background, true);
+		assert.equal(result.details.status, "running");
+		toolController.abort(new Error("parent moved on"));
+		assert.equal(childSignal?.aborted, false, "accepted background work must detach from the initiating tool signal");
+		const overlapping = await instance.tool?.execute("overlap", {
+			background: true,
+			tasks: [{ name: "other", prompt: "other", agent: "explorer" }],
+		}, undefined, undefined, { cwd, ui: instance.ui });
+		assert.equal(overlapping.isError, true);
+		assert.equal(overlapping.details.activeRunId, result.details.runId);
+		waiting.resolve();
+		for (let index = 0; index < 8; index += 1) await Promise.resolve();
+		const waitingBoundary = instance.handlers.get("turn_end")?.({ entries: [], outcome: "completed" }, context);
+		assert.equal(waitingBoundary.entries[0].customType, "herdr-subagents-waiting");
+		assert.match(waitingBoundary.entries[0].content, /Provider needs correction/);
+		assert.equal(instance.handlers.get("turn_end")?.({ entries: [], outcome: "completed" }, context), undefined, "one attempt sends one waiting notice");
+		finish.resolve();
+		for (let index = 0; index < 8; index += 1) await Promise.resolve();
+		assert.equal(parentUpdates, updatesAtDetach, "detached background work must not update a completed tool call");
+		const boundary = instance.handlers.get("turn_end")?.({ entries: [], outcome: "completed" }, context);
+		assert.equal(boundary.entries[0].customType, "herdr-subagents-run");
+		assert.match(boundary.entries[0].content, /background.*completed/);
+		assert.ok(Buffer.byteLength(boundary.entries[0].content, "utf8") <= 12 * 1024);
+		assert.match(boundary.entries[0].content, /Output was truncated/);
+		assert.equal(instance.handlers.get("turn_end")?.({ entries: [], outcome: "completed" }, context), undefined, "terminal delivery is exactly once");
+		const writer = await instance.tool?.execute("writer", {
+			background: true,
+			tasks: [{ name: "write", prompt: "write", agent: "worker" }],
+		}, undefined, undefined, { cwd, ui: instance.ui });
+		assert.equal(writer.isError, true);
+		assert.match(writer.content[0].text, /read-only Personas/);
+	} finally {
+		waiting.resolve();
+		finish.resolve();
+		await instance.handlers.get("session_shutdown")?.({}, context);
+		rmSync(cwd, { recursive: true, force: true });
+	}
+}
+
+async function verifyAcceptedFailureDelivery() {
+	const cwd = mkdtempSync(join(tmpdir(), "herdr-background-failure-"));
+	const instance = harness(async (_params, _signal, onUpdate, _ctx, dependencies) => {
+		onUpdate?.({ content: [{ type: "text", text: "accepted" }], details: {
+			runId: dependencies.runId, label: "failure", status: "starting", summary: "starting", tasks: [],
+			activity: [], documents: [], effectiveConcurrency: 1, requestedConcurrency: 1,
+		} });
+		await Promise.resolve();
+		throw new Error("accepted execution crashed");
+	});
+	const context = {
+		cwd, mode: "rpc", ui: instance.ui, isIdle: () => false,
+		sessionManager: { getSessionId: () => "background-failure-session" },
+	};
+	try {
+		await instance.handlers.get("session_start")?.({}, context);
+		const result = await instance.tool?.execute("background-failure", {
+			background: true,
+			tasks: [{ name: "review", prompt: "review", agent: "explorer" }],
+		}, undefined, undefined, { cwd, ui: instance.ui });
+		assert.equal(result.details.status, "running");
+		for (let index = 0; index < 8; index += 1) await Promise.resolve();
+		const boundary = instance.handlers.get("turn_end")?.({ entries: [], outcome: "completed" }, context);
+		assert.equal(boundary.entries[0].customType, "herdr-subagents-run");
+		assert.match(boundary.entries[0].content, /failed: accepted execution crashed/);
+	} finally {
+		await instance.handlers.get("session_shutdown")?.({}, context);
+		rmSync(cwd, { recursive: true, force: true });
+	}
+}
+
+async function verifyAbortBeforeAcceptance() {
+	const cwd = mkdtempSync(join(tmpdir(), "herdr-background-preaccept-abort-"));
+	const continueStart = Promise.withResolvers<void>();
+	const instance = harness(async (_params, _signal, onUpdate, _ctx, dependencies) => {
+		await continueStart.promise;
+		onUpdate?.({ content: [{ type: "text", text: "late start" }], details: {
+			runId: dependencies.runId, label: "abort", status: "starting", summary: "starting", tasks: [],
+			activity: [], documents: [], effectiveConcurrency: 1, requestedConcurrency: 1,
+		} });
+		return { content: [{ type: "text", text: "cancelled before acceptance" }], details: {
+			runId: dependencies.runId, label: "abort", status: "cancelled", summary: "cancelled", tasks: [],
+			activity: [], documents: [], effectiveConcurrency: 1, requestedConcurrency: 1,
+		}, isError: true };
+	});
+	const context = {
+		cwd, mode: "rpc", ui: instance.ui, isIdle: () => false,
+		sessionManager: { getSessionId: () => "preaccept-abort-session" },
+	};
+	try {
+		await instance.handlers.get("session_start")?.({}, context);
+		const controller = new AbortController();
+		const resultPromise = instance.tool?.execute("preaccept-abort", {
+			background: true,
+			tasks: [{ name: "review", prompt: "review", agent: "explorer" }],
+		}, controller.signal, undefined, { cwd, ui: instance.ui });
+		controller.abort(new Error("cancel before durable acceptance"));
+		continueStart.resolve();
+		const result = await resultPromise;
+		assert.equal(result.details.status, "cancelled");
+		assert.equal(result.details.background, undefined);
+		assert.equal(instance.handlers.get("turn_end")?.({ entries: [], outcome: "completed" }, context), undefined, "a run aborted before acceptance must not enqueue completion delivery");
+	} finally {
+		continueStart.resolve();
+		await instance.handlers.get("session_shutdown")?.({}, context);
+		rmSync(cwd, { recursive: true, force: true });
+	}
+}
+
 const environmentKeys = ["HERDR_ENV", "HERDR_WORKSPACE_ID", "PI_HERDR_SUBAGENTS_CHILD"] as const;
 const originalEnvironment = environmentKeys.map((key) => [key, process.env[key]] as const);
 try {
@@ -144,7 +360,7 @@ try {
 	assert.equal(schema.type, "object");
 	assert.equal(schema.anyOf, undefined);
 	assert.equal(schema.oneOf, undefined);
-	assert.deepEqual(Object.keys(schema.properties).sort(), ["concurrency", "label", "tasks"]);
+	assert.deepEqual(Object.keys(schema.properties).sort(), ["background", "concurrency", "label", "tasks"]);
 	assert.ok(schema.required.includes("tasks"));
 	for (const property of Object.values(schema.properties) as any[]) assert.ok(property.description);
 	for (const name of ["name", "prompt", "agent", "model", "thinking"]) assert.ok(schema.properties.tasks.items.properties[name].description);
@@ -155,6 +371,9 @@ try {
 	assert.match(schema.properties.concurrency.description, /Values above 1 require read-only Personas; write-capable Personas require 1/);
 	assert.deepEqual(inside.tool.prepareArguments({ prompt: "inspect", agent: "explorer", label: "probe" }), {
 		tasks: [{ name: "probe", prompt: "inspect", agent: "explorer" }], label: "probe",
+	});
+	assert.deepEqual(inside.tool.prepareArguments({ prompt: "inspect", agent: "explorer", background: true }), {
+		tasks: [{ name: "task", prompt: "inspect", agent: "explorer" }], background: true,
 	});
 	for (const overrides of [{ model: "provider/model" }, { thinking: "high" }, { model: "provider/model", thinking: "off" }]) {
 		assert.deepEqual(inside.tool.prepareArguments({ prompt: "inspect", agent: "explorer", ...overrides }), {
@@ -172,6 +391,10 @@ try {
 	const actions = controlSchema.properties.action.enum ?? controlSchema.properties.action.anyOf.map((entry: any) => entry.const);
 	assert.deepEqual(actions, ["list", "status", "history", "cancel", "cleanup"]);
 	await verifyPublicUiWiring();
+	await verifyBackgroundWiring();
+	await verifyAcceptedFailureDelivery();
+	await verifyAbortBeforeAcceptance();
+	await verifyCancelConsumption();
 } finally {
 	for (const [key, value] of originalEnvironment) {
 		if (value === undefined) delete process.env[key];

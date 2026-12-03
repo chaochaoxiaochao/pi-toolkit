@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { AgentToolResult, ExtensionAPI, ExtensionCommandContext, Theme, ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import { Container, Editor, Text } from "@earendil-works/pi-tui";
+import { bindSessionJobRuntime, type CompletionEntry, type JobHandle, type JobSnapshot, type JobStatus, type SessionJobRuntime } from "@maxiaochao/pi-toolkit-core/session-jobs";
 import { loadSubagentConfiguration, type ConfigurationPaths } from "../src/config.ts";
 import { CliHerdrAutomation, type HerdrAutomation } from "../src/herdr.ts";
 import { activeRunText } from "../src/monitor.ts";
@@ -9,7 +10,7 @@ import { historyPageText, listSubagentHistoryPage } from "../src/history-page.ts
 import { cancelActiveSubagentRuns } from "../src/reconcile.ts";
 import { executeHerdrSubagents, executeHerdrSubagentsControl, type HerdrSubagentsBatchDetails, type HerdrSubagentsControlToolParams, type HerdrSubagentsRunParams } from "../src/tool.ts";
 import { HerdrSubagentsControlParams, HerdrSubagentsParams } from "../src/parameters.ts";
-import { HERDR_ACTIONS } from "../src/validation.ts";
+import { HERDR_ACTIONS, validateRunParams } from "../src/validation.ts";
 import { FleetController, type FleetWidgetRuntime } from "../src/fleet-controller.ts";
 
 const packageAgentsDir = fileURLToPath(new URL("../agents/", import.meta.url));
@@ -36,7 +37,7 @@ export function normalizeHerdrSubagentsArguments(args: unknown): HerdrSubagentsR
 	if (!args || typeof args !== "object") return args as HerdrSubagentsRunParams;
 	const legacy = args as Record<string, unknown>;
 	if (Array.isArray(legacy.tasks) || typeof legacy.prompt !== "string" || legacy.action !== undefined) return args as HerdrSubagentsRunParams;
-	if (Object.keys(legacy).some((key) => !["prompt", "agent", "label", "model", "thinking"].includes(key))) return args as HerdrSubagentsRunParams;
+	if (Object.keys(legacy).some((key) => !["prompt", "agent", "label", "model", "thinking", "background"].includes(key))) return args as HerdrSubagentsRunParams;
 	const label = typeof legacy.label === "string" ? legacy.label : undefined;
 	return {
 		tasks: [{
@@ -47,6 +48,7 @@ export function normalizeHerdrSubagentsArguments(args: unknown): HerdrSubagentsR
 			...(legacy.thinking !== undefined ? { thinking: legacy.thinking as string } : {}),
 		}],
 		...(label ? { label } : {}),
+		...(typeof legacy.background === "boolean" ? { background: legacy.background } : {}),
 	};
 }
 
@@ -114,13 +116,119 @@ export interface HerdrSubagentsExtensionDependencies {
 	fleetWidgetRuntime?: FleetWidgetRuntime;
 }
 
-async function shutdownParentSession(options: { cwd: string; herdr: HerdrAutomation; owner: { sessionId?: string; processId: number }; fleet: FleetController; sessionController: AbortController; runControllers: Map<string, AbortController>; inFlight: Set<Promise<unknown>>; notify: (message: string) => void }): Promise<void> {
+async function shutdownParentSession(options: { cwd: string; herdr: HerdrAutomation; owner: { sessionId?: string; processId: number }; fleet: FleetController; runtime?: SessionJobRuntime; sessionController: AbortController; controlControllers: Map<string, AbortController>; controlInFlight: Set<Promise<unknown>>; notify: (message: string) => void }): Promise<void> {
 	options.sessionController.abort(new Error("Parent Pi session closed."));
-	for (const controller of options.runControllers.values()) controller.abort(new Error("Parent Pi session closed."));
+	for (const controller of options.controlControllers.values()) controller.abort(new Error("Parent Pi session closed."));
 	options.fleet.shutdown();
-	await Promise.allSettled([...options.inFlight]);
+	await Promise.allSettled([...options.controlInFlight]);
+	for (const job of options.runtime?.list() ?? []) {
+		if (job.kind !== "herdr" || job.status !== "running") continue;
+		await options.runtime!.cancel(job.id, "Parent Pi session closed.");
+		options.runtime!.consume(job.id);
+	}
 	const cancellation = await cancelActiveSubagentRuns(options.cwd, options.herdr, { reason: "Parent Pi session closed.", owner: options.owner });
 	for (const message of cancellation.cleanupErrors) options.notify(message);
+}
+
+function batchJobStatus(result: { details?: unknown; isError?: boolean }): Exclude<JobStatus, "running"> {
+	const status = (result.details as { status?: unknown } | undefined)?.status;
+	if (status === "completed") return "completed";
+	if (status === "cancelled") return "cancelled";
+	return result.isError ? "failed" : "completed";
+}
+
+type HerdrToolResponse = Awaited<ReturnType<typeof executeHerdrSubagents>>;
+
+const HERDR_DELIVERY_MAX_BYTES = 12 * 1024;
+
+function boundedDeliveryText(content: string, suffix: string): string {
+	if (Buffer.byteLength(content, "utf8") <= HERDR_DELIVERY_MAX_BYTES) return content;
+	const suffixText = `\n\n${suffix}`;
+	const limit = HERDR_DELIVERY_MAX_BYTES - Buffer.byteLength(suffixText, "utf8");
+	const points = Array.from(content);
+	let low = 0;
+	let high = points.length;
+	while (low < high) {
+		const middle = Math.ceil((low + high) / 2);
+		if (Buffer.byteLength(points.slice(0, middle).join(""), "utf8") <= limit) low = middle;
+		else high = middle - 1;
+	}
+	return `${points.slice(0, low).join("")}${suffixText}`;
+}
+
+interface HerdrCompletionPayload {
+	runId: string;
+	status: JobStatus;
+	result?: HerdrToolResponse;
+	error?: string;
+}
+
+function herdrCompletionEntry(job: JobSnapshot<HerdrToolResponse>): CompletionEntry {
+	return {
+		id: job.id,
+		group: "herdr-subagents",
+		payload: { runId: job.id, status: job.status, result: job.result, error: job.error } satisfies HerdrCompletionPayload,
+		render(entries) {
+			const sections: string[] = [];
+			const runs: Array<{ runId: string; status?: string }> = [];
+			for (const entry of entries) {
+				const payload = entry.payload as HerdrCompletionPayload;
+				const response = payload.result;
+				if (!response) {
+					runs.push({ runId: entry.id, status: payload.status });
+					sections.push(boundedDeliveryText(
+						`Subagent run ${entry.id} ${payload.status}: ${payload.error ?? "No result was produced."}`,
+						`Output was truncated. Use herdr_subagents_control status with run ID ${entry.id} for the durable result.`,
+					));
+					continue;
+				}
+				const details = response.details as Partial<HerdrSubagentsBatchDetails> & { errorMessage?: string };
+				const runId = details.runId ?? entry.id;
+				runs.push({ runId, status: details.status });
+				const lines: string[] = [];
+				if (!details.tasks || !details.status) {
+					const error = details.errorMessage ?? response.content.find((item) => item.type === "text")?.text ?? "Unknown Subagent failure.";
+					lines.push(`Subagent run ${runId} failed: ${error}`);
+				} else {
+					lines.push(`Subagent run ${runId} ${details.status}: ${details.summary}`);
+					for (const task of details.tasks) lines.push(`- ${task.name}: ${task.status} — ${task.summary}`);
+					if (details.documents?.length) {
+						lines.push("Documents:", ...details.documents.map((document) => `- ${document.description}: ${document.path}`));
+					}
+				}
+				sections.push(boundedDeliveryText(lines.join("\n"), `Output was truncated. Use herdr_subagents_control status with run ID ${runId} for the durable result.`));
+			}
+			return {
+				customType: "herdr-subagents-run",
+				content: sections.join("\n\n"),
+				display: true,
+				details: { runs, ...(runs.length === 1 ? runs[0] : {}) },
+			};
+		},
+	};
+}
+
+function waitingInteractionEntry(runId: string, task: HerdrSubagentsBatchDetails["activity"][number], id: string): CompletionEntry {
+	return {
+		id,
+		group: `herdr-subagents-waiting:${runId}`,
+		payload: task,
+		render(entries) {
+			const tasks = entries.map((entry) => entry.payload as HerdrSubagentsBatchDetails["activity"][number]);
+			const lines = [`Subagent run ${runId} needs interaction:`];
+			for (const activity of tasks) {
+				lines.push(`- ${activity.name}: ${activity.runtimeDiagnostic ?? "Provider interaction is required."}`);
+			}
+			lines.push("Focus the affected child pane to correct it, or cancel the run.");
+			const content = boundedDeliveryText(lines.join("\n"), `Output was truncated. Use herdr_subagents_control status with run ID ${runId}.`);
+			return {
+				customType: "herdr-subagents-waiting",
+				content,
+				display: true,
+				details: { runId, tasks },
+			};
+		},
+	};
 }
 
 export function registerHerdrSubagents(pi: ExtensionAPI, dependencies: HerdrSubagentsExtensionDependencies = {}) {
@@ -133,19 +241,20 @@ export function registerHerdrSubagents(pi: ExtensionAPI, dependencies: HerdrSuba
 	const registeredExposure = { value: exposure, source: registrationConfiguration.settingSources.exposure ?? "Pi" };
 	const isEditorComponent = dependencies.isEditor ?? ((value: unknown) => value instanceof Editor);
 	const fleet = new FleetController(herdr, isEditorComponent, dependencies.createFleetWidget, dependencies.fleetWidgetRuntime);
-	const runControllers = new Map<string, AbortController>();
-	const runPromises = new Map<string, Promise<unknown>>();
-	const inFlight = new Set<Promise<unknown>>();
+	let jobs!: ReturnType<typeof bindSessionJobRuntime>;
+	const controlControllers = new Map<string, AbortController>();
+	const controlInFlight = new Set<Promise<unknown>>();
 	let sessionController = new AbortController();
 	let ownerSessionId: string | undefined;
 
 	pi.on("session_shutdown", async (_event, ctx) => {
-		await shutdownParentSession({ cwd: ctx.cwd, herdr, owner: { sessionId: ownerSessionId, processId: process.pid }, fleet, sessionController, runControllers, inFlight, notify: (message) => ctx.ui.notify(message, "error") });
+		await shutdownParentSession({ cwd: ctx.cwd, herdr, owner: { sessionId: ownerSessionId, processId: process.pid }, fleet, runtime: jobs.runtime(), sessionController, controlControllers, controlInFlight, notify: (message) => ctx.ui.notify(message, "error") });
 	});
+	jobs = bindSessionJobRuntime(pi);
 	pi.on("session_start", (_event, ctx) => {
 		sessionController.abort(new Error("Parent Pi session changed."));
 		sessionController = new AbortController();
-		ownerSessionId = `${ctx.sessionManager.getSessionId()}:${randomUUID()}`;
+		ownerSessionId = jobs.requireRuntime().ownerId;
 		fleet.bind(ctx.ui, ctx.mode === "tui");
 	});
 
@@ -153,36 +262,117 @@ export function registerHerdrSubagents(pi: ExtensionAPI, dependencies: HerdrSuba
 		name: "herdr_subagents",
 		...(exposure ? { exposure } : {}),
 		label: "Herdr Subagents",
-		description: "Run ordered tasks in visible Herdr Pi panes, with an explicit agent for each task. Choose reviewer for independent reviews, explorer for codebase investigation, worker for file changes; use control list to inspect effective and custom Personas. Supports serial execution and read-only parallelism. Returns after all tasks complete, fail, or cancel; full results and sessions remain in project-local records.",
+		description: "Run ordered tasks in visible Herdr Pi panes, with an explicit agent for each task. Choose reviewer for independent reviews, explorer for codebase investigation, worker for file changes; use control list to inspect effective and custom Personas. Supports serial execution and read-only parallelism. By default waits for all tasks; background mode returns after durable acceptance and delivers the final result automatically. Full results and sessions remain in project-local records.",
 		promptSnippet: "Run focused work in visible Herdr subagents",
 		parameters: HerdrSubagentsParams,
 		prepareArguments: normalizeHerdrSubagentsArguments,
 
 		async execute(_toolCallId, params: HerdrSubagentsRunParams, signal, onUpdate, ctx) {
+			const runtime = jobs.requireRuntime();
+			const validationError = validateRunParams(params);
+			if (validationError) return { content: [{ type: "text" as const, text: validationError }], details: { errorMessage: validationError }, isError: true };
+			if (signal?.aborted) {
+				const text = signal.reason instanceof Error ? signal.reason.message : "Subagent tool call aborted.";
+				return { content: [{ type: "text" as const, text }], details: { errorMessage: text }, isError: true };
+			}
+			const background = params.background === true;
+			let backgroundConfiguration: ReturnType<typeof loadSubagentConfiguration> | undefined;
+			const activeRun = runtime.list().find((job) => job.kind === "herdr" && job.status === "running");
+			if (activeRun) {
+				const text = `A Herdr Subagent run is already active: ${activeRun.id}. Inspect, focus, or cancel it before starting another run.`;
+				return { content: [{ type: "text" as const, text }], details: { errorMessage: text, activeRunId: activeRun.id }, isError: true };
+			}
+			if (background) {
+				const configuration = loadSubagentConfiguration(ctx.cwd, packageAgentsDir, ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined, dependencies.configurationPaths);
+				backgroundConfiguration = configuration;
+				const writers = params.tasks.flatMap((task) => {
+					const persona = configuration.personas.find((candidate) => candidate.name === task.agent.trim());
+					return persona?.access === "write" ? [`${JSON.stringify(task.name)} (agent=${persona.name})`] : [];
+				});
+				if (writers.length) {
+					const text = `Background Herdr runs require read-only Personas: ${writers.join(", ")}. Run write-capable work in the foreground.`;
+					return { content: [{ type: "text" as const, text }], details: { errorMessage: text, background: true }, isError: true };
+				}
+			}
 			const runId = randomUUID();
-			const controller = new AbortController();
-			const runSignal = AbortSignal.any([controller.signal, sessionController.signal, ...(signal ? [signal] : [])]);
-			runControllers.set(runId, controller);
-			const promise = execute(params, runSignal, (update) => {
-				const details = update.details as HerdrSubagentsBatchDetails | undefined;
-				if (details?.activity) fleet.sync(details);
-				onUpdate?.(update);
-			}, ctx, {
-				agentsDirectory: packageAgentsDir,
-				herdr,
-				owner: { sessionId: ownerSessionId, processId: process.pid },
-				runId,
-			});
-			runPromises.set(runId, promise);
-			inFlight.add(promise);
+			const waitingNoticeIds = new Set<string>();
+			let accepted = !background;
+			let detached = false;
+			const abort = () => {
+				if (!background || !accepted) void runtime.cancel(runId, signal?.reason instanceof Error ? signal.reason.message : "Subagent tool call aborted.");
+			};
+			signal?.addEventListener("abort", abort, { once: true });
+			let handle: JobHandle<HerdrToolResponse, HerdrToolResponse>;
 			try {
-				const result = await promise;
-				fleet.sync(result.details);
-				return result;
+				handle = runtime.start<HerdrToolResponse, HerdrToolResponse>({
+				id: runId,
+				kind: "herdr",
+				label: params.label?.trim() || "batch",
+				foreground: !background,
+				explicitAcceptance: background,
+				async run(job) {
+					let completed = false;
+					try {
+						const result = await execute(params, job.signal, (update) => {
+							const details = update.details as HerdrSubagentsBatchDetails | undefined;
+							if (details?.activity) fleet.sync(details);
+							job.reportProgress(update);
+							if (background && !accepted && !job.signal.aborted && (details?.status === "starting" || details?.status === "running")) {
+								accepted = true;
+								signal?.removeEventListener("abort", abort);
+								job.accept();
+							}
+							if (background && details?.activity && !job.signal.aborted && jobs.runtime() === runtime) {
+								for (const activity of details.activity) {
+									if (activity.runtimeState !== "waiting_interaction" || !activity.currentAttemptId) continue;
+									const noticeId = `${runId}:waiting:${activity.index}:${activity.currentAttemptId}`;
+									if (waitingNoticeIds.has(noticeId)) continue;
+									waitingNoticeIds.add(noticeId);
+									jobs.enqueueDelivery(waitingInteractionEntry(runId, activity, noticeId));
+								}
+							}
+							if (!detached) onUpdate?.(update);
+						}, ctx, {
+							agentsDirectory: packageAgentsDir,
+							herdr,
+							configuration: backgroundConfiguration,
+							owner: { sessionId: ownerSessionId, processId: process.pid },
+							runId,
+						});
+						fleet.sync(result.details);
+						completed = true;
+						const resultStatus = (result.details as { status?: unknown } | undefined)?.status;
+						const authoritative = ["completed", "failed", "partial", "cancelled"].includes(String(resultStatus));
+						return { status: batchJobStatus(result), result, authoritative };
+					} finally {
+						if (jobs.runtime() === runtime) for (const noticeId of waitingNoticeIds) jobs.suppressDelivery(noticeId);
+						if (!completed) fleet.clearRun(runId);
+					}
+				},
+				completion: background ? herdrCompletionEntry : undefined,
+				});
+			} catch (error) {
+				signal?.removeEventListener("abort", abort);
+				throw error;
+			}
+			try {
+				if (background) {
+					const acceptedSnapshot = await handle.accepted;
+					if (acceptedSnapshot.status === "running") {
+						detached = true;
+						return {
+							content: [{ type: "text" as const, text: `Subagent run started in the background: ${runId}. Completion will resume this session automatically. Continue independent work; do not poll solely to wait.` }],
+							details: { runId, status: "running", background: true },
+						};
+					}
+				}
+				const settled = await handle.settled;
+				runtime.consume(runId);
+				if (settled.result) return settled.result;
+				const text = settled.error ?? "Subagent run failed without a result.";
+				return { content: [{ type: "text" as const, text }], details: { runId, errorMessage: text }, isError: true };
 			} finally {
-				inFlight.delete(promise);
-				runPromises.delete(runId);
-				runControllers.delete(runId);
+				signal?.removeEventListener("abort", abort);
 			}
 		},
 
@@ -200,7 +390,7 @@ export function registerHerdrSubagents(pi: ExtensionAPI, dependencies: HerdrSuba
 		async execute(_toolCallId, params: HerdrSubagentsControlToolParams, signal, onUpdate, ctx) {
 			const executionId = randomUUID();
 			const controller = new AbortController();
-			runControllers.set(executionId, controller);
+			controlControllers.set(executionId, controller);
 			const runSignal = AbortSignal.any([controller.signal, sessionController.signal, ...(signal ? [signal] : [])]);
 			const promise = executeControl(params, runSignal, (update) => {
 				const details = update.details as HerdrSubagentsBatchDetails | undefined;
@@ -215,13 +405,18 @@ export function registerHerdrSubagents(pi: ExtensionAPI, dependencies: HerdrSuba
 				owner: { sessionId: ownerSessionId, processId: process.pid },
 				cancelRun: async (runId) => {
 					const reason = new Error("Subagent run cancelled by user.");
-					const targetController = runControllers.get(runId);
-					targetController?.abort(reason);
-					const activePromise = runPromises.get(runId);
-					if (activePromise) {
-						await activePromise.catch(() => undefined);
+					const runtime = jobs.requireRuntime();
+					const active = runtime.find<HerdrToolResponse>(runId);
+					if (active?.kind === "herdr" && active.status === "running") {
+						const settled = await runtime.cancel(runId, reason.message);
+						runtime.consume(runId);
 						fleet.clearRun(runId);
-						return { cancelled: true };
+						return {
+							cancelled: settled.status === "cancelled",
+							settledStatus: settled.status,
+							settledResult: settled.result,
+							settledError: settled.error,
+						};
 					}
 					const cancellation = await cancelActiveSubagentRuns(ctx.cwd, herdr, { reason: reason.message, owner: { sessionId: ownerSessionId, processId: process.pid }, runId });
 					if (cancellation.cancelledRuns) {
@@ -230,8 +425,8 @@ export function registerHerdrSubagents(pi: ExtensionAPI, dependencies: HerdrSuba
 					return { cancelled: cancellation.cancelledRuns > 0, cleanupErrors: cancellation.cleanupErrors };
 				},
 			});
-			inFlight.add(promise);
-			const result = await promise.finally(() => { inFlight.delete(promise); runControllers.delete(executionId); });
+			controlInFlight.add(promise);
+			const result = await promise.finally(() => { controlInFlight.delete(promise); controlControllers.delete(executionId); });
 			fleet.sync(result.details);
 			return result;
 		},

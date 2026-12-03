@@ -14,12 +14,23 @@ const write = (path, content) => {
   mkdirSync(join(cwd, path, ".."), { recursive: true });
   writeFileSync(join(cwd, path), content);
 };
-const manifest = (name, version) => JSON.stringify({ name, version, files: ["payload.txt"], repository: { url: "git+https://github.com/example/toolkit.git" } });
+const manifest = (name, version) => JSON.stringify({
+  name,
+  version,
+  files: ["payload.txt"],
+  dependencies: { "@maxiaochao/pi-toolkit-core": "0.1.0" },
+  bundledDependencies: ["@maxiaochao/pi-toolkit-core"],
+  repository: { url: "git+https://github.com/example/toolkit.git" },
+});
 let assertions = 0;
 try {
   git("init", "-q");
   git("config", "user.name", "Test");
   git("config", "user.email", "test@example.invalid");
+  mkdirSync(join(cwd, "scripts"), { recursive: true });
+  copyFileSync(new URL("../scripts/pack-package.mjs", import.meta.url), join(cwd, "scripts/pack-package.mjs"));
+  write("common/toolkit-core/package.json", JSON.stringify({ name: "@maxiaochao/pi-toolkit-core", version: "0.1.0", files: ["src"] }));
+  write("common/toolkit-core/src/index.js", "export const fixture = true;\n");
   write("package.json", manifest("@example/toolkit", "1.0.0"));
   write("payload.txt", "root content\n");
   write("packages/child/package.json", manifest("@example/child", "1.0.0"));
@@ -72,6 +83,13 @@ try {
           const child = args[1].includes("/child@");
           return JSON.stringify({ name: child ? "@example/child" : "@example/toolkit", version: wrongVersion ? "0.0.0" : child ? "1.0.0" : tag.slice(1), gitHead: wrongHead ? "bad" : sha, dist: { integrity: "fixture-integrity" } });
         }
+        if (command === "node" && args[0].endsWith("/scripts/pack-package.mjs")) {
+          const output = exec(command, args, runOptions).toString();
+          const pack = JSON.parse(output)[0];
+          const destination = args.at(-1);
+          packs.set(pack.name, { ...pack, source: join(destination, pack.filename) });
+          return output;
+        }
         if (command === "npm" && args[0] === "pack") {
           const destination = args.at(-1);
           if (!args[1].startsWith("@")) {
@@ -102,10 +120,11 @@ try {
   assert.equal(rootOnly.calls.some((call) => call.some((arg) => arg.includes("/git/ref/tags/child-"))), false);
   const coordinated = await scenario({ pending: true });
   assert.equal(coordinated.clock, 2000);
-  assert.equal(coordinated.calls.filter((call) => call[0] === "npm" && call[1] === "pack").length, 4);
+  assert.equal(coordinated.calls.filter((call) => call[0] === "node" && call[1].endsWith("/scripts/pack-package.mjs")).length, 2);
+  assert.equal(coordinated.calls.filter((call) => call[0] === "npm" && call[1] === "pack").length, 2);
   assert.ok(coordinated.calls.some((call) => call.includes("repos/example/toolkit/git/ref/tags/child-v1.0.0")));
   assert.equal(readFileSync(join(cwd, "payload.txt"), "utf8"), "uncommitted content must not affect checks\n");
-  assertions += 6;
+  assertions += 7;
   for (const [options, message] of [
     [{ tag: "child-v1.0.0" }, /expected a root release tag/],
     [{ remoteMismatch: true }, /remote tag .* does not point/],

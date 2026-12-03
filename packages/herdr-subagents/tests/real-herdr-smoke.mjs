@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { executeHerdrSubagents } from "../src/tool.ts";
+import { registerHerdrSubagents } from "../extensions/herdr-subagents.ts";
 import { CliHerdrAutomation } from "../src/herdr.ts";
 import { waitFor } from "./wait-for.mjs";
 import { smokePersona } from "./real-herdr-config.mjs";
+import { findRunDirectory } from "../src/run-locator.ts";
 
 if (process.env.HERDR_ENV !== "1" || !process.env.HERDR_WORKSPACE_ID) {
 	throw new Error("The real Herdr smoke test must run from a Pi session inside Herdr.");
@@ -176,6 +178,84 @@ async function runCase(label, names, concurrency, extraExtensions = [], taskOver
 	console.log(`PASS ${label}: ${names.length} real child Agent${names.length === 1 ? "" : "s"} completed and cleaned up`);
 }
 
+async function runBackgroundCase() {
+	delete process.env.PI_HERDR_SUBAGENTS_CHILD;
+	const handlers = new Map();
+	const tools = new Map();
+	const messages = [];
+	const pi = {
+		on(name, handler) {
+			const list = handlers.get(name) ?? [];
+			list.push(handler);
+			handlers.set(name, list);
+			return () => {};
+		},
+		registerTool(tool) { tools.set(tool.name, tool); },
+		registerCommand() {},
+		sendMessage(message, options) { messages.push({ message, options }); },
+	};
+	registerHerdrSubagents(pi, { herdr, configurationPaths, configurationCwd: root });
+	const ctx = {
+		cwd: root,
+		mode: "rpc",
+		isIdle: () => true,
+		model: runtimePersona.model ? { provider: runtimePersona.model.split("/", 1)[0], id: runtimePersona.model.slice(runtimePersona.model.indexOf("/") + 1) } : undefined,
+		sessionManager: { getSessionId: () => "real-background-session" },
+		ui: { notify() {}, setWidget() {} },
+	};
+	const emit = async (name, event = {}) => {
+		let result;
+		for (const handler of handlers.get(name) ?? []) {
+			const value = await handler(event, ctx);
+			if (value !== undefined) result = value;
+		}
+		return result;
+	};
+	let sessionStarted = false;
+	try {
+		await emit("session_start");
+		sessionStarted = true;
+		const tool = tools.get("herdr_subagents");
+		assert.ok(tool, "The real background smoke did not register herdr_subagents");
+		let updates = 0;
+		const toolController = new AbortController();
+		const response = await tool.execute("real-background-call", {
+			background: true,
+			label: "real-background",
+			concurrency: 1,
+			tasks: [{
+				name: "hello-background",
+				agent: "reviewer",
+				prompt: "Do not inspect files. Call subagent_report with status completed, summary 'hello-background completed', and result 'hello'.",
+			}],
+		}, toolController.signal, () => { updates++; }, ctx);
+		assert.equal(response.isError, undefined, response.content?.[0]?.text);
+		assert.equal(response.details.status, "running");
+		const runId = response.details.runId;
+		const recordDirectory = await findRunDirectory(join(root, ".pi", "herdr-subagents", "runs"), runId);
+		assert.ok(recordDirectory && existsSync(join(recordDirectory, "run.json")), "durable run record must exist before background acceptance returns");
+		const updatesAtDetach = updates;
+		toolController.abort(new Error("parent continued"));
+		await waitFor(() => messages.length === 1, "automatic delivery for real background run", 120_000);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.equal(messages.length, 1, "The real background result was delivered more than once");
+		assert.equal(updates, updatesAtDetach, "The detached background tool emitted progress after returning");
+		assert.match(messages[0].message.content, new RegExp(`Subagent run ${runId} completed`));
+		assert.deepEqual(messages[0].options, { triggerTurn: true, deliverAs: "steer" });
+		const run = JSON.parse(readFileSync(join(recordDirectory, "run.json"), "utf8"));
+		if (run.tabId) tabIds.add(run.tabId);
+		const tasks = readdirSync(join(recordDirectory, "tasks")).map((entry) => {
+			const task = JSON.parse(readFileSync(join(recordDirectory, "tasks", entry, "task.json"), "utf8"));
+			if (task.paneId) paneIds.add(task.paneId);
+			return { paneId: task.paneId };
+		});
+		await waitForCleanup({ recordDirectory, tabId: run.tabId, tasks });
+		console.log("PASS real-background: durable acceptance detached and delivered one real child result");
+	} finally {
+		if (sessionStarted) await emit("session_shutdown");
+	}
+}
+
 try {
 	await runCase("real-single", ["hello-single"], 1);
 	const packageSource = join(root, "local-package");
@@ -191,6 +271,7 @@ try {
 		...(runtimePersona.model ? { model: runtimePersona.model } : {}),
 		thinking: "low",
 	});
+	await runBackgroundCase();
 } catch (error) {
 	failed = true;
 	const snapshots = [];

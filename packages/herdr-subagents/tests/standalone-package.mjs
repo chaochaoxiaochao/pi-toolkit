@@ -7,8 +7,8 @@ import { join, resolve } from "node:path";
 const root = mkdtempSync(join(tmpdir(), "herdr-standalone-"));
 try {
 	const source = resolve(import.meta.dirname, "..");
-	const [packed] = JSON.parse(execFileSync("npm", [
-		"pack", source, "--ignore-scripts", "--json", "--pack-destination", root,
+	const [packed] = JSON.parse(execFileSync(process.execPath, [
+		resolve(source, "../../scripts/pack-package.mjs"), source, "--json", "--pack-destination", root,
 	], { cwd: root, encoding: "utf8" }));
 	execFileSync("tar", ["-xzf", join(root, packed.filename), "-C", root]);
 	assert.deepEqual(readdirSync(join(root, "package", "agents")).sort(), ["explorer.md", "reviewer.md", "worker.md"], "The published package must contain only the three supported built-in Personas");

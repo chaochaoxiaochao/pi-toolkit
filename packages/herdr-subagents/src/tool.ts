@@ -14,6 +14,7 @@ export interface HerdrSubagentsRunParams {
 	tasks: HerdrSubagentsTaskParams[];
 	label?: string;
 	concurrency?: number;
+	background?: boolean;
 }
 
 export interface HerdrSubagentsControlToolParams {
@@ -29,6 +30,7 @@ export interface HerdrSubagentsToolParams {
 	label?: string;
 	tasks?: HerdrSubagentsTaskParams[];
 	concurrency?: number;
+	background?: boolean;
 	runId?: string;
 	limit?: number;
 	cursor?: string;
@@ -44,9 +46,16 @@ export interface HerdrSubagentsToolDependencies {
 	agentsDirectory: string;
 	herdr?: HerdrAutomation;
 	configurationPaths?: ConfigurationPaths;
+	configuration?: SubagentConfiguration;
 	owner?: OwnerIdentity;
 	runId?: string;
-	cancelRun?: (runId: string) => Promise<{ cancelled: boolean; cleanupErrors?: string[] }>;
+	cancelRun?: (runId: string) => Promise<{
+		cancelled: boolean;
+		cleanupErrors?: string[];
+		settledStatus?: "completed" | "failed" | "cancelled";
+		settledResult?: ToolResponse;
+		settledError?: string;
+	}>;
 }
 
 export type HerdrSubagentsBatchDetails = BatchResult & { prompts: string[] };
@@ -123,7 +132,13 @@ const actionHandlers = {
 		const requestedRunId = (params.runId as string).trim();
 		try {
 			const runId = (await getSubagentRunStatus(ctx.cwd, requestedRunId))?.runId ?? requestedRunId;
-			let result: { cancelled: boolean; cleanupErrors?: string[] };
+			let result: {
+				cancelled: boolean;
+				cleanupErrors?: string[];
+				settledStatus?: "completed" | "failed" | "cancelled";
+				settledResult?: ToolResponse;
+				settledError?: string;
+			};
 			if (dependencies.cancelRun) result = await dependencies.cancelRun(runId);
 			else {
 				const reason = "Subagent run cancelled by user.";
@@ -131,6 +146,11 @@ const actionHandlers = {
 				result = { cancelled: cancellation.cancelledRuns > 0, cleanupErrors: cancellation.cleanupErrors };
 			}
 			const suffix = result.cleanupErrors?.length ? ` Cleanup warnings: ${result.cleanupErrors.join("; ")}` : "";
+			if (result.settledStatus && result.settledStatus !== "cancelled") {
+				const terminalText = result.settledResult?.content.find((item) => item.type === "text")?.text ?? result.settledError;
+				const text = `Subagent run ${runId} settled as ${result.settledStatus} before cancellation.${terminalText ? `\n\n${terminalText}` : ""}${suffix}`;
+				return { content: [{ type: "text", text }], details: { action: "cancel", runId, ...result } };
+			}
 			const text = result.cancelled ? `Cancelled Subagent run ${runId}.${suffix}` : `Subagent run '${runId}' is not active.`;
 			return { content: [{ type: "text", text }], details: { action: "cancel", runId, ...result }, ...(result.cancelled ? {} : { isError: true }) };
 		} catch (error) {
@@ -149,6 +169,9 @@ async function executeBatch({ params, signal, onUpdate, ctx, dependencies, disco
 		const personaName = task.agent.trim();
 		const persona = discovery.personas.find((candidate) => candidate.name === personaName);
 		if (!persona) return errorResponse(`Unknown persona '${personaName}'.\n\n${listText(discovery)}`);
+		if (params.background && persona.access === "write") {
+			return errorResponse(`Background Herdr runs require read-only Personas: ${JSON.stringify(task.name)} (agent=${persona.name}). Run write-capable work in the foreground.`, { background: true });
+		}
 		resolved.push({ name: task.name, prompt: task.prompt, agent: persona.name, access: persona.access, model: task.model?.trim() || persona.model, thinking: task.thinking?.trim() ?? persona.thinking ?? (persona.modelSource === "parent session" && !task.model ? ctx.thinkingLevel : undefined), tools: persona.tools, skills: persona.skills, extensions: persona.extensions, systemPrompt: persona.systemPrompt });
 	}
 	try {
@@ -191,7 +214,7 @@ export async function executeHerdrSubagents(
 	const runParams = params as HerdrSubagentsRunParams;
 	const validationError = validateRunParams(runParams);
 	if (validationError) return { content: [{ type: "text", text: validationError }], details: { errorMessage: validationError }, isError: true };
-	const discovery = loadSubagentConfiguration(ctx.cwd, dependencies.agentsDirectory, modelId(ctx), dependencies.configurationPaths);
+	const discovery = dependencies.configuration ?? loadSubagentConfiguration(ctx.cwd, dependencies.agentsDirectory, modelId(ctx), dependencies.configurationPaths);
 	const execution = { params: runParams, signal, onUpdate, ctx, dependencies, discovery };
 	return executeBatch(execution);
 }

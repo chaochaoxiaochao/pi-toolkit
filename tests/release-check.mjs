@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,6 +8,8 @@ import { join } from "node:path";
 // isolated Git fixture rather than assuming the developer's worktree is clean.
 const root = mkdtempSync(join(tmpdir(), "release-routing-"));
 mkdirSync(join(root, "scripts"));
+mkdirSync(join(root, "common", "toolkit-core"), { recursive: true });
+writeFileSync(join(root, "common", "toolkit-core", "package.json"), JSON.stringify({ name: "@maxiaochao/pi-toolkit-core", version: "0.1.0", scripts: { test: "true" } }));
 copyFileSync(new URL("../scripts/release-check.sh", import.meta.url), join(root, "scripts/release-check.sh"));
 for (const slug of ["claude-cage", "openai-account-pool", "background-tasks", "herdr-subagents", "worktree"]) {
 	mkdirSync(join(root, "packages", slug), { recursive: true });
@@ -33,7 +35,7 @@ try {
 	assert.match(accountPool, /node tests\/package-layout\.mjs/);
 	assert.match(accountPool, /npm --prefix packages\/openai-account-pool test/);
 	assert.match(accountPool, /npm --prefix packages\/openai-account-pool run load-test/);
-	assert.match(accountPool, /npm pack \.\/packages\/openai-account-pool --dry-run/);
+	assert.match(accountPool, /node scripts\/pack-package\.mjs \.\/packages\/openai-account-pool --dry-run/);
 	assert.doesNotMatch(accountPool, /npm test/);
 	assert.doesNotMatch(accountPool, /packages\/herdr-subagents (?:test|run test:real-herdr)/);
 	assert.match(accountPool, /real Herdr child Agent smoke skipped \(Herdr is unchanged\)/);
@@ -41,12 +43,18 @@ try {
 	const backgroundTasks = plan("background-tasks");
 	assert.match(backgroundTasks, /npm --prefix packages\/background-tasks test/);
 	assert.match(backgroundTasks, /npm --prefix packages\/background-tasks run load-test/);
-	assert.match(backgroundTasks, /npm pack \.\/packages\/background-tasks --dry-run/);
+	assert.match(backgroundTasks, /node tests\/bundled-core\.mjs/);
+	assert.match(backgroundTasks, /tests\/shared-session-runtime\.mjs/);
+	assert.match(backgroundTasks, /run load-test -- --toolkit/);
+	assert.match(backgroundTasks, /node scripts\/pack-package\.mjs \.\/packages\/background-tasks --dry-run/);
 	assert.doesNotMatch(backgroundTasks, /packages\/herdr-subagents (?:test|run test:real-herdr)/);
 
 	const herdr = plan("herdr-subagents");
 	assert.match(herdr, /npm --prefix packages\/herdr-subagents test/);
 	assert.match(herdr, /npm --prefix packages\/herdr-subagents run load-test/);
+	assert.match(herdr, /node tests\/bundled-core\.mjs/);
+	assert.match(herdr, /tests\/shared-session-runtime\.mjs/);
+	assert.match(herdr, /run load-test -- --toolkit/);
 	assert.match(herdr, /npm --prefix packages\/herdr-subagents run test:real-herdr/);
 
 	const worktree = plan("worktree");
@@ -59,9 +67,23 @@ try {
 	assert.doesNotMatch(rootPlan, /packages\/herdr-subagents test/);
 	assert.doesNotMatch(rootPlan, /run test:real-herdr/);
 
-	console.log("Release check routing tests passed");
 	appendFileSync(join(root, "packages/herdr-subagents/package.json"), "\n");
 	assert.match(plan("openai-account-pool"), /run test:real-herdr/, "Uncommitted Herdr changes must still require its smoke check");
+	git("checkout", "--", "packages/herdr-subagents/package.json");
+	appendFileSync(join(root, "common/toolkit-core/package.json"), "\n");
+	const core = plan("background-tasks");
+	assert.match(core, /npm --prefix common\/toolkit-core test/);
+	assert.match(core, /npm --prefix packages\/herdr-subagents test/);
+	assert.match(core, /npm --prefix packages\/herdr-subagents run load-test/);
+	assert.match(core, /node tests\/bundled-core\.mjs/);
+	assert.match(core, /tests\/shared-session-runtime\.mjs/);
+	assert.match(core, /run load-test -- --toolkit/);
+	assert.match(core, /npm --prefix packages\/herdr-subagents run test:real-herdr/);
+	const rootCore = plan(undefined);
+	assert.match(rootCore, /npm run test:root/);
+	assert.match(rootCore, /run load-test -- --toolkit/);
+	assert.doesNotMatch(rootCore, /npm --prefix common\/toolkit-core test/);
+	console.log("Release check routing tests passed");
 } finally {
 	rmSync(root, { recursive: true, force: true });
 }
