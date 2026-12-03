@@ -202,10 +202,10 @@ async function verifyBackgroundWiring() {
 		}
 		await finish.promise;
 		return { content: [{ type: "text", text: "complete" }], details: {
-			runId: "background", label: "background", status: "completed", summary: `complete ${"x".repeat(20_000)}`, documents: [],
-			tasks: [{ index: 0, name: "review", status: "completed", summary: "done", documents: [] }],
+			runId: "background", label: "background", status: "failed", summary: `failed ${"x".repeat(20_000)}`, documents: [],
+			tasks: [{ index: 0, name: "review", status: "failed", summary: "review failed.", error: "Model not found: fixture/model", documents: [] }],
 			activity: [], effectiveConcurrency: 1, requestedConcurrency: 1,
-		} };
+		}, isError: true };
 	});
 	const context = {
 		cwd, mode: "rpc", ui: instance.ui, isIdle: () => false,
@@ -241,7 +241,8 @@ async function verifyBackgroundWiring() {
 		assert.equal(parentUpdates, updatesAtDetach, "detached background work must not update a completed tool call");
 		const boundary = instance.handlers.get("turn_end")?.({ entries: [], outcome: "completed" }, context);
 		assert.equal(boundary.entries[0].customType, "herdr-subagents-run");
-		assert.match(boundary.entries[0].content, /background.*completed/);
+		assert.match(boundary.entries[0].content, /background.*failed/);
+		assert.match(boundary.entries[0].content, /Model not found: fixture\/model/);
 		assert.ok(Buffer.byteLength(boundary.entries[0].content, "utf8") <= 12 * 1024);
 		assert.match(boundary.entries[0].content, /Output was truncated/);
 		assert.equal(instance.handlers.get("turn_end")?.({ entries: [], outcome: "completed" }, context), undefined, "terminal delivery is exactly once");

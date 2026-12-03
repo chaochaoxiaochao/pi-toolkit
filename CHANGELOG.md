@@ -2,6 +2,14 @@
 
 - Add a private bundled toolkit Core with one Session Job Runtime shared by Background Tasks and Herdr Subagents.
 - Add read-only asynchronous Herdr batches with durable acceptance, automatic result delivery, one active batch per parent session, and unchanged foreground execution semantics.
+- Codex Edit: recover uniquely matched, non-overlapping replacement chunks emitted out of source order while preserving safe rejection for ambiguous, overlapping, or stale patches.
+
+## 2026-12-03 - v0.16.0
+
+- herdr-subagents v0.13.0: Use exact parent resource loadouts with no-install diagnostics
+- Herdr Subagents: replace child package-source resolution with strict parent resource loadouts. Personas now select exact installed packages, Extensions, and effective Skills by name. Children receive absolute local paths, inherit project trust, and do not fetch resources.
+- Herdr Subagents: remove `defaultExtensions` and Persona Markdown resource lists. Isolate built-in tools from Extension-owned tools, make Codemode opt-in, preserve whole-package prompts/themes, and surface specific startup model or Provider errors.
+- Herdr Subagents: accept manifest-less standalone parent Extensions, diagnose configured Packages skipped by no-install discovery, and retain pane-read failures as startup context.
 
 ## 2026-11-27 - v0.15.15
 

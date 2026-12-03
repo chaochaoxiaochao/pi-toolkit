@@ -17,6 +17,7 @@ import { acquireDirectoryLock, adoptRecord, queueLockPath, withRunStateLock, typ
 import { aggregateTasksWithResume, readTaskEntries } from "./resume-state.ts";
 import { isAbortError } from "./errors.ts";
 import { attemptReportPath } from "./attempts.ts";
+import type { ResolvedParentLoadout } from "./parent-resources.ts";
 
 const activeBatchFailureSignals = new Map<string, (name: string) => void>();
 
@@ -37,6 +38,9 @@ export interface BatchTask {
 	tools?: string[];
 	skills: string[];
 	extensions?: string[];
+	promptTemplates?: string[];
+	themes?: string[];
+	loadout: ResolvedParentLoadout;
 	systemPrompt: string;
 }
 
@@ -47,6 +51,7 @@ export interface BatchOptions {
 	maxConcurrency: number;
 	stalledWarningSeconds?: number;
 	cwd: string;
+	projectTrusted?: boolean;
 	signal?: AbortSignal;
 	herdr?: HerdrAutomation;
 	owner?: OwnerIdentity;
@@ -99,6 +104,7 @@ export async function runHerdrSubagentsBatch(tasks: BatchTask[], options: BatchO
 	if (!tasks.length) throw new Error("At least one task is required.");
 	if (process.env.HERDR_ENV !== "1" || !process.env.HERDR_WORKSPACE_ID) throw new Error("Herdr Subagents must run from a Pi session inside Herdr.");
 	const runId = options.runId ?? randomUUID();
+	const projectTrusted = options.projectTrusted !== false;
 	const requestedConcurrency = Math.max(1, Math.floor(options.concurrency));
 	if (requestedConcurrency > 1 && tasks.some((task) => task.access === "write")) {
 		const writers = tasks.filter((task) => task.access === "write").map((task) => `${JSON.stringify(task.name)} (agent=${task.agent})`).join(", ");
@@ -117,7 +123,10 @@ export async function runHerdrSubagentsBatch(tasks: BatchTask[], options: BatchO
 		const taskRecord: TaskRecord = {
 			id: taskId, runId, order: index + 1, name: task.name, status: "queued", prompt: task.prompt,
 			agent: task.agent, access: task.access, model: task.model, thinking: task.thinking,
-			tools: task.tools, skills: task.skills, extensions: task.extensions, systemPrompt: reportProtocolPrompt(task.systemPrompt), sessionFile,
+			tools: task.tools, skills: task.skills, extensions: task.extensions,
+			promptTemplates: task.promptTemplates, themes: task.themes, loadout: task.loadout,
+			systemPrompt: reportProtocolPrompt(task.systemPrompt, "initial", task.access), sessionFile,
+			projectTrusted,
 		};
 		await mkdir(taskDirectory, { recursive: true, mode: 0o700 });
 		await writeFile(systemPromptFile, String(taskRecord.systemPrompt), { encoding: "utf8", mode: 0o600 });
@@ -128,6 +137,7 @@ export async function runHerdrSubagentsBatch(tasks: BatchTask[], options: BatchO
 	const runRecord: RunRecord = {
 		id: runId, label: options.label, status: "running", cwd: options.cwd, ...ownerRecord(options.owner), requestedConcurrency,
 		effectiveConcurrency, stalledWarningSeconds: options.stalledWarningSeconds, startedAt: timestamp(), taskIds: contexts.map((context) => context.taskId), paneIds: [],
+		projectTrusted,
 	};
 	await writeJsonAtomic(runFile, runRecord);
 	const herdr = options.herdr ?? new CliHerdrAutomation();
@@ -217,7 +227,7 @@ export async function runHerdrSubagentsBatch(tasks: BatchTask[], options: BatchO
 				await writeJsonAtomic(context.taskFile, context.taskRecord);
 				activity[index] = projectTaskActivity(context.taskRecord, index);
 				emit("running", `${settled}/${tasks.length} tasks settled.`);
-				const prompted = await promptLiveAgent({ herdr, task: { ...task, id: context.taskId, sessionFile: context.sessionFile }, paneId, prompt: task.prompt, systemPromptFile: context.systemPromptFile, agentName, signal: options.signal, stalledWarningMs: options.stalledWarningSeconds ? options.stalledWarningSeconds * 1000 : undefined, onStalled: () => emit("running", `${task.name} appears stalled; it is still running.`), onAttemptPersisted: (id) => { context.taskRecord.currentAttemptId = id; }, onRuntimeUpdate: async (updated) => {
+				const prompted = await promptLiveAgent({ herdr, task: { ...task, id: context.taskId, sessionFile: context.sessionFile, projectTrusted }, paneId, prompt: task.prompt, systemPromptFile: context.systemPromptFile, agentName, signal: options.signal, stalledWarningMs: options.stalledWarningSeconds ? options.stalledWarningSeconds * 1000 : undefined, onStalled: () => emit("running", `${task.name} appears stalled; it is still running.`), onAttemptPersisted: (id) => { context.taskRecord.currentAttemptId = id; }, onRuntimeUpdate: async (updated) => {
 					applyTaskRuntime(context.taskRecord, updated.state, updated.diagnostic, updated.at);
 					await writeJsonAtomic(context.taskFile, context.taskRecord);
 					activity[index] = projectTaskActivity(context.taskRecord, index);

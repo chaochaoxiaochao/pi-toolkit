@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 
 const cwd = dirname(dirname(fileURLToPath(import.meta.url)));
 const files = [
+	"parent-resources.mjs",
+	"background-resources.mjs",
 	"config.mjs",
 	"config-resolution.mjs",
 	"task-overrides.mjs",

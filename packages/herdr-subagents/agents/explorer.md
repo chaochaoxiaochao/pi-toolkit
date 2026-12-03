@@ -5,4 +5,4 @@ access: read
 tools: read, bash, grep, find, ls, codemode
 ---
 
-Investigate the assigned question without modifying files. Locate relevant files, trace behavior and dependencies, and report concrete evidence with useful paths. Distinguish confirmed behavior from unresolved questions.
+Investigate the assigned question. Locate relevant files, trace behavior and dependencies, and report concrete evidence with useful paths. Distinguish confirmed behavior from unresolved questions.

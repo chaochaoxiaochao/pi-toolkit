@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { executeHerdrSubagents } from "../src/tool.ts";
 import { registerHerdrSubagents } from "../extensions/herdr-subagents.ts";
 import { CliHerdrAutomation } from "../src/herdr.ts";
+import { discoverParentResourceCatalog } from "../src/parent-resources.ts";
 import { waitFor } from "./wait-for.mjs";
 import { smokePersona } from "./real-herdr-config.mjs";
 import { findRunDirectory } from "../src/run-locator.ts";
@@ -17,6 +18,8 @@ if (process.env.HERDR_ENV !== "1" || !process.env.HERDR_WORKSPACE_ID) {
 
 const packageDirectory = dirname(dirname(fileURLToPath(import.meta.url)));
 const runtimePersona = smokePersona(process.env.INIT_CWD || process.cwd(), join(packageDirectory, "agents"), process.env.HERDR_SUBAGENTS_E2E_MODEL);
+const overridePackages = (process.env.HERDR_SUBAGENTS_E2E_PACKAGES ?? "").split(",").map((value) => value.trim()).filter(Boolean);
+runtimePersona.packages = [...new Set([...runtimePersona.packages, ...overridePackages])];
 const root = mkdtempSync(join(tmpdir(), "pi-herdr-subagents-real-"));
 const herdr = new CliHerdrAutomation();
 const tabIds = new Set();
@@ -25,6 +28,7 @@ const trace = [];
 const startedAt = performance.now();
 let failed = false;
 let controlledFocus;
+let localPackageSource;
 function record(event) {
 	trace.push({ elapsedMs: Math.round(performance.now() - startedAt), ...event });
 	writeFileSync(join(root, "trace.json"), JSON.stringify(trace, null, 2));
@@ -57,7 +61,6 @@ const configurationPaths = {
 	globalAgents: join(root, "global-agents"),
 	projectAgents: join(root, "project-agents"),
 };
-const timeout = AbortSignal.timeout(120_000);
 
 function hasAssistantMessage(path) {
 	return readFileSync(path, "utf8").split("\n").filter(Boolean).some((line) => {
@@ -103,9 +106,15 @@ async function waitForCleanup(result) {
 	}, `cleanup of ${result.tabId}`, 5_000);
 }
 
-async function runCase(label, names, concurrency, extraExtensions = [], taskOverrides = {}) {
-	const extensions = [...runtimePersona.extensions, ...extraExtensions];
-	writeFileSync(configurationPaths.globalConfig, JSON.stringify({ defaultExtensions: extensions, personas: { reviewer: { model: runtimePersona.model, thinking: runtimePersona.thinking } } }));
+async function runCase(label, names, concurrency, extraPackages = [], taskOverrides = {}) {
+	const packages = [...runtimePersona.packages, ...extraPackages];
+	writeFileSync(configurationPaths.globalConfig, JSON.stringify({ personas: { reviewer: {
+		model: runtimePersona.model,
+		thinking: runtimePersona.thinking,
+		packages,
+		extensions: runtimePersona.extensions,
+		skills: runtimePersona.skills,
+	} } }));
 	if (concurrency > 1 && process.env.HERDR_SUBAGENTS_E2E_FOCUS_CLEANUP === "1") {
 		const workspaces = spawnSync(process.env.PI_HERDR_SUBAGENTS_HERDR_BINARY?.trim() || "herdr", ["workspace", "list"], { encoding: "utf8", timeout: 10_000 });
 		assert.equal(workspaces.status, 0, workspaces.stderr);
@@ -125,13 +134,30 @@ async function runCase(label, names, concurrency, extraExtensions = [], taskOver
 			prompt: `Do not inspect files. Call subagent_report with status completed, summary '${name} completed', and result 'hello'.`,
 			...taskOverrides,
 		})),
-	}, timeout, (update) => {
+	}, AbortSignal.timeout(120_000), (update) => {
 		if (update.details?.tabId) tabIds.add(update.details.tabId);
 		if (update.details?.cleanupError) record({ event: "cleanup-warning", details: update.details, content: update.content });
-	}, { cwd: root }, {
+	}, { cwd: root, isProjectTrusted: () => true }, {
 		agentsDirectory: join(packageDirectory, "agents"),
 		configurationPaths,
 		herdr,
+		discoverParentResources: async (options) => {
+			const parent = await discoverParentResourceCatalog(options);
+			if (!localPackageSource) return parent;
+			const localAgentDir = join(root, "local-catalog-agent");
+			mkdirSync(localAgentDir, { recursive: true });
+			writeFileSync(join(localAgentDir, "settings.json"), JSON.stringify({ packages: [localPackageSource] }));
+			const local = await discoverParentResourceCatalog({ ...options, agentDir: localAgentDir });
+			return {
+				packages: [...parent.packages, ...local.packages],
+				extensions: [...parent.extensions, ...local.extensions],
+				skills: [...parent.skills, ...local.skills],
+				packageSkills: [...parent.packageSkills, ...local.packageSkills],
+				prompts: [...parent.prompts, ...local.prompts],
+				themes: [...parent.themes, ...local.themes],
+				installFailures: [...parent.installFailures, ...local.installFailures],
+			};
+		},
 	});
 
 	const result = response.details;
@@ -158,7 +184,14 @@ async function runCase(label, names, concurrency, extraExtensions = [], taskOver
 		const task = JSON.parse(readFileSync(join(taskResult.recordDirectory, "task.json"), "utf8"));
 		const report = JSON.parse(readFileSync(join(taskResult.recordDirectory, "report.json"), "utf8"));
 		assert.equal(task.status, "completed");
-		assert.deepEqual(task.extensions, extensions);
+		assert.deepEqual(task.loadout.selections, {
+			packages,
+			extensions: runtimePersona.extensions,
+			skills: runtimePersona.skills,
+		});
+		assert.equal(task.loadout.projectTrusted, true);
+		assert.ok(task.extensions.every((path) => path.startsWith("/")), "Child Extensions must use absolute parent paths");
+		assert.ok(task.skills.every((path) => path.startsWith("/")), "Child Skills must use absolute parent paths");
 		if (runtimePersona.model) assert.equal(task.model, runtimePersona.model);
 		const expectedThinking = taskOverrides.thinking ?? runtimePersona.thinking;
 		if (expectedThinking) {
@@ -166,9 +199,11 @@ async function runCase(label, names, concurrency, extraExtensions = [], taskOver
 			const entries = readFileSync(task.sessionFile, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
 			assert.ok(entries.some((entry) => entry.type === "thinking_level_change" && entry.thinkingLevel === expectedThinking), "The real child did not select the requested thinking level");
 		}
-		if (extraExtensions.length) {
+		if (extraPackages.length) {
 			const commands = JSON.parse(readFileSync(join(taskResult.recordDirectory, "extension-loaded.json"), "utf8"));
 			assert.ok(commands.includes("skill:smoke-package-skill"), "Explicit package skill did not load in the real child");
+			assert.ok(task.promptTemplates.some((path) => path.endsWith("/prompts/smoke-prompt.md")));
+			assert.ok(task.themes.some((path) => path.endsWith("/themes/smoke-theme.json")));
 		}
 		assert.equal(report.status, "completed");
 		assert.equal(report.attemptId, task.currentAttemptId);
@@ -180,6 +215,13 @@ async function runCase(label, names, concurrency, extraExtensions = [], taskOver
 
 async function runBackgroundCase() {
 	delete process.env.PI_HERDR_SUBAGENTS_CHILD;
+	writeFileSync(configurationPaths.globalConfig, JSON.stringify({ personas: { reviewer: {
+		model: runtimePersona.model,
+		thinking: runtimePersona.thinking,
+		packages: runtimePersona.packages,
+		extensions: runtimePersona.extensions,
+		skills: runtimePersona.skills,
+	} } }));
 	const handlers = new Map();
 	const tools = new Map();
 	const messages = [];
@@ -192,6 +234,7 @@ async function runBackgroundCase() {
 		},
 		registerTool(tool) { tools.set(tool.name, tool); },
 		registerCommand() {},
+		getCommands() { return []; },
 		sendMessage(message, options) { messages.push({ message, options }); },
 	};
 	registerHerdrSubagents(pi, { herdr, configurationPaths, configurationCwd: root });
@@ -200,6 +243,7 @@ async function runBackgroundCase() {
 		mode: "rpc",
 		isIdle: () => true,
 		model: runtimePersona.model ? { provider: runtimePersona.model.split("/", 1)[0], id: runtimePersona.model.slice(runtimePersona.model.indexOf("/") + 1) } : undefined,
+		isProjectTrusted: () => true,
 		sessionManager: { getSessionId: () => "real-background-session" },
 		ui: { notify() {}, setWidget() {} },
 	};
@@ -247,6 +291,13 @@ async function runBackgroundCase() {
 		const tasks = readdirSync(join(recordDirectory, "tasks")).map((entry) => {
 			const task = JSON.parse(readFileSync(join(recordDirectory, "tasks", entry, "task.json"), "utf8"));
 			if (task.paneId) paneIds.add(task.paneId);
+			assert.deepEqual(task.loadout.selections, {
+				packages: runtimePersona.packages,
+				extensions: runtimePersona.extensions,
+				skills: runtimePersona.skills,
+			});
+			assert.equal(task.projectTrusted, true);
+			assert.equal(task.loadout.projectTrusted, true);
 			return { paneId: task.paneId };
 		});
 		await waitForCleanup({ recordDirectory, tabId: run.tabId, tasks });
@@ -260,14 +311,19 @@ try {
 	await runCase("real-single", ["hello-single"], 1);
 	const packageSource = join(root, "local-package");
 	mkdirSync(join(packageSource, "skills", "smoke-package-skill"), { recursive: true });
-	writeFileSync(join(packageSource, "package.json"), JSON.stringify({ name: "herdr-smoke-package", pi: { extensions: ["extension.ts"], skills: ["skills"] } }));
+	mkdirSync(join(packageSource, "prompts"), { recursive: true });
+	mkdirSync(join(packageSource, "themes"), { recursive: true });
+	writeFileSync(join(packageSource, "package.json"), JSON.stringify({ name: "herdr-smoke-package", version: "1.0.0", pi: { extensions: ["extension.ts"], skills: ["skills"], prompts: ["prompts"], themes: ["themes"] } }));
 	writeFileSync(join(packageSource, "skills", "smoke-package-skill", "SKILL.md"), "---\nname: smoke-package-skill\ndescription: A real Herdr package-loading probe\n---\n# Probe\n");
+	writeFileSync(join(packageSource, "prompts", "smoke-prompt.md"), "Smoke prompt.");
+	writeFileSync(join(packageSource, "themes", "smoke-theme.json"), readFileSync(fileURLToPath(new URL("../../../themes/nightowl.json", import.meta.url)), "utf8"));
 	writeFileSync(join(packageSource, "extension.ts"), `import { writeFileSync } from "node:fs";
 		import { join } from "node:path";
 		export default function (pi) {
 			pi.on("session_start", () => writeFileSync(join(process.env.PI_HERDR_SUBAGENTS_TASK_DIR, "extension-loaded.json"), JSON.stringify(pi.getCommands().map((command) => command.name))));
 		}`);
-	await runCase("real-concurrent", ["hello-one", "hello-two"], 2, [packageSource], {
+	localPackageSource = packageSource;
+	await runCase("real-concurrent", ["hello-one", "hello-two"], 2, ["herdr-smoke-package"], {
 		...(runtimePersona.model ? { model: runtimePersona.model } : {}),
 		thinking: "low",
 	});

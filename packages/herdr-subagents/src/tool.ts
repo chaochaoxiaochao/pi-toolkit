@@ -1,5 +1,5 @@
 import { CliHerdrAutomation, type HerdrAutomation } from "./herdr.ts";
-import { loadSubagentConfiguration, type ConfigurationPaths, type SubagentConfiguration } from "./config.ts";
+import { loadSubagentConfiguration, type ConfigurationPaths, type EffectivePersona, type SubagentConfiguration } from "./config.ts";
 import { runHerdrSubagentsBatch, type BatchResult, type BatchTask } from "./batch-runner.ts";
 import { cleanSubagentRun } from "./history.ts";
 import { historyPageText, listSubagentHistoryPage } from "./history-page.ts";
@@ -7,6 +7,13 @@ import { HERDR_ACTIONS, validateControlParams, validateRunParams } from "./valid
 import type { OwnerIdentity } from "./ownership.ts";
 import { cancelActiveSubagentRuns } from "./reconcile.ts";
 import { getSubagentRunStatus, runStatusText } from "./status.ts";
+import {
+	discoverParentResourceCatalog,
+	resolveParentLoadout,
+	type DiscoverParentResourcesOptions,
+	type LiveSkillReference,
+	type ParentResourceCatalog,
+} from "./parent-resources.ts";
 
 export interface HerdrSubagentsTaskParams { name: string; prompt: string; agent: string; model?: string; thinking?: string; }
 
@@ -40,6 +47,7 @@ export interface HerdrSubagentsToolContext {
 	cwd: string;
 	model?: { provider: string; id: string };
 	thinkingLevel?: string;
+	isProjectTrusted?: () => boolean;
 }
 
 export interface HerdrSubagentsToolDependencies {
@@ -56,6 +64,8 @@ export interface HerdrSubagentsToolDependencies {
 		settledResult?: ToolResponse;
 		settledError?: string;
 	}>;
+	discoverParentResources?: (options: DiscoverParentResourcesOptions) => Promise<ParentResourceCatalog>;
+	getLiveSkills?: () => LiveSkillReference[];
 }
 
 export type HerdrSubagentsBatchDetails = BatchResult & { prompts: string[] };
@@ -164,7 +174,8 @@ const actionHandlers = {
 
 async function executeBatch({ params, signal, onUpdate, ctx, dependencies, discovery }: ToolExecutionContext): Promise<ToolResponse> {
 	const tasks = params.tasks as HerdrSubagentsTaskParams[];
-	const resolved: BatchTask[] = [];
+	const projectTrusted = ctx.isProjectTrusted?.() ?? true;
+	const selected: Array<{ task: HerdrSubagentsTaskParams; persona: EffectivePersona }> = [];
 	for (const task of tasks) {
 		const personaName = task.agent.trim();
 		const persona = discovery.personas.find((candidate) => candidate.name === personaName);
@@ -172,7 +183,54 @@ async function executeBatch({ params, signal, onUpdate, ctx, dependencies, disco
 		if (params.background && persona.access === "write") {
 			return errorResponse(`Background Herdr runs require read-only Personas: ${JSON.stringify(task.name)} (agent=${persona.name}). Run write-capable work in the foreground.`, { background: true });
 		}
-		resolved.push({ name: task.name, prompt: task.prompt, agent: persona.name, access: persona.access, model: task.model?.trim() || persona.model, thinking: task.thinking?.trim() ?? persona.thinking ?? (persona.modelSource === "parent session" && !task.model ? ctx.thinkingLevel : undefined), tools: persona.tools, skills: persona.skills, extensions: persona.extensions, systemPrompt: persona.systemPrompt });
+		selected.push({ task, persona });
+	}
+	const needsParentResources = selected.some(({ persona }) =>
+		persona.packages.length > 0 || persona.extensions.length > 0 || persona.skills.length > 0
+	);
+	let resourceCatalog: ParentResourceCatalog = {
+		packages: [], extensions: [], skills: [], packageSkills: [], prompts: [], themes: [], installFailures: [],
+	};
+	if (needsParentResources) {
+		if (signal?.aborted) return errorResponse(signal.reason instanceof Error ? signal.reason.message : "Subagent run aborted before parent resource discovery.");
+		try {
+			resourceCatalog = await (dependencies.discoverParentResources ?? discoverParentResourceCatalog)({
+				cwd: ctx.cwd,
+				projectTrusted,
+				liveSkills: dependencies.getLiveSkills?.(),
+			});
+		} catch (error) {
+			return errorResponse(`Could not inspect parent Pi resources: ${error instanceof Error ? error.message : String(error)}`);
+		}
+		if (signal?.aborted) return errorResponse(signal.reason instanceof Error ? signal.reason.message : "Subagent run aborted during parent resource discovery.");
+	}
+	const resolved: BatchTask[] = [];
+	for (const { task, persona } of selected) {
+		let loadout;
+		try {
+			loadout = resolveParentLoadout(resourceCatalog, {
+				packages: persona.packages,
+				extensions: persona.extensions,
+				skills: persona.skills,
+			}, projectTrusted);
+		} catch (error) {
+			return errorResponse(`Persona '${persona.name}' resource selection failed: ${error instanceof Error ? error.message : String(error)}`);
+		}
+		resolved.push({
+			name: task.name,
+			prompt: task.prompt,
+			agent: persona.name,
+			access: persona.access,
+			model: task.model?.trim() || persona.model,
+			thinking: task.thinking?.trim() ?? persona.thinking ?? (persona.modelSource === "parent session" && !task.model ? ctx.thinkingLevel : undefined),
+			tools: persona.tools,
+			skills: loadout.skills.map((resource) => resource.path),
+			extensions: loadout.extensions.map((resource) => resource.path),
+			promptTemplates: loadout.prompts.map((resource) => resource.path),
+			themes: loadout.themes.map((resource) => resource.path),
+			loadout,
+			systemPrompt: persona.systemPrompt,
+		});
 	}
 	try {
 		const result = await runHerdrSubagentsBatch(resolved, {
@@ -182,6 +240,7 @@ async function executeBatch({ params, signal, onUpdate, ctx, dependencies, disco
 			maxConcurrency: discovery.settings.maxConcurrency,
 			stalledWarningSeconds: discovery.settings.stalledWarningSeconds,
 			cwd: ctx.cwd,
+			projectTrusted,
 			signal,
 			herdr: dependencies.herdr,
 			owner: dependencies.owner,
@@ -190,7 +249,8 @@ async function executeBatch({ params, signal, onUpdate, ctx, dependencies, disco
 		});
 		const lines = [result.summary];
 		for (const task of result.tasks) {
-			lines.push(`- ${task.name}: ${task.status} — ${task.summary}`);
+			const diagnostic = task.error && !task.summary.includes(task.error) ? ` — ${task.error}` : "";
+			lines.push(`- ${task.name}: ${task.status} — ${task.summary}${diagnostic}`);
 			const resultDocument = task.documents[0];
 			if (resultDocument) lines.push(`  Result: ${resultDocument.path}`);
 		}

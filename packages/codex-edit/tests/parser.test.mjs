@@ -107,6 +107,67 @@ two
   assert.equal(applyUpdate(before, operations[0].chunks, "page.html"), after);
 });
 
+test("applies uniquely matched chunks when patch order runs backward", () => {
+  const operations = parsePatch(`*** Begin Patch
+*** Update File: file.txt
+@@
+-last
++updated last
+@@
+-first
++updated first
+*** End Patch`);
+  assert.equal(
+    applyUpdate("first\nmiddle\nlast\n", operations[0].chunks, "file.txt"),
+    "updated first\nmiddle\nupdated last\n",
+  );
+});
+
+test("rejects ambiguous, overlapping, or insertion-only out-of-order chunks", () => {
+  const ambiguous = parsePatch(`*** Begin Patch
+*** Update File: file.txt
+@@
+-last
++updated last
+@@
+-repeat
++updated repeat
+*** End Patch`);
+  assert.throws(
+    () => applyUpdate("repeat\nrepeat\nlast\n", ambiguous[0].chunks, "file.txt"),
+    /out-of-order chunk 2.*multiple locations/,
+  );
+
+  const overlapping = parsePatch(`*** Begin Patch
+*** Update File: file.txt
+@@
+-middle
+-last
++updated tail
+@@
+-first
+-middle
++updated head
+*** End Patch`);
+  assert.throws(
+    () => applyUpdate("first\nmiddle\nlast\n", overlapping[0].chunks, "file.txt"),
+    /out-of-order chunks.*overlap/,
+  );
+
+  const insertionOnly = parsePatch(`*** Begin Patch
+*** Update File: file.txt
+@@
+-last
++updated last
+@@ first
++inserted
+*** End Patch`);
+  assert.throws(
+    () => applyUpdate("first\nlast\n", insertionOnly[0].chunks, "file.txt"),
+    /Failed to find expected lines.*first/,
+  );
+});
+
 test("applies a hunk at the first repeated Markdown separator after its cursor", () => {
   const operations = parsePatch(`*** Begin Patch
 *** Update File: SKILL.md

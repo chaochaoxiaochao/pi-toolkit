@@ -52,7 +52,7 @@ pi-toolkit/
 - 运行 `node scripts/capture-package-media.mjs` 后通过 `docs/package-media-gallery.html` 检查全部真实截图与动画；完整验收结果记录在 `docs/verification.md`。
 - 修改根入口、主包独有 Extension、主题、全局指令、共享 Core 或组合清单时运行 `npm test`、`npm run load-test` 和 `node scripts/pack-package.mjs . --dry-run`。共享 Core 变更还必须运行 Background Tasks、Herdr Subagents 与真实 Herdr 验收。
 - Codex Edit 必须加载 `packages/codex-edit/extensions/codex-edit.ts`；parser/matcher 改动必须覆盖重复 HTML/Markdown 区域、同路径多 update、多 hunk、多文件 patch，以及空 chunk、stale context 和冲突路径的安全失败。每个新生产问题先加入 `tests/comparison-cases.mjs`，且 native/released 两组对比都必须通过。`npm --prefix packages/codex-edit test` 必须从测试结果生成 `docs/test-report.md`，再转换为自包含 `docs/test-report.html`；提交和发版必须包含最新报告。冻结的 released baseline 保持不变。
-- Herdr Subagents persona 的 `extensions` 复用 Pi 原生来源语义；修改时验证覆盖优先级、历史续跑和显式包的附带资源，具体契约见子包 README 的 Explicit extension sources and Pi packages。
+- 修改 Herdr Subagents 的 Persona 资源装载时，验证父 Pi 资源目录、嵌套包归属、三类选择器优先级、历史续跑和整包附带资源；契约见子包 README 的 Parent resource loadouts。
 - Herdr Subagents 必须运行全部确定性测试、加载 `packages/herdr-subagents/extensions/herdr-subagents.ts`，并在真实 Herdr 中验证只读并发批次和 tab 清理；媒体必须通过 `HERDR_MEDIA_WINDOW_ID=<window-id> node scripts/capture-package-media.mjs` 录制父 Pi 对话、逐一聚焦三个真实 Agent pane 和最终父会话结果，同时保留截图和完整 WebM 视频。
 - OpenAI Account Pool 必须运行全部确定性测试，并通过 `npm --prefix packages/openai-account-pool run load-test` 加载 `packages/openai-account-pool/extensions/openai-account-pool.ts`（该子包不在主包默认 loadout 和根 load-test 中），并验证：只有结构化 `usage_limit_reached` 或明确授权失效才切账号、向外输出后不重放、auth.json 仍是凭据权威来源且主条目只存非秘密引用。测试夹具凭据只限隔离临时目录，仓库、媒体和 tarball 不得包含真实令牌或授权 callback URL。
 - Claude Cage 验收见 `packages/claude-cage/TESTING.md`：临时安装与真实 Wired 验收均使用模拟模型，连接真实 Claude 账户需要另行确认。

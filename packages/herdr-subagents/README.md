@@ -68,9 +68,9 @@ Each task starts a single-task interactive Pi process in its own Herdr pane. Her
 
 In Pi 1.4+ fullscreen mode, left-click a task row in the parent's Fleet widget to focus that task's exact Herdr pane. The title and empty rows are not clickable; a queued task with no pane has nowhere to jump. The click uses the last rendered row's task identity. Keyboard navigation remains available: with an empty editor, press Down to enter Fleet selection, use Up/Down to choose a task, then Enter to focus it (Escape leaves selection). `/herdr-subagents focus <task-number>` also works without mouse input. Clicking changes focus only; it does not submit a prompt or restart a task.
 
-Use `Alt+P` or `/parent` in a child to focus its parent Agent pane. The shortcut has no persistent footer hint. Other extensions' status text, such as Codex Edit's `editor: apply_patch`, remains visible when those extensions are loaded and their editing tools are active. Changing Persona extensions does not change an already running child.
+Use `Alt+P` or `/parent` in a child to focus its parent Agent pane. The shortcut has no persistent footer hint. Other extensions' status text, such as Codex Edit's `editor: apply_patch`, remains visible when those extensions are loaded and their editing tools are active. Changing a Persona loadout does not change an already running child.
 
-For a Persona whose `tools` includes `edit`, the child CLI also permits `apply_patch` so a trusted editing extension can switch protocols. This does not load an extension or enable both editors by itself. Personas without `edit` do not receive this permission, and a child without a patch extension keeps native `edit`.
+Persona `tools` selects only Pi built-in tools. A selected extension controls its own tools, so Codex Edit can expose `apply_patch` without `edit` being selected. Codemode is loaded only when the Persona selects the `codemode` built-in. Every child starts with automatic resource discovery, MCP, and all Pi built-in tools disabled. Herdr then adds only the resolved loadout and selected built-ins.
 
 Cleanup belongs to the Pi session that created the run. Starting a new Pi session never scans historical runs or closes their recorded Herdr tabs. If Pi terminates before shutdown cleanup runs, any surviving Subagent tab remains visible for explicit inspection or cleanup.
 
@@ -124,6 +124,7 @@ Records are stored under:
 ```
 
 The orchestrator is the only writer of `run.json`, `task.json`, and promoted `report.json`. The child writes attempt-scoped runtime state, reminder marker, result, and report files.
+Each `task.json` records the selected names, exact package identities and versions, absolute resource paths, and inherited project-trust decision used for that child.
 
 ## Tools and UI
 
@@ -183,7 +184,7 @@ Pages sort by start time and run ID, so adding a newer run between requests does
 
 Settled tasks are immutable. Follow-up work starts a new task or run; there is no resume/respond lifecycle.
 
-The model-facing `list` text does not expand tools, skills, extensions, models, thinking levels, or configuration sources. Describe routing-relevant capabilities and constraints in each Persona's description. Use `/herdr-subagents agents` and `/herdr-subagents settings` for detailed configuration; full resolved data remains in the tool result's `details` metadata.
+The model-facing `list` text does not expand tools, packages, Extensions, Skills, models, thinking levels, or configuration sources. Describe routing-relevant capabilities and constraints in each Persona's description. Use `/herdr-subagents agents` and `/herdr-subagents settings` for detailed configuration; full resolved data remains in the tool result's `details` metadata.
 
 ### Slash command
 
@@ -194,7 +195,7 @@ The model-facing `list` text does not expand tools, skills, extensions, models, 
 | `active` | Show the current run. This is also the default with no argument. |
 | `history [cursor]` | Show 10 run-index entries; use the returned cursor for the next page. |
 | `focus <task-number>` | Focus a running task pane. |
-| `agents` | Show effective Persona source, access, model, thinking, tools, skills, and extensions. |
+| `agents` | Show effective Persona source, access, model, thinking, built-in tools, packages, Extensions, and Skills. |
 | `models` | List authenticated Pi models. |
 | `settings` | Show effective settings, their sources, and configuration diagnostics. |
 
@@ -216,6 +217,8 @@ Persona Markdown uses whole-definition replacement instead of field merging. A s
 2. global Persona
 3. package Persona
 
+This resource format is a breaking migration. Update Herdr Subagents before replacing the old configuration. An older runtime interprets new Extension IDs as filesystem paths. Remove `defaultExtensions` and move all resource lists into JSON Persona entries; remove Markdown `skills` and `extensions`.
+
 ### Complete settings reference
 
 These are all supported top-level fields in `herdr-subagents.json`:
@@ -229,7 +232,6 @@ These are all supported top-level fields in `herdr-subagents.json`:
 | `abortGraceSeconds` | Positive integer | `30` | After the user aborts a child with Esc, wait this long for a correction. If no new round starts, publish an unconfirmed `child_aborted` failure. |
 | `defaultModel` | Non-empty Pi model ID, normally `provider/model` | Unset | Fallback child model. If unset, the parent model is inherited. |
 | `defaultThinking` | Non-empty Pi thinking value | Unset | Fallback thinking level below Persona-specific settings. Typical Pi values are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`; model support varies. |
-| `defaultExtensions` | Array of non-empty Pi source strings | Unset (no optional extensions) | Fallback extension sources for Personas without an explicit `extensions` list. Project replaces global; `[]` clears inherited defaults. |
 | `personas` | Object keyed by an existing Persona name | `{}` | Per-Persona overrides. It cannot create a Persona without a matching Markdown definition. |
 
 Each `personas.<name>` object supports:
@@ -238,12 +240,13 @@ Each `personas.<name>` object supports:
 | --- | --- | --- |
 | `model` | Non-empty Pi model ID | Override the model from Persona Markdown and `defaultModel`. |
 | `thinking` | Non-empty Pi thinking value | Override Persona Markdown and `defaultThinking`. |
-| `skills` | Array of non-empty strings | Replace the lower-precedence explicit skill list. Use `[]` to clear it. |
-| `extensions` | Array of non-empty Pi source strings | Replace the lower-precedence extension-source list. Use `[]` to clear it. |
+| `packages` | Array of exact parent package names | Select complete installed Pi packages. Use `[]` to clear a global list. |
+| `extensions` | Array of parent Extension IDs | Select individual enabled Extension runtime units. Use `[]` to clear a global list. |
+| `skills` | Array of effective parent Skill names | Select individual effective Skills. Use `[]` to clear a global list. |
 
 JSON overrides cannot change a Persona's `name`, `description`, `access`, `tools`, or system prompt; those belong in its Markdown definition.
 
-Invalid known values are ignored and reported by `/herdr-subagents settings` or the control tool's `list` action. If `defaultConcurrency` exceeds `maxConcurrency`, the effective default is reduced to the maximum. Model IDs, thinking compatibility, skills, and extension sources are ultimately resolved by child Pi.
+If a project resource field or higher-precedence Persona file is invalid, that Persona is unavailable. Herdr does not silently use a lower-precedence value or definition. Unknown, disabled, ambiguous, missing, or invalid resource selections fail before a pane or durable run is created. If `defaultConcurrency` exceeds `maxConcurrency`, the effective default is reduced to the maximum. Child Pi still resolves model and thinking compatibility.
 
 ### Exposure
 
@@ -263,7 +266,7 @@ Use the restrictive mode when only direct model calls should be allowed:
 
 ### Complete global example
 
-Save this as `~/.pi/agent/herdr-subagents.json`. Model IDs, skills, and extension sources are illustrative and must exist in your Pi environment.
+Save this as `~/.pi/agent/herdr-subagents.json`. Model IDs and resource names are illustrative and must exist in the parent Pi environment.
 
 ```json
 {
@@ -274,17 +277,18 @@ Save this as `~/.pi/agent/herdr-subagents.json`. Model IDs, skills, and extensio
   "abortGraceSeconds": 30,
   "defaultModel": "anthropic/claude-sonnet-4-5",
   "defaultThinking": "medium",
-  "defaultExtensions": ["~/.pi/agent/extensions/provider-routing.ts"],
   "personas": {
     "explorer": {
       "model": "anthropic/claude-haiku-4-5",
       "thinking": "low",
+      "packages": ["@example/pi-anthropic-provider"],
       "skills": ["code-search"]
     },
     "reviewer": {
       "thinking": "high",
+      "packages": ["@example/pi-anthropic-provider"],
       "skills": ["code-review"],
-      "extensions": []
+      "extensions": ["@example/pi-review-tools:review-tools"]
     }
   }
 }
@@ -299,20 +303,23 @@ A project can override only what differs in `.pi/herdr-subagents.json`:
   "personas": {
     "explorer": {
       "model": "openai/gpt-5.2",
+      "packages": ["@example/pi-openai-provider"],
       "skills": []
     },
     "reviewer": {
-      "extensions": ["npm:@example/pi-review-tools@1.0.0"]
+      "model": "openai-codex/gpt-5.6-sol",
+      "packages": [],
+      "extensions": []
     }
   }
 }
 ```
 
-Here the project keeps global `maxConcurrency`, `defaultModel`, `defaultThinking`, and `defaultExtensions`; replaces the explorer model and skill list; and replaces the reviewer extension list. It does not append arrays.
+Here the project keeps global `maxConcurrency`, `defaultModel`, and `defaultThinking`; replaces the explorer model, Provider package, and Skill list; and switches the reviewer to a built-in Provider while clearing its package and Extension lists. Arrays replace rather than append.
 
 ### Built-in Personas
 
-None of the bundled Personas pins a model, thinking level, skill, or optional extension. Those values come from configuration or parent-session inheritance.
+None of the bundled Personas pins a model, thinking level, package, Extension, or Skill. Those values come from configuration or parent-session inheritance.
 
 | Persona | Access | Built-in tools | Intended use |
 | --- | --- | --- | --- |
@@ -340,11 +347,22 @@ access: read
 model: anthropic/claude-sonnet-4-5
 thinking: high
 tools: read, bash, grep, find, ls, codemode
-skills: security-review, code-review
-extensions: ~/.pi/agent/extensions/provider-routing.ts
 ---
 
 Review the assigned scope without modifying files. Separate confirmed vulnerabilities from hypotheses and cite concrete evidence.
+```
+
+Select its resources in `.pi/herdr-subagents.json`:
+
+```json
+{
+  "personas": {
+    "security-reviewer": {
+      "packages": ["@example/pi-anthropic-provider"],
+      "skills": ["security-review", "code-review"]
+    }
+  }
+}
 ```
 
 The Markdown body is the child system prompt. Frontmatter is intentionally a small single-line format, not full YAML:
@@ -356,15 +374,25 @@ The Markdown body is the child system prompt. Frontmatter is intentionally a sma
 | `access` | `read` or `write` | `write` | Scheduling safety declaration. |
 | `model` | Non-empty Pi model ID | Unset | Persona model default. |
 | `thinking` | Non-empty Pi thinking value | Unset | Persona thinking default. |
-| `tools` | Non-empty comma-separated list, optionally `[bracketed]` | Pi child defaults | Built-in-tool allowlist. Supported names: `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`, `powershell`, `codemode`. `subagent_report` is always added. |
-| `skills` | Comma-separated list, optionally `[bracketed]` | None | Explicit child skills; normal automatic skill discovery is disabled. |
-| `extensions` | One source or a comma-separated list; `[]` clears | None | Additional Pi extension/package sources loaded into the child. |
+| `tools` | Non-empty comma-separated list, optionally `[bracketed]` | No built-in tools | Pi built-in tools only. Supported names: `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`, `powershell`, `codemode`. The report tool and selected Extension tools are independent. |
 
-### Explicit extension sources and Pi packages
+Resource lists belong only in JSON Persona configuration. Markdown `skills` and `extensions` fields are rejected with a migration error.
 
-Use top-level `defaultExtensions` in `~/.pi/agent/herdr-subagents.json` to share trusted extension sources across Personas. Set the same field in `<project>/.pi/herdr-subagents.json` to replace the global default list for that project. Defaults are a fallback, not an appended list: any Persona-specific `extensions`, including Markdown frontmatter and explicit `[]`, takes precedence. An empty default list clears inherited defaults but does not remove Persona-specific sources or the mandatory child extensions.
+### Parent resource loadouts
 
-Relative extension paths resolve from the project root, including paths in global `defaultExtensions`. `~` resolves to the home directory. Pi-native local, `npm:`, `git:`, and `builtin:` sources are accepted. Children always load the required report extension and Codemode; configured sources are additional. Pi packages may provide resources beyond extensions, so load only trusted code and pin versions/refs when reproducibility matters.
+Herdr treats the parent Pi installation as the resource authority. It discovers the parent's installed and enabled resources without installing, updating, fetching, or independently resolving anything for a child. Child arguments contain absolute local paths only.
+
+- `packages` selects an exact installed package name. The complete package loadout includes every parent-enabled manifest Extension, Skill, prompt template, and theme.
+- `extensions` selects one enabled Extension runtime unit. Package-owned IDs use `<package-name>:<extension-id>`, such as `@maxiaochao/pi-codex-edit:codex-edit`. A unique standalone Extension uses its bare ID, such as `rtk`.
+- `skills` selects one effective Skill by its exact name, such as `web-browser`.
+
+Nested package manifests define package identity. An embedded Codex Edit resource therefore belongs to `@maxiaochao/pi-codex-edit`, not `@maxiaochao/pi-toolkit`. A package name is a local catalog identity, not an npm request.
+
+Model Provider packages are not inferred from `model`. Select them explicitly in `packages`. For example, a `claude-cage/...` model requires `packages: ["@maxiaochao/pi-claude-cage"]`. This makes the executable Provider code visible in the loadout and prevents hidden package activation.
+
+The selectors reject `npm:`, `git:`, URLs, versions, and filesystem paths. Disabled or ambiguous parent resources also fail before pane creation. The child inherits the parent's project-trust decision. Trusted projects use `--approve`; untrusted projects use `--no-approve`.
+
+Image inputs and model vision remain available through Pi. Selected Skills remain first-class resources. MCP inheritance is intentionally disabled and out of scope for this loadout contract.
 
 ### Effective option precedence
 
@@ -385,24 +413,19 @@ Thinking is selected in this order:
 4. effective `defaultThinking` (project, then global)
 5. parent thinking when the child also inherits the parent model
 
-There is no task-level thinking override. `skills` uses project Persona JSON, then global Persona JSON, then effective Persona Markdown.
+There is no task-level resource override. Each of `packages`, `extensions`, and `skills` resolves independently in this order:
 
-Extension sources are selected in this order:
+1. project `personas.<name>.<field>`
+2. global `personas.<name>.<field>`
+3. `[]`
 
-1. project `personas.<name>.extensions`
-2. global `personas.<name>.extensions`
-3. effective Persona Markdown `extensions`
-4. project `defaultExtensions`
-5. global `defaultExtensions`
-6. no optional extensions
-
-Each winning list replaces the whole lower-precedence list, including when it is `[]`. The required report extension and Codemode always remain loaded. `/herdr-subagents settings` shows the effective defaults and their source; the agents listing shows each resolved extension list and its source.
+Each winning list replaces the complete lower-precedence list, including when it is `[]`. An invalid project value makes the Persona unavailable instead of falling back to global configuration. The report Extension is always loaded. Codemode is loaded only when listed in Persona `tools`. `/herdr-subagents agents` shows all three effective selector lists and their sources.
 
 Use `/herdr-subagents agents`, `/herdr-subagents models`, and `/herdr-subagents settings` to inspect the result before starting work.
 
 ## Development and tests
 
-See [TESTING.md](TESTING.md) for deterministic tests, extension loading, packaging, and real Herdr smoke requirements. The real smoke preserves your configured `reviewer` model, thinking level, and explicit extensions (including authentication providers) inside its isolated fixture; unrelated Persona settings remain isolated.
+See [TESTING.md](TESTING.md) for deterministic tests, resource loading, packaging, and real Herdr smoke requirements. The real smoke preserves the configured `reviewer` model, thinking level, and resource selectors inside its isolated fixture.
 
 ## Missing reports and terminal diagnostics
 

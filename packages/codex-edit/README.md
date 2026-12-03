@@ -8,7 +8,7 @@ A Pi extension that gives selected GPT models the same `apply_patch` editing pro
 
 GPT models used through the Codex harness are trained to edit with OpenAI's `apply_patch` protocol, while Pi's native editor uses a different `oldText/newText` contract. This package exposes the Codex-harness editing interface inside Pi for explicitly allowed models. Models that do not match the rules continue to see Pi's native `edit`; the extension never replaces the editor universally.
 
-The implementation follows Codex's ordered hunk matching semantics and supports the same Add/Delete/Update/Move patch shape, then adds workspace, symlink, overwrite, preflight, and mutation-queue safeguards required by Pi.
+The primary matcher follows Codex's ordered hunk semantics and supports the same Add/Delete/Update/Move patch shape. Pi-side safeguards add workspace, symlink, overwrite, preflight, and mutation queues, plus a narrow recovery path for uniquely matched non-overlapping replacement chunks emitted out of source order.
 
 ## Demo
 
@@ -63,10 +63,13 @@ The tool accepts raw Codex patch text between `*** Begin Patch` and `*** End Pat
 - `Update File`
 - `Move to`
 - multiple update hunks with `@@` context
+- uniquely matched non-overlapping replacement chunks whose patch order differs from source order
 - repeated `Update File` blocks for the same path, applied in patch order
 - EOF-oriented insertions
 
 Before writing, it parses the complete patch, resolves paths, rejects workspace escapes and unsafe symlink/parent paths, reads all source files, and computes every update in memory. Only after preflight succeeds does it mutate files. It returns per-file diff details and reports committed paths if a later filesystem operation fails.
+
+Within one `Update File`, matching first uses the normal forward cursor. If that fails, Codex Edit retries replacement chunks against the same pre-edit file and accepts them only when every target is unique and the ranges do not overlap. Ambiguous repeated text, overlapping ranges, insertion-only fallback, and genuinely stale expected lines still fail without writing.
 
 Repeated plain updates to one file are coalesced into one file operation and each block sees the result of the previous block. Conflicting reuse of a path by add/delete/move operations is still rejected. Empty update chunks, missing `patch` arguments, and stale expected lines fail without guessing or partially applying the patch.
 
@@ -125,7 +128,19 @@ Use a boolean for `enabled` and an array of non-empty strings for `models`. Set 
 
 Configuration is read when the extension loads. After changing it, use `/reload` or restart Pi. Already running subagents retain their loaded configuration; start a new child to read changes. Parent sessions and subagents that load Codex Edit use the same user file when they share the same agent directory, regardless of working directory or toolkit/standalone distribution. The implementation keeps both tools registered for session replay and changes only the active tool set on `session_start` and `model_select`.
 
-Herdr Subagents does not automatically inherit the parent's extensions. To enable Codex Edit for a writing Persona, include the installed Codex Edit extension file in that Persona's `extensions` array in `~/.pi/agent/herdr-subagents.json`. You may instead use top-level `defaultExtensions` when the Persona has no explicit extension list; Persona-specific lists replace defaults, not merge with them. Preserve any authentication-provider extensions already configured. Read-only Personas should not gain editing tools.
+Herdr Subagents does not automatically inherit the parent's Extensions. To enable Codex Edit for a Persona, select the parent-installed runtime unit by name:
+
+```json
+{
+  "personas": {
+    "worker": {
+      "extensions": ["@maxiaochao/pi-codex-edit:codex-edit"]
+    }
+  }
+}
+```
+
+The selector is a local parent-catalog identity, not an npm source. Preserve any Provider or authentication packages already selected in that Persona's `packages` list. The Extension owns its dynamic `apply_patch` tool; Persona `tools` controls only Pi built-ins.
 
 ## Documentation
 

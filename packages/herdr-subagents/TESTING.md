@@ -11,9 +11,10 @@ node scripts/pack-package.mjs ./packages/herdr-subagents --dry-run
 
 It verifies:
 
-- global/project `defaultExtensions` replacement, trimming, source attribution, Persona JSON/Markdown precedence, explicit empty-list clearing, invalid-value diagnostics, and per-call reloads;
+- independent project/global precedence for Persona `packages`, `extensions`, and `skills`, including explicit empty-list clearing and no lower-definition or lower-value fallback after an invalid higher-precedence Persona;
+- strict parent-catalog naming, nested package ownership, no-install discovery, whole-package expansion, exact effective-Skill resolution, and pre-pane rejection of unknown, disabled, ambiguous, source-like, or path-like selectors;
 - concise Persona names/descriptions in model-facing listings and unknown-Persona errors, including empty lists and visible configuration diagnostics;
-- resolved defaults in control result metadata, settings output, and child CLI arguments while preserving mandatory extensions;
+- resolved loadouts in control metadata, durable records, and child CLI arguments, including package versions, absolute paths, project trust, prompts, and themes;
 - strict serial start order at concurrency one;
 - bounded read-only parallelism;
 - ordered results despite concurrent completion;
@@ -39,19 +40,19 @@ It verifies:
 - idempotent duplicate reports and rejection of conflicting replacements;
 - keeping a settled child alive for focus-aware cleanup instead of force-exiting its TUI;
 - clearing the legacy parent shortcut footer hint while preserving other extension status, with `Alt+P` and `/parent` still focusing the exact parent pane;
-- adding `apply_patch` to the child CLI allowlist only when the Persona permits `edit`;
-- preserving the configured smoke model, thinking level, and authentication extensions while isolating unrelated settings;
-- project-over-global smoke configuration, explicit extension clearing, model overrides, and local-source paths after moving to a temporary directory.
+- built-in tool isolation with `--no-builtin-tools`, additive `--tools`, explicit exclusions, conditional Codemode, and extension-owned dynamic tools;
+- preserving the configured smoke model, thinking level, Provider package, Extensions, and Skills while isolating unrelated settings;
+- preserving an original child startup error such as `Model not found` instead of replacing it with a Herdr startup timeout.
 
 For the current test entry point and the disposition of the former lifecycle suite, see [Maintained suite and legacy migration](#maintained-suite-and-legacy-migration).
 
-Run extension source loading. The direct-Pi fixture resolves global `defaultExtensions` and validates real file/package loading; Herdr's `builtin:codemode` alias is validated by the real-Herdr smoke because the alias is translated by `herdr agent start`:
+Run parent-resource loading. The direct-Pi fixture resolves the parent catalog without installation and launches a child with absolute local resource paths:
 
 ```sh
 npm run load-test --workspace @maxiaochao/pi-herdr-subagents
 ```
 
-The native CLI fixture also exercises an extension that switches `edit` to `apply_patch`. It checks the final active tools, not just status text: writable children retain the selected patch tool, read-only/no-editor children do not gain it, and children without the patch extension retain native `edit`. This deterministic probe does not call a model or test Codex Edit's parser.
+The native CLI fixture checks final active tools, not only status text. Selected Extensions retain their dynamic tools even when built-in tools are isolated. Codemode is absent unless selected. This deterministic probe does not call a model or test Codex Edit's parser.
 
 Run the real Herdr smoke test from a Herdr session:
 
@@ -59,11 +60,9 @@ Run the real Herdr smoke test from a Herdr session:
 npm run test:real-herdr --workspace @maxiaochao/pi-herdr-subagents
 ```
 
-The smoke reads the effective `reviewer` model, thinking level, and explicit `extensions` from the invoking project's normal Herdr configuration (npm's `INIT_CWD`, or the current directory when run directly). It copies only those fields into its temporary configuration. It keeps the bundled read-only Persona, tool allowlist, and test concurrency; user skills, prompts, and unrelated settings are not copied. Local extension paths remain relative to the invoking project. The concurrent package-loading probe appends its test package rather than replacing the configured extensions. The isolated smoke supplies these sources through global `defaultExtensions`. The single child inherits configuration; concurrent tasks explicitly select the configured model (when present) and `thinking: "low"`. Both cases check task records and the real child's persisted thinking-level selection, actual child loading, and tab cleanup.
+The smoke reads the effective `reviewer` model, thinking level, `packages`, `extensions`, and `skills` from the invoking project's normal Herdr configuration. It copies only those fields into its temporary configuration. It preserves installed Provider and authentication packages by name; it does not copy credentials or package sources. The single child inherits configuration; concurrent tasks explicitly select the configured model when present and `thinking: "low"`. Both cases check task records, exact loadout paths, actual child loading, tab cleanup, and the visible child panes.
 
-This preserves authentication extensions such as `npm:@maxiaochao/pi-openai-account-pool` in both the single and concurrent cases. Children still use `--no-extensions`: only the mandatory child extensions, configured explicit sources, and test probe load. The smoke does not copy or edit credentials. If no Herdr model is configured, Pi's normal startup model selection still applies.
-
-`HERDR_SUBAGENTS_E2E_MODEL=provider/model` overrides only the smoke model; configured extensions remain loaded. Set `HERDR_SUBAGENTS_E2E_FOCUS_CLEANUP=1` to also verify deferred cleanup while focused and restoration of the original workspace/tab focus. The probe restores the caller workspace's selected tab before restoring global workspace/tab focus, including when a different workspace was originally focused.
+`HERDR_SUBAGENTS_E2E_MODEL=provider/model` overrides only the smoke model; configured resources remain selected. If that model requires a different explicit Provider or authentication package, add it with `HERDR_SUBAGENTS_E2E_PACKAGES=package-name[,package-name]`. The smoke never infers a package from the model. Set `HERDR_SUBAGENTS_E2E_FOCUS_CLEANUP=1` to also verify deferred cleanup while focused and restoration of the original workspace/tab focus.
 
 For real smoke testing, verify that each child appears in a visible pane and can be focused and inspected. An early-finishing child must remain visible while sibling tasks continue. After the whole run settles, a focused child must remain at its restored Pi UI until focus leaves the run tab; the tab must then close automatically. Verify that a foreground parent returns only after all requested tasks settle. Also run one read-only background batch: the start must return after durable acceptance, the parent must continue independent work, and the terminal result must resume it exactly once. Verify cancellation closes the run tab, suppresses duplicate automatic delivery, and does not overwrite a report already atomically published.
 
@@ -75,6 +74,7 @@ The former monolithic legacy suite encoded removed contracts: background queues,
 
 Current coverage is in focused suites:
 
+- `background-resources.mjs`: registered background execution with parent live Skills, untrusted project propagation, durable loadout records, and cancellation during asynchronous resource discovery before any run is accepted or persisted.
 - `core-state-machine.mjs`: required Personas, serial/read-only parallel work, transport recovery, report/exit completion, cancellation, immutable terminal tasks, tool exposure and startup isolation.
 - `live-agent.mjs`: a live silent child that accepted the prompt keeps waiting after prompt acknowledgement failure; a delivery failure without an accepted attempt fails with the Herdr cause instead of waiting forever; a final Provider error surfaces `waiting_interaction` and returns to `working` after child steering; an explicit report completes it, explicit process exit without a report fails it, and explicit cancellation ends the wait. Event gates advance these cases without fixed sleeps.
 - `fleet.mjs`: retained Fleet keyboard selection, usage accounting, elapsed-time compatibility, widths/colours, watcher cleanup and stale-update regressions from the old monolith.
@@ -90,7 +90,7 @@ Removed fixture scenarios asserted retired background queues, early handoff, pub
 
 The default runner also executes these retained current-contract checks:
 
-- `config-resolution.mjs`: package/global/project whole-Persona replacement; model/thinking/skills/extensions merge, diagnostics and sources; Markdown precedence; effective values, per-task model overrides, CLI tool boundaries, isolated child environment, no focus theft, system prompts, durable records and history through public batch execution.
+- `config-resolution.mjs`: package/global/project whole-Persona replacement; model/thinking and JSON resource-list precedence; Markdown precedence; effective values, per-task model overrides, CLI tool boundaries, isolated child environment, no focus theft, system prompts, durable records and history through public batch execution.
 - `task-overrides.mjs`: neither/either/both optional task overrides; Persona/Markdown/default precedence; parent-model thinking inheritance and unchanged behavior when switching model; CLI, task records and history; invalid thinking fails without creating a run.
 - `live-agent.mjs`: normal idle/done acknowledgements and transient process observation errors remain nonterminal; a final report stops an outstanding prompt acknowledgement. These checks use real temporary files and explicit events, without patching Node file APIs or imposing additional cancellation/join guarantees.
 - `batch-contracts.mjs`: current control allow/deny table, Herdr-required zero-side-effect rejection, exact cancel dispatch, hard failures stopping queued work while claimed siblings finish, uncertain create/split/start failures without duplicate execution, invalid JSON/status/documents/attempt reports and archived failure records, stale canonical report rejection, cross-attempt result isolation, cleanup warnings preserving business results, and a fake-clock stalled warning that does not terminate live work.
@@ -116,4 +116,4 @@ Use `PI_TEST_BINARY` to select Pi 1.4.0 for these checks rather than an older wo
 
 `tests/standalone-package.mjs` packs the actual child package into a temporary directory, unpacks it outside the workspace, and runs all eleven native/offline lifecycle scenarios there. `tests/runtime.mjs` resolves peers from the selected installed Pi; no sibling package or copied Pi runtime is needed.
 
-The media recorder also uses the effective reviewer model, thinking level and explicit extension sources for its parent Pi. `PI_HERDR_MEDIA_MODEL` overrides only the model; required authentication extensions remain loaded. It does not copy or expose credentials.
+The media recorder also uses the effective reviewer model, thinking level, and parent resource selectors. `PI_HERDR_MEDIA_MODEL` overrides only the model; selected authentication and Provider packages remain loaded. It does not copy or expose credentials.

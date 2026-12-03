@@ -93,7 +93,8 @@ export async function getSubagentRunStatus(cwd: string, runId: string): Promise<
 export function runStatusText(status: RunStatusSnapshot): string {
 	const lines = [`${status.runId} · ${status.label} · ${status.status} · ${status.tasks.length} tasks`];
 	for (const task of status.tasks) {
-		const detail = task.question ? ` — ${task.question}` : task.summary ? ` — ${task.summary}` : task.error ? ` — ${task.error}` : "";
+		const diagnostic = task.error && !task.summary?.includes(task.error) ? `${task.summary ? `${task.summary} — ` : ""}${task.error}` : task.summary;
+		const detail = task.question ? ` — ${task.question}` : diagnostic ? ` — ${diagnostic}` : "";
 		lines.push(`  ${task.order}. ${task.name}: ${task.status}${detail}`);
 	}
 	return lines.join("\n");

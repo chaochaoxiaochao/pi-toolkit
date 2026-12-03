@@ -20,8 +20,6 @@ export interface AgentDefinition {
 	tools?: string[];
 	access?: "read" | "write";
 	thinking?: string;
-	skills?: string[];
-	extensions?: string[];
 	systemPrompt: string;
 	filePath: string;
 }
@@ -29,6 +27,7 @@ export interface AgentDefinition {
 export interface AgentDiscovery {
 	agents: AgentDefinition[];
 	diagnostics: string[];
+	unavailableNames: string[];
 }
 
 function unquote(value: string): string {
@@ -45,6 +44,18 @@ function parseList(value: string): string[] | undefined {
 	if (source.startsWith("[") && source.endsWith("]")) source = source.slice(1, -1);
 	const items = source.split(",").map((item) => unquote(item).trim()).filter(Boolean);
 	return items.length > 0 ? items : undefined;
+}
+
+function frontmatterName(content: string): string | undefined {
+	const lines = content.replace(/^\uFEFF/, "").split(/\r?\n/);
+	if (lines[0]?.trim() !== "---") return undefined;
+	const end = lines.findIndex((line, index) => index > 0 && line.trim() === "---");
+	if (end < 0) return undefined;
+	for (const line of lines.slice(1, end)) {
+		const match = line.match(/^name\s*:\s*(.*)$/);
+		if (match) return unquote(match[1]).trim() || undefined;
+	}
+	return undefined;
 }
 
 export function parseAgentMarkdown(content: string, filePath = "<memory>"): AgentDefinition {
@@ -79,10 +90,9 @@ export function parseAgentMarkdown(content: string, filePath = "<memory>"): Agen
 	if (rawAccess && rawAccess !== "read" && rawAccess !== "write") throw new Error("frontmatter access must be read or write");
 	const access = rawAccess as "read" | "write" | undefined;
 	const thinking = fields.get("thinking")?.trim() || undefined;
-	const skills = fields.has("skills") ? parseList(fields.get("skills") ?? "") : undefined;
-	const rawExtensions = fields.get("extensions");
-	const extensions = rawExtensions?.trim() === "[]" ? [] : rawExtensions === undefined ? undefined : parseList(rawExtensions);
-	if (rawExtensions !== undefined && !extensions) throw new Error("frontmatter extensions must contain non-empty sources or []");
+	if (fields.has("skills") || fields.has("extensions")) {
+		throw new Error("frontmatter skills and extensions are no longer supported; configure Persona resources in herdr-subagents.json");
+	}
 	return {
 		name,
 		description,
@@ -90,8 +100,6 @@ export function parseAgentMarkdown(content: string, filePath = "<memory>"): Agen
 		...(tools ? { tools } : {}),
 		...(access ? { access } : {}),
 		...(thinking ? { thinking } : {}),
-		...(skills ? { skills } : {}),
-		...(extensions ? { extensions } : {}),
 		systemPrompt: lines.slice(end + 1).join("\n").trim(),
 		filePath,
 	};
@@ -100,28 +108,36 @@ export function parseAgentMarkdown(content: string, filePath = "<memory>"): Agen
 export function discoverPackageAgents(agentsDir: string, optional = false): AgentDiscovery {
 	const agents: AgentDefinition[] = [];
 	const diagnostics: string[] = [];
+	const unavailableNames = new Set<string>();
 	let entries: string[];
 	try {
 		entries = readdirSync(agentsDir).filter((entry) => entry.endsWith(".md")).sort();
 	} catch (error) {
-		return { agents, diagnostics: optional ? [] : [`Cannot read persona directory ${agentsDir}: ${error instanceof Error ? error.message : String(error)}`] };
+		return { agents, diagnostics: optional ? [] : [`Cannot read persona directory ${agentsDir}: ${error instanceof Error ? error.message : String(error)}`], unavailableNames: [] };
 	}
 
 	const names = new Set<string>();
 	for (const entry of entries) {
 		const filePath = join(agentsDir, entry);
+		let content: string | undefined;
 		try {
 			if (!statSync(filePath).isFile()) continue;
-			const definition = parseAgentMarkdown(readFileSync(filePath, "utf8"), filePath);
-			if (names.has(definition.name)) {
+			content = readFileSync(filePath, "utf8");
+			const definition = parseAgentMarkdown(content, filePath);
+			if (names.has(definition.name) || unavailableNames.has(definition.name)) {
 				diagnostics.push(`${filePath}: duplicate persona name '${definition.name}'`);
+				unavailableNames.add(definition.name);
+				const previous = agents.findIndex((agent) => agent.name === definition.name);
+				if (previous >= 0) agents.splice(previous, 1);
 				continue;
 			}
 			names.add(definition.name);
 			agents.push(definition);
 		} catch (error) {
 			diagnostics.push(`${filePath}: ${error instanceof Error ? error.message : String(error)}`);
+			const name = content ? frontmatterName(content) : undefined;
+			if (name) unavailableNames.add(name);
 		}
 	}
-	return { agents, diagnostics };
+	return { agents, diagnostics, unavailableNames: [...unavailableNames] };
 }

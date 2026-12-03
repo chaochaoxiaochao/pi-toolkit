@@ -27,9 +27,13 @@ test("released v0.1.7 versus local parser over the growing comparison corpus", (
     results.find(({ id }) => id === "repeated-update-same-path"),
     { id: "repeated-update-same-path", released: "fail", local: "pass" },
   );
+  assert.deepEqual(
+    results.find(({ id }) => id === "unordered-disjoint-chunks-one-file"),
+    { id: "unordered-disjoint-chunks-one-file", released: "fail", local: "pass" },
+  );
   assert.equal(results.filter(({ released }) => released === "pass").length, 6);
-  assert.equal(results.filter(({ released }) => released === "fail").length, 6);
-  assert.equal(results.filter(({ local }) => local === "pass").length, 7);
+  assert.equal(results.filter(({ released }) => released === "fail").length, 7);
+  assert.equal(results.filter(({ local }) => local === "pass").length, 8);
   assert.equal(results.filter(({ local }) => local === "fail").length, 5);
   for (const result of results) console.log(`${result.id}: released=${result.released}, local=${result.local}`);
 });

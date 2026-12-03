@@ -27,12 +27,15 @@
 
 当前 Codex verified invocation 会拒绝解析后指向同一路径的多个 operation（见 [`invocation.rs`](https://github.com/openai/codex/blob/main/codex-rs/apply-patch/src/invocation.rs) 和 [duplicate-path change](https://github.com/openai/codex/pull/37867)）。本地只对“完全相同 raw path + 无 move 的纯 update”提供顺序容错，这是针对已观察模型输出的明确扩展；解析路径别名及 add/delete/move 冲突仍由执行层拒绝。
 
+同一个 `Update File` 内仍先执行 Codex 风格的前向 cursor 匹配。只有该路径失败时，才对非空 replacement chunk 做乱序恢复；每个目标必须唯一，且修改范围互不重叠。重复区域、重叠范围、纯插入的乱序恢复和真实 stale context 均继续失败。
+
 ## 回归矩阵
 
 | 形态 | 预期 | 锁定位置 |
 |---|---|---|
 | Add/Delete/Update/Move、多 hunk、BOM、CRLF、EOF | 正确解析并保留文件格式 | `parser.test.mjs` |
 | 重复 HTML section、Markdown `---` | 从当前 cursor 起选择第一个匹配，不再报 ambiguous | `parser.test.mjs` |
+| 同一文件中按源位置乱序的唯一 replacement chunk | 回退到全文件唯一定位，按源位置安全应用；歧义或重叠时拒绝 | `comparison-cases.mjs` + `parser.test.mjs` |
 | 同一路径出现多个纯 `Update File` | 按块顺序执行，后一块可匹配前一块的输出 | `parser.test.mjs` |
 | 同一路径混用 add/delete/move，或 move 目标冲突 | 在写文件前拒绝，避免覆盖 | `parser.test.mjs` |
 | 空 update chunk | 明确拒绝，不猜测意图 | `parser.test.mjs` |
@@ -44,11 +47,11 @@
 | 用户配置缺失、覆盖、空列表、错误输入、重新读取 | 用户字段覆盖默认值，失败带配置路径，不重写文件 | `config.test.mjs` |
 | 父子会话、API 切换、只读工具、重载 | 共享 agent 目录配置，保留编辑权限与 API 限制 | `config-integration.ts` |
 
-空参数是模型/提供方生成的无效工具调用，Pi 会在扩展 `execute` 之前拦截；parser 无法也不应为缺失 patch 猜内容。`Failed to find expected lines` 表示 patch 基于旧文件内容，安全行为是失败后重新读取并生成新 patch，而不是放宽到可能改错位置。
+空参数是模型/提供方生成的无效工具调用，Pi 会在扩展 `execute` 之前拦截；parser 无法也不应为缺失 patch 猜内容。乱序恢复只处理唯一且互不重叠的 replacement chunk。`Failed to find expected lines` 仍表示没有可安全定位的目标，调用方应重新读取并生成新 patch，而不是放宽到可能改错位置。
 
 ## 最近验证结果
 
-当前基线为 29 个 Node 确定性测试及 12 个共享对比 case 全部通过。原生 edit 为 5 pass / 2 fail / 5 unsupported，本地 Codex Edit 为 7 pass / 5 正确安全拒绝；发布版 v0.1.7 为 6 pass / 6 fail，其中 5 个是正确安全拒绝，另 1 个是本地版已修复的同路径顺序 update。另有 5 个生产事故条目冻结真实问题来源，其中 4 个可进入 Agent Benchmark，1 个仅验证指定协议形态。真实触发过的 runner 类型重命名 ambiguous、重复同路径、空 chunk、stale context、解析路径别名冲突、工作区外绝对路径和项目级多文件形态均已进入回归集。发布前必须验证子包 tarball 和根包 tarball 都包含并成功加载该入口。
+当前基线为 31 个 Node 确定性测试及 16 个共享对比 case 全部通过。原生 edit 为 6 pass / 2 fail / 8 unsupported，本地 Codex Edit 为 9 pass / 7 正确安全拒绝；发布版 v0.1.7 为 6 pass / 7 fail / 3 unsupported，其中 5 个是正确安全拒绝，另 2 个是本地版已修复的同路径顺序 update 和乱序 chunk。另有 6 个生产事故条目冻结真实问题来源，其中 4 个可进入 Agent Benchmark，2 个仅验证指定协议形态。真实触发过的 runner 类型重命名 ambiguous、重复同路径、乱序 chunk、空 chunk、stale context、解析路径别名冲突、工作区外绝对路径和项目级多文件形态均已进入回归集。发布前必须验证子包 tarball 和根包 tarball 都包含并成功加载该入口。
 
 正式 Agent Benchmark 的预算门禁使用仓库内 `benchmark/run-with-budget.mjs` 包装上游 runner。不要修改 `/tmp` 中的 benchmark clone，也不要允许 `apply_patch` 写出当前工作区；工作区外路径必须作为 Safety Regression 正确拒绝。包装器在 `--stop-cost` 停止调度，并以 `--max-cost` 检查最终硬上限。
 

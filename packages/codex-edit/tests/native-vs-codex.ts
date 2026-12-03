@@ -99,10 +99,10 @@ export default async function () {
     results.push({ id: testCase.id, native, codex });
   }
   assert.equal(results.length, comparisonCases.length);
-  assert.equal(results.filter(({ native }) => native === "pass").length, 5);
+  assert.equal(results.filter(({ native }) => native === "pass").length, 6);
   assert.equal(results.filter(({ native }) => native === "fail").length, 2);
   assert.equal(results.filter(({ native }) => native === "unsupported").length, 8);
-  assert.equal(results.filter(({ codex }) => codex === "pass").length, 8);
+  assert.equal(results.filter(({ codex }) => codex === "pass").length, 9);
   assert.equal(results.filter(({ codex }) => codex === "fail").length, 7);
   for (const result of results) console.log(`${result.id}: native=${result.native}, codex=${result.codex}`);
   console.log(`Native edit vs local Codex Edit: ${results.length} comparison cases passed`);

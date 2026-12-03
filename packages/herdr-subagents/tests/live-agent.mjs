@@ -183,3 +183,54 @@ try {
 	rmSync(unaccepted, { recursive: true, force: true });
 }
 console.log("PASS unaccepted prompt delivery fails with the Herdr cause instead of waiting forever");
+
+{
+	const directory = mkdtempSync(join(tmpdir(), "herdr-startup-error-"));
+	writeFileSync(join(directory, "task.json"), "{}");
+	try {
+		let prompted = false;
+		const error = await promptLiveAgent({
+			task: { id: "startup-error", sessionFile: join(directory, "session.jsonl") },
+			paneId: "pane",
+			prompt: "work",
+			systemPromptFile: join(directory, "system.md"),
+			herdr: {
+				async startAgent() { throw new Error("timed out waiting for agent startup"); },
+				async readPane() { return "Starting Pi\nError: Model not found: missing-provider/missing-model\n$ "; },
+				async promptAgent() { prompted = true; },
+				async isTaskRunning() { return false; },
+			},
+		}).then(() => assert.fail("startup failure must not complete"), (error) => error);
+		assert.equal(error.message, "Error: Model not found: missing-provider/missing-model");
+		assert.equal(error.cause?.message, "timed out waiting for agent startup");
+		assert.equal(prompted, false);
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+}
+console.log("PASS child startup preserves the pane's specific model error instead of the Herdr readiness timeout");
+
+{
+	const directory = mkdtempSync(join(tmpdir(), "herdr-startup-observation-error-"));
+	writeFileSync(join(directory, "task.json"), "{}");
+	try {
+		const error = await promptLiveAgent({
+			task: { id: "startup-observation-error", sessionFile: join(directory, "session.jsonl") },
+			paneId: "pane",
+			prompt: "work",
+			systemPromptFile: join(directory, "system.md"),
+			herdr: {
+				async startAgent() { throw new Error("timed out waiting for agent startup"); },
+				async readPane() { throw new Error("pane read failed"); },
+				async promptAgent() {},
+				async isTaskRunning() { return false; },
+			},
+		}).then(() => assert.fail("startup observation failure must not complete"), (error) => error);
+		assert.match(error.message, /timed out waiting for agent startup/);
+		assert.match(error.message, /could not read the child pane.*pane read failed/);
+		assert.ok(error.cause instanceof AggregateError);
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+}
+console.log("PASS startup pane-read failures remain visible alongside the original startup error");

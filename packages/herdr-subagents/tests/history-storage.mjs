@@ -20,6 +20,10 @@ try {
 	assert.equal(snapshot.tasks[0].summary, "selected-one summary");
 	assert.equal(await getSubagentRunStatus(f.root, "unknown-run"), undefined);
 	assert.doesNotMatch(runStatusText(snapshot), /PRIVATE FULL RESULT/);
+	assert.match(runStatusText({
+		...snapshot,
+		tasks: [{ ...snapshot.tasks[0], status: "failed", summary: "selected-one failed.", error: "Model not found: fixture/model" }],
+	}), /selected-one failed\. — Model not found: fixture\/model/);
 	const history = await listSubagentHistory(f.root);
 	assert.doesNotMatch(historyText(history), /PRIVATE FULL RESULT/);
 	const active = durableRun(f.root, "active-run", "running");

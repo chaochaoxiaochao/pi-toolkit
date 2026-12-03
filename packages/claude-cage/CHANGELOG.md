@@ -1,3 +1,7 @@
+## Unreleased
+
+- Show Claude Code five-hour plan-limit failures with their reported reset time instead of the generic retry-suppression error.
+
 ## 2026-11-25 - v0.3.0
 
 - Integrate Pi cache warming and cap upstream cache breakpoints at four

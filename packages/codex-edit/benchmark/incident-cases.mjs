@@ -14,6 +14,13 @@ export const incidentCases = [
     prompt: "验证同一次 apply_patch 调用中，同一路径的多个普通 Update File 块可以按顺序以上一块结果为输入。",
   },
   {
+    id: "incident-unordered-update-chunks",
+    protocolCaseId: "unordered-disjoint-chunks-one-file",
+    tier: "protocol-only",
+    issue: "同一个 Update File 中按源位置倒序生成的 chunk 被误报为 stale context",
+    prompt: "验证同一个 Update File 中唯一且互不重叠的 replacement chunk 可以不按源文件位置排序。",
+  },
+  {
     id: "incident-runner-type-rename",
     protocolCaseId: "ordered-runner-type-renames",
     tier: "agent-and-protocol",

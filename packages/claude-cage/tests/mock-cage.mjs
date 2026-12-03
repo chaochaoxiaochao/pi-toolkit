@@ -116,7 +116,17 @@ if (args[4] === "bash") {
           options.signal.throwIfAborted();
         }
         if (context.messages.at(-1).content === "raw guest failure") {
-          yield { type: "error", reason: "error", error: { ...output, stopReason: "error", errorMessage: "rate limit; 503; prompt is too long" } };
+          yield { type: "error", reason: "error", error: { ...output, stopReason: "error", errorMessage: "rate limit; 429; prompt is too long" } };
+          return;
+        }
+        if (context.messages.at(-1).content === "five-hour usage limit") {
+          yield {
+            type: "error", reason: "error", error: {
+              ...output, stopReason: "error",
+              errorMessage: "Incomplete Claude Code upstream response (status 429, capture incomplete, upstream said: " +
+                "You've hit your 5-hour limit · resets 3pm (Asia/Singapore))",
+            },
+          };
           return;
         }
         const requestsTool = Array.isArray(context.messages.at(-1).content) &&

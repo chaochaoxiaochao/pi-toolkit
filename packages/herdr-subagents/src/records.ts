@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { readFile, rename } from "node:fs/promises";
 import { writeJsonAtomic } from "./state.ts";
+import type { ResolvedParentLoadout } from "./parent-resources.ts";
 
 export type TaskStatus = "starting" | "queued" | "running" | "blocked" | "completed" | "failed" | "cancelled";
 export type RunStatus = TaskStatus | "partial";
@@ -50,6 +51,7 @@ export interface RunRecord {
 	label: string;
 	status: RunStatus;
 	cwd?: string;
+	projectTrusted?: boolean;
 	ownerSessionId?: string;
 	ownerProcessId?: number;
 	requestedConcurrency?: number;
@@ -84,6 +86,10 @@ export interface TaskRecord {
 	tools?: string[];
 	skills?: string[];
 	extensions?: string[];
+	promptTemplates?: string[];
+	themes?: string[];
+	loadout?: ResolvedParentLoadout;
+	projectTrusted?: boolean;
 	systemPrompt?: string;
 	sessionFile?: string;
 	startedAt?: string;

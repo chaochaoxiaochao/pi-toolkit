@@ -72,6 +72,29 @@ ${childFirst ? "*** Add File: parent/child.txt\n+child\n*** Add File: parent\n+f
     outcomes: { native: "pass", released: "pass", local: "pass" },
   },
   {
+    id: "unordered-disjoint-chunks-one-file",
+    kind: "valid-edit",
+    input: { "app.ts": "const first = 1;\nconst middle = 2;\nconst last = 3;\n" },
+    expected: { "app.ts": "const first = 10;\nconst middle = 2;\nconst last = 30;\n" },
+    patch: `*** Begin Patch
+*** Update File: app.ts
+@@
+-const last = 3;
++const last = 30;
+@@
+-const first = 1;
++const first = 10;
+*** End Patch`,
+    nativeCalls: [{
+      path: "app.ts",
+      edits: [
+        { oldText: "const last = 3;", newText: "const last = 30;" },
+        { oldText: "const first = 1;", newText: "const first = 10;" },
+      ],
+    }],
+    outcomes: { native: "pass", released: "fail", local: "pass" },
+  },
+  {
     id: "repeated-markdown-separator",
     kind: "valid-edit",
     input: { "SKILL.md": "---\nname: demo\ndescription: old\n---\n\n# Demo\n\n---\nFooter\n" },
