@@ -52,12 +52,13 @@ try {
   write("package.json", manifest("@example/toolkit", "9.9.9"));
   write("payload.txt", "uncommitted content must not affect checks\n");
 
-  async function scenario({ tag = "v1.0.2", remoteMismatch, workflow = "success", npmError, wrongVersion, wrongHead, corrupt, missingFile, changedIntegrity, pending = false, ...options } = {}) {
+  async function scenario({ tag = "v1.0.2", remoteMismatch, workflow = "success", npmError, packPending = false, wrongVersion, wrongHead, corrupt, missingFile, changedIntegrity, pending = false, ...options } = {}) {
     const sha = tag === "v1.0.2" ? childSha : rootSha;
     const calls = [];
     let clock = 0;
     let workflowPolls = 0;
     let npmPolls = 0;
+    let packPolls = 0;
     const packs = new Map();
     const result = await checkRelease({
       tag, cwd, timeout: 2, interval: 1, now: () => clock,
@@ -97,6 +98,12 @@ try {
             packs.set(pack.name, { ...pack, source: join(destination, pack.filename) });
             return JSON.stringify([pack]);
           }
+          packPolls++;
+          if (packPending && packPolls === 1) {
+            const error = new Error("npm pack target missing");
+            error.stdout = JSON.stringify({ error: { code: "ETARGET" } });
+            throw error;
+          }
           const name = args[1].slice(0, args[1].lastIndexOf("@"));
           const pack = packs.get(name);
           const output = join(destination, pack.filename);
@@ -125,12 +132,16 @@ try {
   assert.ok(coordinated.calls.some((call) => call.includes("repos/example/toolkit/git/ref/tags/child-v1.0.0")));
   assert.equal(readFileSync(join(cwd, "payload.txt"), "utf8"), "uncommitted content must not affect checks\n");
   assertions += 7;
+  const packPropagation = await scenario({ packPending: true });
+  assert.equal(packPropagation.clock, 1000);
+  assertions++;
   for (const [options, message] of [
     [{ tag: "child-v1.0.0" }, /expected a root release tag/],
     [{ remoteMismatch: true }, /remote tag .* does not point/],
     [{ workflow: "failure" }, /publish.yml failure/],
     [{ workflow: "pending" }, /timed out waiting for publish.yml/],
     [{ npmError: "E404" }, /timed out waiting for @example\/child@1.0.0/],
+    [{ npmError: "ETARGET" }, /timed out waiting for @example\/child@1.0.0/],
     [{ npmError: "E401" }, /npm failed/],
     [{ wrongVersion: true }, /wrong package/],
     [{ wrongHead: true }, /gitHead mismatch/],

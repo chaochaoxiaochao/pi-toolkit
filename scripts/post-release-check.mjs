@@ -10,6 +10,12 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const registry = "https://registry.npmjs.org/";
 
+function isMissingNpmVersion(error) {
+  let response;
+  try { response = JSON.parse(error.stdout?.toString() ?? ""); } catch { return false; }
+  return response?.error?.code === "E404" || response?.error?.code === "ETARGET";
+}
+
 export async function checkRelease({ tag, timeout = 600, interval = 10, cwd = root, run, log = console.log, now = Date.now, sleep = (ms) => new Promise((done) => setTimeout(done, ms)) } = {}) {
   const deadline = now() + timeout * 1000;
   run ??= (command, args, options = {}) => execFileSync(command, args, {
@@ -81,9 +87,7 @@ export async function checkRelease({ tag, timeout = 600, interval = 10, cwd = ro
           metadata = json("npm", ["view", spec, "--json", "--registry", registry]);
         } catch (error) {
           // Only publication propagation is retryable. Auth/network/JSON failures are not a pass.
-          let response;
-          try { response = JSON.parse(error.stdout?.toString() ?? ""); } catch { /* Report original failure below. */ }
-          if (response?.error?.code === "E404") return false;
+          if (isMissingNpmVersion(error)) return false;
           throw error;
         }
         if (metadata.name !== target.manifest.name || metadata.version !== target.manifest.version) {
@@ -108,7 +112,16 @@ export async function checkRelease({ tag, timeout = 600, interval = 10, cwd = ro
         "pack", source, "--ignore-scripts", "--json", "--registry", registry, "--pack-destination", destination,
       ], { cwd: snapshot })[0];
       const expected = packSource(resolve(snapshot, target.path), expectedDir);
-      const published = packPublished(spec, publishedDir);
+      let published;
+      await wait(`${spec} tarball`, () => {
+        try {
+          published = packPublished(spec, publishedDir);
+          return true;
+        } catch (error) {
+          if (isMissingNpmVersion(error)) return false;
+          throw error;
+        }
+      });
       if (published.integrity !== metadata.dist.integrity) throw new Error(`npm integrity changed for ${spec}`);
       const files = (pack) => pack.files.map(({ path, mode }) => ({ path, mode })).sort((a, b) => a.path.localeCompare(b.path));
       if (JSON.stringify(files(expected)) !== JSON.stringify(files(published))) throw new Error(`tarball file list or modes differ for ${spec}`);
