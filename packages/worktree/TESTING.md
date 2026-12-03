@@ -3,7 +3,7 @@
 ## 流程
 
 1. `npm --prefix packages/worktree test`：在临时 Git 仓库中运行 CLI，并验证 Extension 注册、延迟命令桥接和 session 切换生命周期。
-2. `npm pack ./packages/worktree --dry-run`：确认 CLI、completion、skill 和安装脚本进入 tarball。
+2. `node scripts/pack-package.mjs ./packages/worktree --dry-run`：确认 CLI、completion、skill 和安装脚本进入 tarball。
 3. 手工验收发布包的 `pi-worktree create` 创建与复用流程。
 4. 确认 README 示例、真实临时 Git 仓库输出 `docs/screenshot.png` 和 `docs/demo.gif` 进入 tarball。
 
@@ -29,7 +29,7 @@
 
 ## 最近验证结果
 
-验收要求全部 Node/shell 断言通过，Extension 能被 Pi 单独加载，且 `npm pack --dry-run` 包含 `bin/`、`extensions/`、`skills/` 和 `scripts/install.mjs`。
+验收要求全部 Node/shell 断言通过，Extension 能被 Pi 单独加载，且 `node scripts/pack-package.mjs ./packages/worktree --dry-run` 包含 `bin/`、`extensions/`、`skills/` 和 `scripts/install.mjs`。
 
 ## Review regressions
 

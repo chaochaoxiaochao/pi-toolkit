@@ -4,7 +4,7 @@
 
 1. `npm --prefix packages/cache-export test`：先运行确定性逻辑测试，再运行真实 Chromium E2E。
 2. `npm --prefix packages/cache-export run load-test`：加载扩展入口。
-3. `npm pack ./packages/cache-export --dry-run`：检查 tarball。
+3. `node scripts/pack-package.mjs ./packages/cache-export --dry-run`：检查 tarball。
 4. 确认 Tau 来源说明、功能示例、真实浏览器截图 `docs/screenshot.png` 和 `docs/demo.gif` 随包发布。
 
 ## 用例数据

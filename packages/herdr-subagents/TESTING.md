@@ -3,7 +3,10 @@
 Run the core suite:
 
 ```sh
-npm test --workspace @maxiaochao/pi-herdr-subagents
+npm --prefix common/toolkit-core test
+npm --prefix packages/herdr-subagents test
+npm --prefix packages/herdr-subagents run load-test
+node scripts/pack-package.mjs ./packages/herdr-subagents --dry-run
 ```
 
 It verifies:
@@ -27,6 +30,8 @@ It verifies:
 - final Provider errors remaining nonterminal as `waiting_interaction`, followed by an in-place child retry and report;
 - explicit failure when the process exits without a report;
 - parent cancellation of running and queued tasks;
+- unchanged foreground attachment and Esc cancellation through the shared Session Job Runtime;
+- read-only background acceptance, tool-signal detachment, one-active-run enforcement, exactly-once terminal delivery, one `waiting_interaction` notice per attempt, and explicit-cancel consumption;
 - startup isolation: a new Pi session neither mutates historical records nor closes their recorded Herdr tabs;
 - omitted exposure delegates both tools to Pi's default, while project configuration can consistently select model-only exposure;
 - compact history pages (10 by default, maximum 50), stable cursors during newer inserts, invalid-page rejection, no task/report expansion, and on-demand status summaries;
@@ -60,7 +65,7 @@ This preserves authentication extensions such as `npm:@maxiaochao/pi-openai-acco
 
 `HERDR_SUBAGENTS_E2E_MODEL=provider/model` overrides only the smoke model; configured extensions remain loaded. Set `HERDR_SUBAGENTS_E2E_FOCUS_CLEANUP=1` to also verify deferred cleanup while focused and restoration of the original workspace/tab focus. The probe restores the caller workspace's selected tab before restoring global workspace/tab focus, including when a different workspace was originally focused.
 
-For real smoke testing, verify that each child appears in a visible pane and can be focused and inspected. An early-finishing child must remain visible while sibling tasks continue. After the whole run settles, a focused child must remain at its restored Pi UI until focus leaves the run tab; the tab must then close automatically. Verify that the parent returns only after all requested tasks settle. Also verify cancellation closes the run tab and does not overwrite a report already atomically published.
+For real smoke testing, verify that each child appears in a visible pane and can be focused and inspected. An early-finishing child must remain visible while sibling tasks continue. After the whole run settles, a focused child must remain at its restored Pi UI until focus leaves the run tab; the tab must then close automatically. Verify that a foreground parent returns only after all requested tasks settle. Also run one read-only background batch: the start must return after durable acceptance, the parent must continue independent work, and the terminal result must resume it exactly once. Verify cancellation closes the run tab, suppresses duplicate automatic delivery, and does not overwrite a report already atomically published.
 
 ## Maintained suite and legacy migration
 

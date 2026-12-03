@@ -7,7 +7,7 @@ npm test
 npm run load-test
 npm run test:upstream
 npm run test:wired
-npm pack --dry-run
+node scripts/pack-package.mjs . --dry-run
 ```
 
 The commands above use no real Claude account or model request. Separately authorized live checks are recorded below and are not routine release gates.
@@ -81,8 +81,8 @@ From the repository root:
 node scripts/capture-package-media.mjs claude-cage
 npm test
 npm run load-test
-npm pack ./packages/claude-cage --dry-run
-npm pack --dry-run
+node scripts/pack-package.mjs ./packages/claude-cage --dry-run
+node scripts/pack-package.mjs . --dry-run
 ```
 
 Inspect `docs/package-media-gallery.html` after media capture. The package screenshot and GIF use the deterministic mock model. Real login, account policy, billing, and egress require a separately authorized live acceptance and are not part of these gates.

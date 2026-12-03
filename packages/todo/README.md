@@ -69,5 +69,5 @@ pi update npm:@maxiaochao/pi-todo     # 更新独立子包
 ```bash
 npm --prefix packages/todo test
 npm --prefix packages/todo run load-test
-npm pack ./packages/todo --dry-run
+node scripts/pack-package.mjs ./packages/todo --dry-run
 ```

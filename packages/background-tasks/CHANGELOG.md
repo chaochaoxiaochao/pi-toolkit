@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Move session-owned job cancellation, completion consumption and safe-boundary delivery into the private toolkit Core while preserving the Shell tool, logs, UI, limits and notification contract.
+
 ## 2026-11-27 - v0.5.2
 
 - Add concise pre-call guidance for long-running shell commands and waits

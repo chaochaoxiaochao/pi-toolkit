@@ -8,7 +8,7 @@ Issues are tracked in GitHub Issues; see `docs/agents/issue-tracker.md`. Use the
 
 ```text
 pi-toolkit/
-├── package.json                 # 主组合包；workspaces = packages/*
+├── package.json                 # 主组合包；workspaces = packages/* + common/*
 ├── extensions/
 │   ├── btw/                     # 主包独有侧聊实现与测试
 │   └── openai-cache-12h/        # 主包独有 OpenAI 12 小时缓存策略
@@ -22,6 +22,8 @@ pi-toolkit/
 │   ├── scheduler/               # @maxiaochao/pi-scheduler 权威源码
 │   ├── background-tasks/        # @maxiaochao/pi-background-tasks 权威源码
 │   └── worktree/                # @maxiaochao/pi-worktree：bin + completion + skill
+├── common/
+│   └── toolkit-core/            # 私有共享源码包；随根包/子包 tarball 内嵌，不独立发布
 ├── skills/                      # 主包独有的通用 skills
 ├── themes/nightowl.json
 ├── global/AGENTS.md             # 安装到 ~/.pi/agent/AGENTS.md 的权威源
@@ -34,6 +36,7 @@ pi-toolkit/
 ## 组织原则
 
 - `packages/*` 是子包功能实现的单一源码；根 manifest 直接加载默认启用子包的路径，不设置 wrapper。`extensions/` 只放主包独有功能，例如 BTW 与 OpenAI 12 小时缓存策略。
+- `common/toolkit-core` 只放至少有两个真实调用方的稳定运行时机制。它不是 Pi package，不注册 Extension/Tool，不独立发布；公开包通过精确依赖和 `bundledDependencies` 内嵌，打包统一使用 `node scripts/pack-package.mjs`。
 - 主包 tarball 直接包含默认启用子包的运行源码，不依赖 npm 上的子包版本，因此主包与子包可以独立发版。默认启用 cache-export、codex-edit、herdr-subagents、scheduler、background-tasks、worktree，并加载主包独有的 BTW 与 OpenAI 12 小时缓存策略；Claude Cage、Todo 与 OpenAI Account Pool 不在根 tarball 或默认 loadout 中。
 - 用户在完整工具包和已内嵌的独立子包之间二选一；同时安装可能重复注册 extension、skill 或 bin。Claude Cage、Todo 与 OpenAI Account Pool 是例外，三者都不内嵌，可以与完整工具包一起安装。
 - BTW 与 OpenAI 12 小时缓存策略保留在主包，不发布子包。
@@ -45,9 +48,9 @@ pi-toolkit/
 - 发布任何功能前，必须执行该功能及受影响共享模块的完整测试与验收；失败或未执行项均阻塞发布，不能只跑新增用例。
 - 保留的测试必须接入明确的测试或发布入口。不再执行的测试，须确认其契约已退役或有效断言已有等效覆盖后删除，并同步清理入口与文档，不保留失修的旁路旧套件。
 - 开发中发现测试失败必须定位并处理；“改动前也失败”不是跳过验收、删除有效断言或宣告通过的依据。测试迁移须逐类核对覆盖去向。
-- 修改子包时先运行 `npm --prefix packages/<slug> test`，再运行其 README/TESTING 指定的 load test 和 `npm pack ./packages/<slug> --dry-run`。
+- 修改子包时先运行 `npm --prefix packages/<slug> test`，再运行其 README/TESTING 指定的 load test 和 `node scripts/pack-package.mjs ./packages/<slug> --dry-run`。
 - 运行 `node scripts/capture-package-media.mjs` 后通过 `docs/package-media-gallery.html` 检查全部真实截图与动画；完整验收结果记录在 `docs/verification.md`。
-- 修改根入口、主包独有 Extension、主题、全局指令或组合清单时运行 `npm test`、`npm run load-test` 和根目录 `npm pack --dry-run`。
+- 修改根入口、主包独有 Extension、主题、全局指令、共享 Core 或组合清单时运行 `npm test`、`npm run load-test` 和 `node scripts/pack-package.mjs . --dry-run`。共享 Core 变更还必须运行 Background Tasks、Herdr Subagents 与真实 Herdr 验收。
 - Codex Edit 必须加载 `packages/codex-edit/extensions/codex-edit.ts`；parser/matcher 改动必须覆盖重复 HTML/Markdown 区域、同路径多 update、多 hunk、多文件 patch，以及空 chunk、stale context 和冲突路径的安全失败。每个新生产问题先加入 `tests/comparison-cases.mjs`，且 native/released 两组对比都必须通过。`npm --prefix packages/codex-edit test` 必须从测试结果生成 `docs/test-report.md`，再转换为自包含 `docs/test-report.html`；提交和发版必须包含最新报告。冻结的 released baseline 保持不变。
 - Herdr Subagents persona 的 `extensions` 复用 Pi 原生来源语义；修改时验证覆盖优先级、历史续跑和显式包的附带资源，具体契约见子包 README 的 Explicit extension sources and Pi packages。
 - Herdr Subagents 必须运行全部确定性测试、加载 `packages/herdr-subagents/extensions/herdr-subagents.ts`，并在真实 Herdr 中验证只读并发批次和 tab 清理；媒体必须通过 `HERDR_MEDIA_WINDOW_ID=<window-id> node scripts/capture-package-media.mjs` 录制父 Pi 对话、逐一聚焦三个真实 Agent pane 和最终父会话结果，同时保留截图和完整 WebM 视频。

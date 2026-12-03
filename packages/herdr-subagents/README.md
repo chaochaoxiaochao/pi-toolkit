@@ -32,9 +32,11 @@ The tools and command are registered only when Pi is running inside Herdr with a
 - `concurrency: N` runs at most N read-only tasks at once.
 - A run containing a write-capable persona must use `concurrency: 1`; unsafe parallel writes are rejected.
 - One task failing does not cancel siblings that are already running.
-- The tool returns only after every task is `completed`, `failed`, or `cancelled`.
-- There is no background queue, blocked/respond flow, automatic resume, or early failure detach.
-- A hard task failure stops queued tasks from starting. Already-running siblings finish before the tool returns.
+- By default, the tool returns only after every task is `completed`, `failed`, or `cancelled`.
+- `background: true` is accepted only for read-only Personas. It returns after the durable run is accepted, then delivers one compact terminal result automatically while the parent continues independent work.
+- One parent Pi session owns at most one active Herdr batch. New submissions fail visibly until that run settles or is cancelled; there is no background submission queue.
+- There is no blocked/respond flow, automatic resume, or early failure detach.
+- A hard task failure stops queued tasks from starting. Already-running siblings finish before the run settles.
 
 ```json
 {
@@ -46,6 +48,21 @@ The tools and command are registered only when Pi is running inside Herdr with a
   ]
 }
 ```
+
+Run the same read-only batch without blocking the parent:
+
+```json
+{
+  "label": "review",
+  "background": true,
+  "tasks": [
+    { "name": "api", "prompt": "Review the API boundary.", "agent": "reviewer" },
+    { "name": "tests", "prompt": "Find missing test coverage.", "agent": "explorer" }
+  ]
+}
+```
+
+The start result contains the stable `runId`. Completion resumes the parent automatically; do not poll solely to wait. Use `herdr_subagents_control` with `status` or `cancel` when the result is needed for a current decision or the run needs intervention. Use Fleet, or `/herdr-subagents focus <task-number>`, to focus a child pane.
 
 Each task starts a single-task interactive Pi process in its own Herdr pane. Herdr first confirms the interactive Pi is ready, then the prompt is delivered exactly once. Prompt acknowledgement never decides task completion. If delivery fails and the child never starts the attempt, the task fails with the Herdr error; it is not retried, because a retry could submit the text twice. Panes remain ordinary Herdr panes: they can be focused and inspected while work is running or after it settles. An early-finishing child stays at the Pi UI while sibling tasks continue. After the whole run settles, cleanup closes an unfocused run tab immediately or waits for the user to leave a focused run tab.
 
@@ -70,13 +87,13 @@ The child UI renders only the report status and saved size instead of echoing th
 
 An atomically renamed attempt report is the authoritative completion signal. Herdr states such as `idle`, `blocked`, and `done` are wake-up hints only. A prompt transport error or Pi retry cannot fail a task while its child process remains alive. If the process exits without a valid report, the task fails explicitly.
 
-A final Provider error does not publish a terminal report. The task remains `running` with runtime state `waiting_interaction`, the parent tool stays attached, and the child pane keeps its full session. Correct the Provider in the child and submit another prompt; the same attempt returns to `working`. Cancel the run explicitly if it should not continue.
+A final Provider error does not publish a terminal report. The task remains `running` with runtime state `waiting_interaction`, and the child pane keeps its full session. A foreground caller stays attached. A background run sends one parent notice for that attempt. Correct the Provider in the child and submit another prompt; the same attempt returns to `working`. Cancel the run explicitly if it should not continue.
 
 Duplicate identical reports are idempotent. A conflicting report for the same task attempt is rejected. Terminal task records are immutable.
 
 ## State model
 
-The same small state machine is used for every task; there are no separate foreground, background, blocked, resumed, or retry lifecycles.
+The same small state machine is used for every task. Foreground and background are parent attachment modes around the same run; they do not create separate task, blocked, resumed, or retry lifecycles.
 
 New task records use:
 
@@ -112,13 +129,14 @@ The orchestrator is the only writer of `run.json`, `task.json`, and promoted `re
 
 ### `herdr_subagents`
 
-Starts one ordered batch and waits until every task reaches a terminal state. Its parameters are:
+Starts one ordered batch. It waits until every task reaches a terminal state unless `background` is enabled. Its parameters are:
 
 | Field | Required | Default | Purpose |
 | --- | --- | --- | --- |
 | `tasks` | Yes | — | Non-empty ordered task array. |
 | `label` | No | `"batch"` | Short Herdr run-tab label, at most 48 characters. |
 | `concurrency` | No | `defaultConcurrency` | Maximum number of simultaneously active read-only tasks. It is capped by `maxConcurrency`. |
+| `background` | No | `false` | Return after durable acceptance and deliver the final result automatically. Read-only Personas only. |
 | `tasks[].name` | Yes | — | Short pane/task name, at most 48 characters. |
 | `tasks[].prompt` | Yes | — | Self-contained task instructions. |
 | `tasks[].agent` | Yes | — | Effective Persona name; use control `list` to inspect available Personas. |

@@ -5,7 +5,7 @@ Run from the repository root:
 ```bash
 npm --prefix packages/openai-account-pool test
 npm --prefix packages/openai-account-pool run load-test
-npm pack ./packages/openai-account-pool --dry-run
+node scripts/pack-package.mjs ./packages/openai-account-pool --dry-run
 ```
 
 Every test runs against an isolated temporary agent directory with fixture credentials. No real token, refresh token or authorization callback URL appears in this repository, in the tests, or in the generated media.

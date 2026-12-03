@@ -5,12 +5,13 @@ Run from the repository root, with Node 22.19+ and Pi 1.3.0+ on PATH:
 ```bash
 npm --prefix packages/background-tasks test
 npm --prefix packages/background-tasks run load-test
-npm pack ./packages/background-tasks --dry-run
+node scripts/pack-package.mjs ./packages/background-tasks --dry-run
 ```
 
 Tests use Node's built-in test runner. They resolve host peers from the installed Pi rather than installing another copy. npm's workspace `node_modules/.bin` directories are excluded from this lookup because they can contain an older development Pi. Set `PI_TEST_BINARY=/absolute/path/to/pi` to choose a specific host.
 
 - `tasks.mjs`: fake execution and clock at the task-manager interface; immediate return, two slots, validation, timeout/cancel races, final failure, disk budgets, write errors, bounded history and shutdown.
+- `common/toolkit-core/tests`: the shared Session Job Runtime and completion delivery used by the Shell Adapter, including owner cancellation, foreground suppression, result consumption, safe-boundary delivery and reload/version fencing.
 - `output.mjs`: compares the shared 100-line/8-KiB preview with the real host Bash tool’s output, retaining unchanged small-output display parity and deliberately tighter truncation for large output. Covers line/byte limits, long lines, empty output, missing final newline, UTF-8 split across chunks, invalid UTF-8 and logs larger than 1 MiB. Checks both return paths carry the same tail, omission metadata reports total size, and full captured bytes remain on disk. The former Bash-sized display/1-MiB structured contract is retired; each retained fixture now verifies the bounded replacement.
 - `processes.mjs`: the native backend, a multi-line Python log check, non-blocking concurrency, PID-observed process-tree cleanup, silent busy-loop timeout and the default 32 MiB disk limit.
 - `extension.mjs`: real extension registration with fake execution/clock; schema errors, local panel inspection parity, parent-signal independence, merged busy/idle notifications, terminal-output consumption and failed-read retention, abort/error boundaries, manual-compaction-style busy intervals without agent boundaries, other extensions' draft preservation, status-only completion text with log paths and progressive-inspection guidance, no automatic stdout/stderr injection or log-file reads, a 16-KiB status/path batch cap, lossless splitting of large metadata batches, explicit timeout/empty-result status, independent missing-log and healthy-sibling manual inspections, synchronous delivery-failure retention, bottom-footer placement beside editor status, complete footer hiding/restoration around the panel, five-second retention, narrow/CJK rendering, coexistence and non-TUI modes. It verifies keyed-status fallback with a pre-existing foreign footer, safe self-detachment when a later footer replaces the decorator, and no running-task repaint timer. Checks one aggregate progress turn after 30 fake minutes, byte deltas without log contents, timer reset by a new parent run, completion precedence, interruption cleanup, the exact concise tool-list entry and three-sentence tool description, the explicit end-turn/no-sleep start reminder, fixed `model-only` exposure, no prompt guidelines, and running-task `list`/`output` availability when inspection is actually needed.
@@ -72,7 +73,7 @@ node tests/package-layout.mjs
 node tests/release-check.mjs
 npm test
 npm run load-test
-npm pack --dry-run
+node scripts/pack-package.mjs . --dry-run
 git diff --check
 ```
 

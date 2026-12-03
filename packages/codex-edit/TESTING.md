@@ -4,8 +4,8 @@
 
 1. `npm --prefix packages/codex-edit test`：运行用户配置、parser、matcher、路由、工具契约、包结构、下面两组强制对比、入口加载、配置集成和 tarball 检查；随后生成 `docs/test-report.md` 并从该 Markdown 转换为自包含 `docs/test-report.html`。这是秒级反馈环，修改 parser 前必须先让对应回归用例变红。
 2. `pi -ne -e ./packages/codex-edit/extensions/codex-edit.ts`：加载权威入口；独立子包与根包 manifest 都指向该实现。
-3. `npm pack ./packages/codex-edit --dry-run`：检查独立 tarball。
-4. 在根目录运行 `npm test`、`npm run load-test` 和 `npm pack --dry-run`，确认主包内嵌的同一份实现没有退化。
+3. `node scripts/pack-package.mjs ./packages/codex-edit --dry-run`：检查独立 tarball。
+4. 在根目录运行 `npm test`、`npm run load-test` 和 `node scripts/pack-package.mjs . --dry-run`，确认主包内嵌的同一份实现没有退化。
 5. 确认 README 的协议示例、真实 parser 运行输出 `docs/screenshot.png` 和 `docs/demo.gif` 随两个 tarball 发布。
 
 `docs/test-report.md` 是报告内容的权威中间产物，HTML 是每次测试生成的交付视图。提交或发布 Codex Edit 改动时必须包含两者，且 HTML 顶部 Overall 必须为 PASS。

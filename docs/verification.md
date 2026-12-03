@@ -1,5 +1,13 @@
 # Package split verification
 
+## Shared Session Job Runtime and asynchronous Herdr runs (2026-12-03, unreleased)
+
+- Added the private, non-published `common/toolkit-core` source package. Root, Background Tasks and Herdr Subagents bundle the exact Core version under their tarball-local `node_modules`; the root tarball contains one copy and excludes nested child `node_modules`.
+- Background Tasks now uses the shared Session Job Runtime for job ownership, cancellation, result consumption and completion delivery. Shell execution, process-tree cleanup, private bounded logs, two-task capacity, UI and model-facing text are unchanged.
+- Foreground Herdr batches use the same Job Runtime without changing report-first completion, Esc cancellation, worker scheduling, Fleet projection or tab cleanup. Read-only `background: true` returns after durable acceptance, detaches the tool signal, permits one active batch, sends one `waiting_interaction` notice per attempt and delivers the terminal result exactly once.
+- The deterministic staging helper now owns dry-run packs and publication. Post-release verification builds expected tarballs through the same helper. Fresh-cache offline installs verify both standalone packages; direct root-tarball extraction verifies the one bundled Core copy without relying on the root package's separate `ws` dependency.
+- Final acceptance passed: full root `npm test`; 102 Background Tasks tests; all 18 Herdr test files; Core, package-layout, cross-adapter, release-routing, post-release and bundled-tarball checks; standalone and full-toolkit load checks; all three dry-run packs; and `git diff --check`. Real Herdr smoke passed serial, concurrent and read-only background runs, including durable acceptance, initiating-signal detachment, exactly-once automatic delivery and tab/pane cleanup. The existing screenshots and animations remain valid because Shell panels and the Herdr Fleet/pane UI did not change; the new behavior changes parent attachment and delivery only.
+
 ## Background Tasks pre-call selection guidance (2026-11-27, unreleased)
 
 - Pi's default system prompt listed `bash` but omitted the active model-only `background_task` tool because the extension had no `promptSnippet`. The tool declaration still reached the model, but its pre-call description only said “long-running commands or standalone waits” and did not give a duration boundary or quick-Bash contrast.

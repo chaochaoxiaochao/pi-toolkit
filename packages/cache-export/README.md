@@ -66,7 +66,7 @@ pi update npm:@maxiaochao/pi-cache-export  # 更新独立子包
 ```bash
 npm --prefix packages/cache-export test
 npm --prefix packages/cache-export run load-test
-npm pack ./packages/cache-export --dry-run
+node scripts/pack-package.mjs ./packages/cache-export --dry-run
 ```
 
 ## 数据与证据口径

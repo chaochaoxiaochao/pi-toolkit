@@ -16,6 +16,8 @@ A command such as `sleep 60; python3 ...` can spend most of its time waiting to 
 
 It uses Pi's public `createLocalBashOperations()` backend for shell execution and process-group cancellation. It adds session ownership, bounded logs, status, and completion messages. It neither replaces Bash nor starts another model. The shell counter and local details panel follow the compact interaction shown in the supplied reference screenshots. No terminal multiplexer is required.
 
+Session ownership, cancellation, completion consumption and safe-boundary delivery come from the toolkit's private Session Job Runtime. Background Tasks remains the Shell Adapter: command validation, process execution, logs, timeouts, output limits and UI stay package-local. The private runtime is bundled into this standalone tarball and is not installed as a separate Pi package.
+
 Completion delivery follows [oh-my-pi's yield-queue approach](https://github.com/can1357/oh-my-pi/blob/3a2758b68f7c8e6bdf22c3a76b86c8675e5e0c9e/packages/coding-agent/src/session/yield-queue.ts): retain results, combine them at a safe boundary, and filter consumed results before delivery. This package uses Pi's public extension API, not patched host code; a local idle retry covers busy operations that expose no final agent boundary. Prompt timing is informed by [OMP’s background-start notice](https://github.com/can1357/oh-my-pi/blob/256b3211bca7458391866a8bcc9369902664be55/packages/tui/src/tools/bash.ts#L36-L48), but delivery is deliberately different: this package sends status and log paths only, not OMP-style automatic command-output injection. Agents inspect captured logs progressively when needed.
 
 ## Install and update

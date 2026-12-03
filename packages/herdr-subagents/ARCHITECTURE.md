@@ -4,7 +4,7 @@
 
 Herdr owns terminal presentation and pane operations. The package owns scheduling and durable state. Pi children own only their attempt result.
 
-The implementation deliberately stays small: one task state machine, one run aggregation rule, and one bounded worker pool. Serial and read-only parallel dispatch share the same path. There are no alternate lifecycle engines for background work, blocking, retries, or resume.
+The implementation deliberately stays small: one task state machine, one run aggregation rule, and one bounded worker pool. Serial and read-only parallel dispatch share the same path. A shared Session Job Runtime owns parent attachment, cancellation and completion delivery for both foreground and background calls; it does not add a second Herdr scheduler or business state machine.
 
 ## State machines
 
@@ -81,9 +81,20 @@ A run uses a bounded worker pool:
 4. A hard failure stops new tasks from starting and cancels unclaimed queued tasks.
 5. Tasks already claimed by another worker continue to a terminal result.
 6. Parallel execution is rejected if any task is write-capable.
-7. The caller remains attached until all tasks are terminal or the caller cancels.
+7. A foreground caller remains attached until all tasks are terminal or the caller cancels.
+8. A background caller detaches only after the run and task records are durable. Background mode is read-only and one parent session owns at most one active Herdr batch.
 
-There is no global dispatcher, persisted background queue, blocked response lane, historical resume, or early detach.
+There is no global dispatcher, persisted background queue, blocked response lane, historical resume, or failure-triggered early detach.
+
+## Parent attachment and Job Runtime
+
+One Herdr batch is one finite Session Job. The Job has the shared status `running`, `completed`, `failed`, or `cancelled`; Herdr keeps its richer run aggregate, task states and runtime telemetry in Job details.
+
+- Foreground mode waits for the Job, binds Esc to cancellation, consumes the result and suppresses automatic completion delivery.
+- Background mode waits only for the first durable `starting` update, removes the initiating tool signal, and returns the stable `runId`.
+- A terminal background result is delivered exactly once through the shared completion inbox.
+- `waiting_interaction` remains nonterminal. Background mode sends one notice per task attempt and suppresses an unread notice if the run recovers and settles first.
+- Explicit control cancellation consumes the pending automatic completion. A valid atomic child report remains authoritative when it races cancellation.
 
 ## Child boundary
 
@@ -120,7 +131,7 @@ Writing the same report again is idempotent. A conflicting replacement is reject
 
 ## Cancellation and shutdown
 
-Caller or parent-session cancellation aborts active waits, marks nonterminal tasks cancelled, and closes the Herdr tab owned by that session. A new Pi session never scans, mutates, resumes, or closes historical runs during startup. If Pi is terminated before its shutdown handlers run, its visible Subagent tabs remain for explicit user inspection or cleanup.
+Foreground caller cancellation aborts its Job. An accepted background run is detached from that tool signal and is cancelled only through control or parent-session shutdown. Cancellation marks nonterminal tasks cancelled and closes the Herdr tab owned by that session. A new Pi session never scans, mutates, resumes, or closes historical runs during startup. If Pi is terminated before shutdown handlers run, surviving Subagent tabs remain for explicit inspection or cleanup.
 
 ## Tool exposure
 

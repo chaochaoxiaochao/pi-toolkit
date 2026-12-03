@@ -1,3 +1,8 @@
+## Unreleased
+
+- Add a private bundled toolkit Core with one Session Job Runtime shared by Background Tasks and Herdr Subagents.
+- Add read-only asynchronous Herdr batches with durable acceptance, automatic result delivery, one active batch per parent session, and unchanged foreground execution semantics.
+
 ## 2026-11-27 - v0.15.15
 
 - background-tasks v0.5.2: Add concise pre-call guidance for long-running shell commands and waits
@@ -125,7 +130,7 @@
 
 - bundle the explicit-only mermaid skill for Markdown diagrams and text wireframes; prune global AGENTS.md guidance
 
-## Unreleased
+## Historical unreleased notes before v0.13.17
 
 - Claude Cage: replace the socket daemon with one persistent stdio Cage process per Pi runtime, bounded compact streaming, transcript append synchronization, and fail-closed v1 migration.
 

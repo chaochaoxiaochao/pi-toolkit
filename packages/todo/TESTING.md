@@ -4,7 +4,7 @@
 
 1. `npm --prefix packages/todo test`：运行状态机确定性测试和扩展/widget 集成测试。
 2. `npm --prefix packages/todo run load-test`：让 Pi 加载真实扩展入口。
-3. `npm pack ./packages/todo --dry-run`：确认发布文件完整。
+3. `node scripts/pack-package.mjs ./packages/todo --dry-run`：确认发布文件完整。
 4. 确认由真实状态机输出生成的 `docs/screenshot.png` 和 `docs/demo.gif` 可打开且进入 tarball。
 
 ## 用例数据

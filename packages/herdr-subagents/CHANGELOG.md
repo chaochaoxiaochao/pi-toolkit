@@ -1,3 +1,8 @@
+## Unreleased
+
+- Run foreground and background batches through the shared Session Job Runtime.
+- Add explicit read-only `background: true` dispatch with durable acceptance, one active batch per parent session, automatic terminal delivery, one `waiting_interaction` notice per attempt, and cancellation consumption without restoring the retired queue/respond/resume lifecycle.
+
 ## 2026-11-25 - v0.12.0
 
 - Keep Provider errors recoverable and stop queued work after hard failures
