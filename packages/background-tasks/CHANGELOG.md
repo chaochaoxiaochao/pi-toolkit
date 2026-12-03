@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2026-12-03 - v0.5.3
 
+- Move shell jobs to the shared Session Job Runtime and bundle private Core
 - Move session-owned job cancellation, completion consumption and safe-boundary delivery into the private toolkit Core while preserving the Shell tool, logs, UI, limits and notification contract.
 
 ## 2026-11-27 - v0.5.2

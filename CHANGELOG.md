@@ -1,3 +1,7 @@
+## 2026-12-03 - v0.17.1
+
+- background-tasks v0.5.3: Move shell jobs to the shared Session Job Runtime and bundle private Core
+
 ## 2026-12-03 - v0.17.0
 
 - herdr-subagents v0.14.0: Add read-only asynchronous runs on the shared Session Job Runtime
