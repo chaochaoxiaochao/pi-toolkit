@@ -44,9 +44,9 @@ trap rollback_release_metadata ERR
 
 echo "==> 1/6 version bumps (child: $CHILD_LEVEL, root: $ROOT_LEVEL)"
 if [[ "$CHILD_LEVEL" != initial ]]; then
-  npm version "$CHILD_LEVEL" --workspace "packages/$SLUG" --no-git-tag-version --ignore-scripts
+  npm version "$CHILD_LEVEL" --workspace "packages/$SLUG" --no-git-tag-version --ignore-scripts --legacy-peer-deps
 fi
-npm version "$ROOT_LEVEL" --no-git-tag-version --ignore-scripts
+npm version "$ROOT_LEVEL" --no-git-tag-version --ignore-scripts --legacy-peer-deps
 CHILD_VERSION=$(node -p "require('./packages/$SLUG/package.json').version")
 ROOT_VERSION=$(node -p "require('./package.json').version")
 CHILD_TAG="$SLUG-v$CHILD_VERSION"

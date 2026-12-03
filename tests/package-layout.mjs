@@ -173,7 +173,7 @@ assert.match(releaseScript, /git commit -m "release \$SLUG v\$\{CHILD_VERSION\} 
 assert.match(releaseScript, /\.\/scripts\/release-check\.sh "\$SLUG"/);
 assert.ok(releaseScript.indexOf("npm version") < releaseScript.indexOf('./scripts/release-check.sh "$SLUG"'), "child release checks must exercise final versions");
 assert.match(releaseScript, /trap rollback_release_metadata ERR/);
-assert.match(releaseScript, /npm version "\$CHILD_LEVEL" --workspace "packages\/\$SLUG" --no-git-tag-version --ignore-scripts/);
+assert.match(releaseScript, /npm version "\$CHILD_LEVEL" --workspace "packages\/\$SLUG" --no-git-tag-version --ignore-scripts --legacy-peer-deps/);
 assert.match(releaseScript, /git restore -- package\.json package-lock\.json CHANGELOG\.md/);
 assert.match(releaseScript, /git add package\.json package-lock\.json CHANGELOG\.md/);
 assert.match(releaseScript, /release checks changed unexpected file/);

@@ -25,7 +25,7 @@ rollback_release_metadata() {
 trap rollback_release_metadata ERR
 
 echo "==> 1/5 version bump ($LEVEL)"
-npm version "$LEVEL" --no-git-tag-version --ignore-scripts
+npm version "$LEVEL" --no-git-tag-version --ignore-scripts --legacy-peer-deps
 VERSION=$(node -p "require('./package.json').version")
 
 echo "==> 2/5 changelog"
