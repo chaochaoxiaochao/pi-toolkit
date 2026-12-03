@@ -284,7 +284,7 @@ export function registerHerdrSubagents(pi: ExtensionAPI, dependencies: HerdrSuba
 		name: "herdr_subagents",
 		...(exposure ? { exposure } : {}),
 		label: "Herdr Subagents",
-		description: "Run ordered tasks in visible Herdr Pi panes, with an explicit agent for each task. Choose reviewer for independent reviews, explorer for codebase investigation, worker for file changes; use control list to inspect effective and custom Personas. Supports serial execution and read-only parallelism. By default waits for all tasks; background mode returns after durable acceptance and delivers the final result automatically. Full results and sessions remain in project-local records.",
+		description: "Run ordered tasks in visible Herdr Pi panes with an explicit Persona per task: reviewer for independent reviews, explorer for investigation, and worker for file changes. Supports serial execution and read-only parallelism. Waits by default; background mode returns after durable acceptance and delivers the final result automatically.",
 		promptSnippet: "Run focused work in visible Herdr subagents",
 		parameters: HerdrSubagentsParams,
 		prepareArguments: normalizeHerdrSubagentsArguments,
@@ -386,7 +386,7 @@ export function registerHerdrSubagents(pi: ExtensionAPI, dependencies: HerdrSuba
 					if (acceptedSnapshot.status === "running") {
 						detached = true;
 						return {
-							content: [{ type: "text" as const, text: `Subagent run started in the background: ${runId}. Completion will resume this session automatically. Continue independent work; do not poll solely to wait.` }],
+							content: [{ type: "text" as const, text: `Started background Subagent run ${runId}. Completion resumes this session automatically; continue other work or end the turn instead of polling.` }],
 							details: { runId, status: "running", background: true },
 						};
 					}
@@ -409,7 +409,7 @@ export function registerHerdrSubagents(pi: ExtensionAPI, dependencies: HerdrSuba
 		name: "herdr_subagents_control",
 		...(exposure ? { exposure } : {}),
 		label: "Herdr Subagents Control",
-		description: "Inspect Herdr personas, query one run by ID, page compact run history, cancel active work, or remove an archived run. Use status with runId for task summaries, and herdr_subagents to start new work.",
+		description: "Inspect Herdr Personas and runs. Query status or history, cancel active runs, or remove archived runs. Use herdr_subagents to start work.",
 		parameters: HerdrSubagentsControlParams,
 
 		async execute(_toolCallId, params: HerdrSubagentsControlToolParams, signal, onUpdate, ctx) {
