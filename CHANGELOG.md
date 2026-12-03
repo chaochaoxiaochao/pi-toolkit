@@ -1,3 +1,7 @@
+## 2026-12-03 - v0.17.2
+
+- Add bordered user message boxes
+
 ## Unreleased
 
 - Add a bordered, Markdown-aware user-message presentation adapted from `pi-ui-enhancement`, without changing session or model content.
