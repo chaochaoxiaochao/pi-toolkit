@@ -94,6 +94,10 @@ assert.match(antiSlopCommentsSkill, /^name: anti-slop-comments$/m);
 assert.doesNotMatch(antiSlopCommentsSkill, /^disable-model-invocation:/m);
 assert.equal(existsSync("skills/anti-slop-comments/LICENSE"), true);
 
+const pruneRedundantLogicSkill = readFileSync("skills/prune-redundant-logic/SKILL.md", "utf8");
+assert.match(pruneRedundantLogicSkill, /^name: prune-redundant-logic$/m);
+assert.doesNotMatch(pruneRedundantLogicSkill, /^disable-model-invocation:/m);
+
 assert.match(readFileSync("skills/mermaid/SKILL.md", "utf8"), /^disable-model-invocation: true$/m);
 
 assert.equal(existsSync("skills/agent-team"), false, "the retired Agent Team skill must not be bundled");
