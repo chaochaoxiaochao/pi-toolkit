@@ -49,7 +49,7 @@ async function protocolFrames(stream) {
       if (newline < 0) break;
       const line = pending.subarray(0, newline).toString("utf8");
       pending = pending.subarray(newline + 1);
-      if (line !== '{"type":"ready","version":2}') continue;
+      if (!line.startsWith('{"type":"ready","version":3,')) continue;
       return readFrames({
         async *[Symbol.asyncIterator]() {
           if (pending.length) yield pending;

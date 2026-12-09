@@ -24,7 +24,7 @@ if [[ -n ${PI_CLAUDE_CAGE_TEST_UPSTREAM_REPO:-} || -n ${PI_CLAUDE_CAGE_TEST_NPM_
 fi
 
 archive="$scratch/guest.tar.gz"
-tar -C "$guest" -czf "$archive" service.mjs protocol.mjs package.json package-lock.json
+tar -C "$guest" -czf "$archive" service.mjs protocol.mjs package.json package-lock.json upstream.json
 install_guest() { "${runner[@]}" bash "$guest/install.sh" < "$archive"; }
 
 install_guest
@@ -33,6 +33,8 @@ cmp "$guest/protocol.mjs" "$installed/protocol.mjs"
 [[ $(<"$installed/.pi-claude-cage-install") == 'pi-claude-cage guest installation v2' ]]
 [[ ! -e "$installed/client.mjs" ]]
 [[ ! -e "$home/.config/systemd/user/pi-claude-cage.service" ]]
+node -e 'process.exit(JSON.parse(require("fs").readFileSync(process.argv[1])).revision === require("fs").readFileSync(process.argv[2], "utf8").trim() ? 0 : 1)' \
+  "$guest/upstream.json" "$installed/upstream/REVISION"
 
 # Reinstallation replaces only the marker-owned v2 directory and starts no daemon.
 install_guest

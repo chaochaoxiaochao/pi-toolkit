@@ -6,7 +6,7 @@ import type { CageProfile } from "./profile.ts";
 import { runCageSetupStep } from "./transport.ts";
 
 const guest = new URL("../guest/", import.meta.url);
-const GUEST_FILES = ["service.mjs", "protocol.mjs", "package.json", "package-lock.json"];
+const GUEST_FILES = ["service.mjs", "protocol.mjs", "package.json", "package-lock.json", "upstream.json"];
 const PREFLIGHT = `set -eu
 if node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 22 || (major === 22 && minor >= 19) ? 0 : 1)'; then
   printf 'PI_CAGE_CHECK=node\n'

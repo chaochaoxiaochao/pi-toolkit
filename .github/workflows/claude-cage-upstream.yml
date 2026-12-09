@@ -1,0 +1,108 @@
+name: claude-cage upstream sync
+
+# pi-claude-code has no releases. When its installed files (src/, LICENSE)
+# change, pin the new revision in one rolling PR, run the deterministic Claude
+# Cage checks (no model or account), and squash-merge on success. A failure
+# keeps the PR open and records it in one labelled Issue, which pi-claude-cage
+# reports at Pi startup. Merging does not publish to npm.
+on:
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: claude-cage-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: claude-cage-upstream
+      LABEL: claude-cage-upstream-blocked
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Detect upstream change
+        id: detect
+        run: node scripts/check-claude-cage-upstream.mjs detect | tee -a "$GITHUB_OUTPUT"
+      - name: Pin the new revision in the rolling PR
+        if: steps.detect.outputs.changed == 'true'
+        env:
+          REVISION: ${{ steps.detect.outputs.revision }}
+          SHORT: ${{ steps.detect.outputs.short }}
+          COMPARE: ${{ steps.detect.outputs.compare }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$BRANCH"
+          node scripts/check-claude-cage-upstream.mjs pin "$REVISION"
+          git commit -qam "claude-cage: track pi-claude-code $SHORT"
+          git push --force origin "$BRANCH"
+          title="claude-cage: track pi-claude-code $SHORT"
+          body=$(printf 'Pins pi-claude-code `%s` for the Claude Cage guest.\n\nUpstream changes: %s\n\nMerged automatically when the deterministic checks pass. Users update with a new pi-claude-cage release, then `/claude-cage-setup`.\n' "$REVISION" "$COMPARE")
+          pr=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')
+          if [ -z "$pr" ]; then
+            gh pr create --base main --head "$BRANCH" --title "$title" --body "$body"
+          else
+            gh pr edit "$pr" --title "$title" --body "$body"
+          fi
+      - name: Install Pi for host and load tests
+        if: steps.detect.outputs.changed == 'true'
+        run: |
+          npm install -g @earendil-works/pi-coding-agent
+          echo "PI_TEST_MODULES=$(npm root -g)" >> "$GITHUB_ENV"
+      - name: Run Claude Cage checks
+        id: checks
+        if: steps.detect.outputs.changed == 'true'
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          {
+            npm --prefix packages/claude-cage test &&
+            npm --prefix packages/claude-cage run test:upstream &&
+            npm --prefix packages/claude-cage run load-test &&
+            node scripts/pack-package.mjs ./packages/claude-cage --dry-run
+          } 2>&1 | tee "$RUNNER_TEMP/checks.log"
+      - name: Merge the passing revision
+        if: steps.detect.outputs.changed == 'true' && steps.checks.outcome == 'success'
+        env:
+          SHORT: ${{ steps.detect.outputs.short }}
+        run: |
+          gh pr merge "$BRANCH" --squash --delete-branch
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          for issue in $(gh issue list --label "$LABEL" --state open --json number --jq '.[].number'); do
+            gh issue close "$issue" --comment "pi-claude-code $SHORT passed the checks and was merged: $run"
+          done
+      - name: Record the blocked revision
+        if: steps.detect.outputs.changed == 'true' && steps.checks.outcome != 'success'
+        env:
+          REVISION: ${{ steps.detect.outputs.revision }}
+          SHORT: ${{ steps.detect.outputs.short }}
+          COMPARE: ${{ steps.detect.outputs.compare }}
+        run: |
+          gh label create "$LABEL" --color B60205 --force \
+            --description "A pi-claude-code upstream change failed the Claude Cage checks"
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          pr=$(gh pr list --head "$BRANCH" --base main --state open --json url --jq '.[0].url // empty')
+          log=$(tail -c 6000 "$RUNNER_TEMP/checks.log" 2>/dev/null || true)
+          title="Claude Cage: pi-claude-code $SHORT failed the upstream checks"
+          body=$(printf 'pi-claude-code `%s` changed the files the Claude Cage guest installs and failed the deterministic checks.\n\n- Upstream changes: %s\n- Pull request: %s\n- Run: %s\n\nThe pinned revision is unchanged until this is fixed.\n\n<details><summary>Check output (tail)</summary>\n\n```\n%s\n```\n\n</details>\n' "$REVISION" "$COMPARE" "${pr:-none}" "$run" "$log")
+          issue=$(gh issue list --label "$LABEL" --state open --json number --jq '.[0].number // empty')
+          if [ -z "$issue" ]; then
+            gh issue create --title "$title" --label "$LABEL" --body "$body"
+          else
+            gh issue edit "$issue" --title "$title" --body "$body"
+            gh issue comment "$issue" --body "Still failing at pi-claude-code $SHORT: $run"
+          fi
+          exit 1

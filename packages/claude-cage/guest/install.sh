@@ -2,7 +2,6 @@
 set -euo pipefail
 umask 077
 
-revision=0665b571fe36e4faa894a57c20c2c0be047f3e11
 parent="$HOME/.local/share"
 destination="$parent/pi-claude-cage"
 units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
@@ -67,6 +66,8 @@ for file in service.mjs protocol.mjs package.json package-lock.json; do
   tar -xzOf "$work/guest.tar.gz" -- "$file" > "$stage/$file"
   test -s "$stage/$file"
 done
+revision=$(tar -xzOf "$work/guest.tar.gz" -- upstream.json | sed -n 's/^ *"revision": *"\([0-9a-f]\{40\}\)",\{0,1\} *$/\1/p')
+[[ $revision =~ ^[0-9a-f]{40}$ ]] || { printf 'upstream.json has no valid pinned revision\n' >&2; exit 1; }
 printf '%s\n' "$v2_marker" > "$stage/$marker"
 printf '%s\n' "$revision" > "$work/REVISION"
 

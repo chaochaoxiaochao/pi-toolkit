@@ -21,7 +21,7 @@ async function collect(stream, options) {
 }
 
 test("protocol v2 reads fragmented UTF-8 NDJSON and rejects an oversized logical frame", async () => {
-  assert.equal(PROTOCOL_VERSION, 2);
+  assert.equal(PROTOCOL_VERSION, 3);
   const stream = new PassThrough();
   const result = collect(stream, { maxBytes: 80 });
   const body = Buffer.from(`${JSON.stringify({ id: 1, text: "甲乙" })}\n`);

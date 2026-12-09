@@ -25,7 +25,8 @@ registerHooks({
 
 const { default: register } = await import("../extensions/claude-cage.ts");
 const { saveCatalog } = await import("../src/profile.ts");
-const { parseModels } = await import("../src/provider.ts");
+const { parseModels, ACCOUNT_LOGIN_MESSAGE } = await import("../src/provider.ts");
+const { blockedUpstream } = await import("../src/upstream-check.ts");
 const { normalizeContext, isRetryableAssistantError, retryAssistantCall } = await import("@earendil-works/pi-ai");
 
 const model = {
@@ -474,7 +475,7 @@ test("malformed startup or response data latches the connection fatal without re
 	}
 });
 
-test("setup probes, confirms, and sends only v2 guest files", async (t) => {
+test("setup probes, confirms, and sends only the guest files and upstream pin", async (t) => {
 	const { dir, operations } = await fakeProfile(t, { setup: true });
 	const declined = mount(dir, { confirm: async () => false });
 	await declined.command("setup");
@@ -482,6 +483,62 @@ test("setup probes, confirms, and sends only v2 guest files", async (t) => {
 	const confirmed = mount(dir, { confirm: async () => true });
 	await confirmed.command("setup");
 	const install = operations().find(({ phase }) => phase === "install");
-	assert.deepEqual(install.files.sort(), ["package-lock.json", "package.json", "protocol.mjs", "service.mjs"]);
+	assert.deepEqual(install.files.sort(), ["package-lock.json", "package.json", "protocol.mjs", "service.mjs", "upstream.json"]);
 	assert.match(confirmed.notifications.at(-1).message, /installed/);
+});
+
+test("status names the Cage account locked for this connection", async (t) => {
+	const { dir, operations } = await fakeProfile(t);
+	const app = mount(dir);
+	await app.command("status");
+	assert.match(app.notifications.at(-1).message, /^Claude Cage: Cage account 4067a4d286ebcffbed0b616d; CLI available/);
+	const proxy = operations().find(({ phase }) => phase === "proxy");
+	assert(proxy, "the service was launched through cage run --claude-account auto");
+	await app.shutdown();
+});
+
+test("an outdated or mismatched guest bridge asks for setup instead of the Claude login", async (t) => {
+	for (const [mode, pattern] of [
+		["old-protocol", /protocol 2, this package needs 3\. Run \/claude-cage-setup/],
+		["stale-upstream", /runs pi-claude-code 000000000000, this package pins [0-9a-f]{12}\. Run \/claude-cage-setup/],
+		["bad-account", /invalid Claude account/],
+	]) {
+		const { dir } = await fakeProfile(t, { mode });
+		const app = mount(dir);
+		await app.command("status");
+		assert.equal(app.notifications.at(-1).type, "error");
+		assert.match(app.notifications.at(-1).message, pattern);
+		await app.shutdown();
+	}
+});
+
+test("a logged-out guest account points to the Cage account panel, not claude auth login", async (t) => {
+	const { dir } = await fakeProfile(t);
+	saveCatalog(dir, JSON.parse(readFileSync(join(dir, "claude-cage.json"), "utf8")), [model]);
+	const app = mount(dir);
+	const result = await app.provider.streamSimple(app.provider.getModels()[0], normalizeContext({ messages: [user("logged out")] })).result();
+	assert.equal(result.errorMessage, ACCOUNT_LOGIN_MESSAGE);
+	assert.doesNotMatch(result.errorMessage, /auth login/);
+	await app.shutdown();
+});
+
+test("blocked upstream check reports open Issues, caches for six hours, and stays silent offline", async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "cage-upstream-check-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	let calls = 0;
+	const issue = { number: 7, title: "pi-claude-code abc123 failed", html_url: "https://github.com/chaochaoxiaochao/pi-toolkit/issues/7" };
+	const answer = (body, ok = true) => async (url, init) => {
+		calls++;
+		assert.match(url, /labels=claude-cage-upstream-blocked/);
+		assert(init.signal instanceof AbortSignal);
+		return { ok, json: async () => body };
+	};
+	assert.equal(await blockedUpstream(dir, { fetch: async () => { calls++; throw new Error("offline"); }, now: 0 }), undefined);
+	assert.equal(await blockedUpstream(dir, { fetch: answer({ message: "rate limited" }, false), now: 0 }), undefined);
+	assert.deepEqual(await blockedUpstream(dir, { fetch: answer([{ ...issue, number: 6, pull_request: {} }, issue]), now: 1 }),
+		{ number: 7, title: issue.title, url: issue.html_url });
+	assert.deepEqual(await blockedUpstream(dir, { fetch: answer([]), now: 2 }), { number: 7, title: issue.title, url: issue.html_url });
+	assert.equal(calls, 3);
+	assert.equal(await blockedUpstream(dir, { fetch: answer([]), now: 1 + 6 * 60 * 60_000 }), undefined);
+	assert.equal(calls, 4);
 });

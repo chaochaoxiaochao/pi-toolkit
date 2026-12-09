@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { chmodSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -10,7 +10,11 @@ import {
 
 const METADATA_TIMEOUT_MS = 25_000;
 const CLEANUP_TIMEOUT_MS = 10_000;
-const READY = JSON.stringify({ type: "ready", version: PROTOCOL_VERSION });
+const CLAUDE_SHIM = "/usr/local/lib/cage-claude-bin";
+
+export function readyLine({ accountId = null, upstreamRevision = null } = {}) {
+  return JSON.stringify({ type: "ready", version: PROTOCOL_VERSION, accountId, upstreamRevision });
+}
 
 function transcriptHash(messages) {
   return createHash("sha256").update(JSON.stringify(messages)).digest("hex");
@@ -100,6 +104,7 @@ export function createGuestService(upstream, options = {}) {
   const turnTimeoutMs = options.turnTimeoutMs ?? TURN_TIMEOUT_MS;
   const maxFrameBytes = options.maxFrameBytes ?? MAX_FRAME_BYTES;
   const sessionId = options.sessionId ?? randomUUID();
+  const ready = readyLine(options.ready);
   let committed;
   let active;
   let lastRequestId = 0;
@@ -207,7 +212,7 @@ export function createGuestService(upstream, options = {}) {
     get transcriptHash() { return committed?.hash; },
     async run(input, output) {
       if (stopped) throw new Error("Guest service cannot be restarted");
-      output.write(`${READY}\n`);
+      output.write(`${ready}\n`);
       try {
         for await (const frame of readFrames(input, { maxBytes: maxFrameBytes })) {
           if (!isRecord(frame)) throw new Error("Protocol request must be an object");
@@ -248,7 +253,35 @@ export function createGuestService(upstream, options = {}) {
   };
 }
 
+function installedRevision() {
+  try {
+    const revision = readFileSync(new URL("./upstream/REVISION", import.meta.url), "utf8").trim();
+    return /^[0-9a-f]{40}$/.test(revision) ? revision : null;
+  } catch {
+    return null;
+  }
+}
+
+// Cage's account launcher selects the Claude profile for this connection. Keep
+// exactly the variables of that profile and route `claude` through its shim.
+export function cageAccount(env = process.env, home = homedir()) {
+  const id = env.CAGE_CLAUDE_ACCOUNT_ID;
+  // Without registered accounts Cage runs Claude's default profile.
+  if (id === undefined) return { id: null, env: {} };
+  if (id !== "default" && !/^[0-9a-f]{24}$/.test(id)) throw new Error("Cage provided an invalid Claude account ID");
+  if (!/^[0-9a-f]{64}$/.test(env.CAGE_CLAUDE_SUBJECT ?? "")) throw new Error("Cage did not provide the Claude account identity");
+  const expected = id === "default" ? undefined : `${home}/.local/share/cage/claude-accounts/${id}/config`;
+  if (env.CLAUDE_CONFIG_DIR !== expected) throw new Error("CLAUDE_CONFIG_DIR does not match the Cage Claude account");
+  const kept = { CAGE_CLAUDE_ACCOUNT_ID: id, CAGE_CLAUDE_SUBJECT: env.CAGE_CLAUDE_SUBJECT };
+  if (expected) kept.CLAUDE_CONFIG_DIR = expected;
+  for (const name of ["CAGE_LOGIN_OWNER", "CAGE_ACCOUNT_BROWSER", "BROWSER", "TZ"]) {
+    if (env[name] !== undefined) kept[name] = env[name];
+  }
+  return { id, env: kept };
+}
+
 function configureCliEnvironment() {
+  const account = cageAccount();
   const conflicts = ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_FOUNDRY_API_KEY"]
     .filter((name) => process.env[name]);
   for (const backend of ["BEDROCK", "VERTEX", "FOUNDRY"]) {
@@ -261,7 +294,9 @@ function configureCliEnvironment() {
   const home = homedir();
   const env = {
     HOME: home,
-    PATH: [dirname(realpathSync(process.execPath)), `${home}/.local/bin`, "/usr/local/bin", "/usr/bin", "/bin"].join(":"),
+    PATH: [...(account.id ? [CLAUDE_SHIM] : []), dirname(realpathSync(process.execPath)), `${home}/.local/bin`,
+      "/usr/local/bin", "/usr/bin", "/bin"].join(":"),
+    ...account.env,
   };
   for (const name of [
     "USER", "LOGNAME", "LANG", "LC_ALL", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS",
@@ -272,6 +307,7 @@ function configureCliEnvironment() {
   }
   for (const name of Object.keys(process.env)) delete process.env[name];
   Object.assign(process.env, env);
+  return account.id;
 }
 
 async function main() {
@@ -281,11 +317,13 @@ async function main() {
   chmodSync(workingDirectory, 0o700);
   process.chdir(workingDirectory);
   try {
-    configureCliEnvironment();
+    const accountId = configureCliEnvironment();
     const [{ streamClaudeCode }, cli, { modelFromDiscovery }] = await Promise.all([
       import("./upstream/src/stream.ts"), import("./upstream/src/claude-cli.ts"), import("./upstream/src/model-catalog.ts"),
     ]);
-    const service = createGuestService({ ...cli, modelFromDiscovery, streamClaudeCode });
+    const service = createGuestService({ ...cli, modelFromDiscovery, streamClaudeCode }, {
+      ready: { accountId, upstreamRevision: installedRevision() },
+    });
     await service.run(process.stdin, process.stdout);
   } finally {
     process.chdir("/");

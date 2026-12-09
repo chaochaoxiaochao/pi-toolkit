@@ -63,10 +63,11 @@ export function loadCatalog(agentDir: string, profile: CageProfile): unknown {
 	}
 }
 
-export function saveCatalog(agentDir: string, profile: CageProfile, models: readonly object[]) {
+/** The models are cached with the Cage account that discovered them; any account's catalog seeds startup. */
+export function saveCatalog(agentDir: string, profile: CageProfile, models: readonly object[], accountId: string | null = null) {
 	const path = join(agentDir, "claude-cage-models.json");
 	const temp = `${path}.${randomUUID()}.tmp`;
-	const data = JSON.stringify({ profile: profileKey(profile), models });
+	const data = JSON.stringify({ profile: profileKey(profile), accountId, models });
 	if (Buffer.byteLength(data) > MAX_CATALOG_BYTES) throw new Error("The Cage model catalog is too large to cache");
 	try {
 		writeFileSync(temp, data, { mode: 0o600, flag: "wx" });

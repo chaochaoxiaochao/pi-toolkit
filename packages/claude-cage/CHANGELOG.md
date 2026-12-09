@@ -1,5 +1,10 @@
 ## Unreleased
 
+- Run /claude-cage-setup after updating: the guest bridge now speaks protocol v3 and reports its Cage account and pinned pi-claude-code revision.
+- Start each connection with `cage run --claude-account auto` (Cage 0.2.1-wired.2 or later), so Pi uses the same globally scheduled Cage Claude account as a Workbench Claude terminal, locked for the connection's lifetime.
+- Keep and validate the Cage account profile in the guest and route Claude Code through Cage's account shim; replace the misleading `claude auth login` hint with the Cage account panel.
+- Move the pinned pi-claude-code revision to `guest/upstream.json`, fail with a `/claude-cage-setup` instruction when the guest runs another revision or protocol, and record the discovering account in the model cache.
+- Add a daily upstream sync workflow that auto-merges passing pi-claude-code updates and files a `claude-cage-upstream-blocked` Issue on failure; Pi warns once at startup while such an Issue is open.
 - Show Claude Code five-hour plan-limit failures with their reported reset time instead of the generic retry-suppression error.
 
 ## 2026-11-25 - v0.3.0

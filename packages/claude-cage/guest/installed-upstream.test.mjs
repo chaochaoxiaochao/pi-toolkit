@@ -63,7 +63,8 @@ test("installed stdio service preserves pinned upstream replay, billing, relay, 
   child.stderr.on("data", (chunk) => { stderr += chunk; });
   t.after(() => child.kill("SIGKILL"));
   const frames = readFrames(child.stdout)[Symbol.asyncIterator]();
-  assert.deepEqual((await frames.next()).value, { type: "ready", version: 2 }, stderr);
+  const revision = (await readFile(join(installed, "upstream/REVISION"), "utf8")).trim();
+  assert.deepEqual((await frames.next()).value, { type: "ready", version: 3, accountId: null, upstreamRevision: revision }, stderr);
   let id = 0;
 
   async function request(frame, onFrame) {

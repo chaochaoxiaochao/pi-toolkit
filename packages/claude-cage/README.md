@@ -50,7 +50,7 @@ Requirements:
 
 - Host Pi 1.6.0 or later.
 - Host Node.js 22.19 or later and a POSIX environment with `tar`.
-- An initialized, already-running Cage Linux VM.
+- An initialized, already-running Cage Linux VM, with Cage 0.2.1-wired.2 or later (`cage run --claude-account`) and its Workbench running.
 - Guest Node.js 22.19 or later, npm, Git, and official Claude Code.
 
 Install the standalone package:
@@ -65,7 +65,7 @@ Create `~/.pi/agent/claude-cage.json`, or the equivalent file in your custom Pi 
 
 ```json
 {
-  "executable": "/home/alex/.local/opt/claude-cage-wired/0.2.0-wired.1/cage",
+  "executable": "/home/alex/.local/opt/claude-cage-wired/0.2.1-wired.2/cage",
   "config": "/home/alex/.claude-cage-wired/config.json",
   "servicePath": "/home/guest/.local/share/pi-claude-cage/service.mjs"
 }
@@ -93,7 +93,7 @@ In Pi:
 
 Setup probes the guest and asks for confirmation before it downloads the pinned adapter and installs the stdio service. It does not log in or run a model. A marked v1 installation is stopped and replaced automatically. Unknown, unmarked, foreign, or symlinked destinations fail closed. Fresh v2 setup does not require systemd.
 
-Pi startup does not install files, inspect login, or discover models. `/claude-cage-status` checks the guest CLI and login. `/claude-cage-status models` explicitly requests the catalog and can contact Claude services. Sign in with official Claude Code inside the guest, not with Pi `/login`.
+Pi startup does not install files, inspect login, or discover models. `/claude-cage-status` names the Cage account in use and checks the guest CLI and its login. `/claude-cage-status models` explicitly requests the catalog and can contact Claude services. Sign in through the Cage Workbench account panel, not with Pi `/login` or a bare `claude auth login` in the guest.
 
 ## Runtime and failure behavior
 
@@ -105,7 +105,11 @@ Pi startup does not install files, inspect login, or discover models. `/claude-c
 - A real model turn, status request, model discovery, or setup operation preempts an active Pi cache-warming turn before it enters the sequential guest request path.
 - A malformed protocol, transcript hash mismatch, unexpected process loss, or uncertain outcome closes the connection. Pi shows a red error beginning `Claude Cage connection failed and is closed.` Run `/reload` before using the provider again. The bridge does not reconnect or replay an uncertain request.
 
-The service uses the guest user's Claude login and egress. It does not copy credentials from the host, switch accounts, or select account-specific routes. A disconnected request might already be billed. The bridge does not retry it through another account or provider.
+## Claude accounts
+
+The connection starts through `cage run --claude-account auto`, the same account selection as a new Claude terminal in the Cage Workbench. Cage picks an account from its global pool (balanced or sequential scheduling; a single registered account is used even when it is not enrolled in scheduling) and runs the service with that account's profile, `claude` shim, and account network route. The account stays locked for the life of the connection: it counts as busy in Cage until the connection closes, and it never changes mid-session. `/reload` or a new Pi runtime asks Cage again. Without registered Workbench accounts, Claude Code uses the guest user's default profile.
+
+The bridge does not copy credentials from the host. A disconnected request might already be billed. The bridge does not retry it through another account or provider.
 
 ## Update and removal
 
@@ -115,9 +119,11 @@ Update the host package, reload Pi, and deploy the matching guest service:
 pi update npm:@maxiaochao/pi-claude-cage
 ```
 
-Then run `/reload` and confirmed `/claude-cage-setup` while no Cage turn is active. The host update alone does not modify guest files. Protocol mismatches fail instead of falling back.
+Then run `/reload` and confirmed `/claude-cage-setup` while no Cage turn is active. The host update alone does not modify guest files. When a release changes the guest, its changelog entry, shown by Pi's extension update notice, says to run `/claude-cage-setup`. A guest with another protocol version or `pi-claude-code` revision fails at connection start with the same instruction instead of falling back.
 
-The installer pins an exact `pi-claude-code` Git revision. The installed revision is recorded in `~/.local/share/pi-claude-cage/upstream/REVISION` inside the VM. The official Claude Code CLI is separate; this package does not install or update it.
+The pinned `pi-claude-code` revision lives in `guest/upstream.json`; the installer, the host handshake, and the tests read it from there. The installed revision is recorded in `~/.local/share/pi-claude-cage/upstream/REVISION` inside the VM. The official Claude Code CLI is separate; this package does not install or update it.
+
+`pi-claude-code` publishes no releases. A daily GitHub Action in this repository pins a new upstream revision when its `src/` or `LICENSE` changes, runs the deterministic checks (no model or account), and squash-merges a passing update; a new npm release still ships it. A failing update stays open and is recorded in one Issue labelled `claude-cage-upstream-blocked`. At Pi startup the extension checks GitHub for such an Issue (3-second timeout, cached for six hours, silent offline) and shows one warning per Pi process.
 
 The stdio service exits when its owning Pi runtime closes or reloads. There is no v2 daemon to stop. To remove the guest files, first close all Pi and Herdr runtimes that use the profile, then remove `~/.local/share/pi-claude-cage` inside the VM.
 

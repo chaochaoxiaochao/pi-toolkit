@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const installer = join(here, "install.sh");
-const revision = "0665b571fe36e4faa894a57c20c2c0be047f3e11";
+const { revision } = JSON.parse(readFileSync(join(here, "upstream.json"), "utf8"));
 
 function script(path, content) {
   writeFileSync(path, `#!/bin/sh\nset -eu\n${content}\n`, { mode: 0o700 });
@@ -44,7 +44,7 @@ case "$1" in
 esac`);
   script(join(bin, "systemctl"), `printf '%s\\n' "$*" >> '${systemctlLog}'
 if [ "\${SYSTEMCTL_FAIL-}" = 1 ]; then exit 1; fi`);
-  const archive = execFileSync("tar", ["-C", here, "-czf", "-", "--", "service.mjs", "protocol.mjs", "package.json", "package-lock.json"]);
+  const archive = execFileSync("tar", ["-C", here, "-czf", "-", "--", "service.mjs", "protocol.mjs", "package.json", "package-lock.json", "upstream.json"]);
   return { root, home, bin, archive, systemctlLog };
 }
 

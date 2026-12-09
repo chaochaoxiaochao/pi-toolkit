@@ -3,14 +3,24 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 import { pathToFileURL } from "node:url";
-import { createGuestService } from "../guest/service.mjs";
-import { PROTOCOL_VERSION, readFrames, writeFrame } from "../guest/protocol.mjs";
+import { createGuestService, readyLine } from "../guest/service.mjs";
+import { readFrames, writeFrame } from "../guest/protocol.mjs";
 
 const { CLAUDE_CAGE_CONFIG } = process.env;
 const profile = JSON.parse(readFileSync(CLAUDE_CAGE_CONFIG, "utf8"));
 assert(!process.env.ANTHROPIC_API_KEY && !process.env.TEST_HOST_SECRET);
-const args = process.argv.slice(2);
+const launched = process.argv.slice(2);
+const account = launched[1] === "--claude-account";
+const args = account ? [launched[0], ...launched.slice(3)] : launched;
 assert.deepEqual(args.slice(0, 4), ["run", "--workdir", "/tmp", "--"]);
+assert.equal(account, args[4] !== "bash", "only the service connection takes a Cage account");
+if (account) assert.equal(launched[2], "auto");
+const { revision } = JSON.parse(readFileSync(new URL("../guest/upstream.json", import.meta.url), "utf8"));
+const ready = {
+  accountId: profile.mode === "bad-account" ? "../etc" : "4067a4d286ebcffbed0b616d",
+  upstreamRevision: profile.mode === "stale-upstream" ? "0".repeat(40) : revision,
+};
+const readyText = profile.mode === "old-protocol" ? JSON.stringify({ type: "ready", version: 2 }) : readyLine(ready);
 const log = (operation) => appendFileSync(profile.log, `${JSON.stringify({ config: CLAUDE_CAGE_CONFIG, ...operation })}\n`);
 
 process.stdout.write("Cage entered the configured VM\n");
@@ -48,20 +58,23 @@ if (args[4] === "bash") {
       }
     }
     process.exit(0);
+  } else if (["old-protocol", "stale-upstream", "bad-account"].includes(profile.mode)) {
+    process.stdout.write(`${readyText}\n`);
+    for await (const _ of process.stdin) assert.fail("Host wrote after a rejected ready line");
   } else if (profile.mode === "disconnect") {
-    process.stdout.write(`${JSON.stringify({ type: "ready", version: PROTOCOL_VERSION })}\n`);
+    process.stdout.write(`${readyText}\n`);
     const iterator = readFrames(process.stdin)[Symbol.asyncIterator]();
     await iterator.next();
     process.stderr.write("connection disappeared\n");
     process.exit(1);
   } else if (profile.mode === "wrong-id") {
-    process.stdout.write(`${JSON.stringify({ type: "ready", version: PROTOCOL_VERSION })}\n`);
+    process.stdout.write(`${readyText}\n`);
     const iterator = readFrames(process.stdin)[Symbol.asyncIterator]();
     await iterator.next();
     await writeFrame(process.stdout, { id: 999, type: "value", value: null });
     process.exit(0);
   } else if (profile.mode === "turn-error") {
-    process.stdout.write(`${JSON.stringify({ type: "ready", version: PROTOCOL_VERSION })}\n`);
+    process.stdout.write(`${readyText}\n`);
     const iterator = readFrames(process.stdin)[Symbol.asyncIterator]();
     const request = (await iterator.next()).value;
     await writeFrame(process.stdout, { id: request.id, type: "error", fatal: false, message: "connection closed: 503" });
@@ -119,6 +132,11 @@ if (args[4] === "bash") {
           yield { type: "error", reason: "error", error: { ...output, stopReason: "error", errorMessage: "rate limit; 429; prompt is too long" } };
           return;
         }
+        if (context.messages.at(-1).content === "logged out") {
+          yield { type: "error", reason: "error", error: { ...output, stopReason: "error",
+            errorMessage: "Claude Code is installed but not logged in. Run `claude auth login`" } };
+          return;
+        }
         if (context.messages.at(-1).content === "five-hour usage limit") {
           yield {
             type: "error", reason: "error", error: {
@@ -149,7 +167,7 @@ if (args[4] === "bash") {
         }
       },
       async closeClaudeProcesses(sessionId) { log({ phase: "closed", sessionId: sessionId ?? "all" }); },
-    });
+    }, { ready });
     const serviceInput = new PassThrough();
     const relay = (async () => {
       try {

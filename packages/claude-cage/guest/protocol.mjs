@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 export const MAX_FRAME_BYTES = 256 * 1024 * 1024;
 export const FRAME_WRITE_BYTES = 1024 * 1024;
 export const TURN_TIMEOUT_MS = 20 * 60_000;

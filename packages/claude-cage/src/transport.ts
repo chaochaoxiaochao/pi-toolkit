@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createHash } from "node:crypto";
-import { accessSync, constants, statSync } from "node:fs";
+import { accessSync, constants, readFileSync, statSync } from "node:fs";
 import { finished } from "node:stream/promises";
 import { dirname, join } from "node:path";
 import {
@@ -10,10 +10,12 @@ import {
 import type { CageProfile } from "./profile.ts";
 
 const MAX_PREAMBLE_BYTES = 128 * 1024;
-const STARTUP_MS = 10_000;
+// Includes Cage's account allocation, which may read quotas from the guest.
+const STARTUP_MS = 25_000;
 const METADATA_MS = 35_000;
 const CLEANUP_MS = 12_000;
-const READY = JSON.stringify({ type: "ready", version: PROTOCOL_VERSION });
+export const UPSTREAM_REVISION: string = JSON.parse(readFileSync(new URL("../guest/upstream.json", import.meta.url), "utf8")).revision;
+const SETUP_HINT = "Run /claude-cage-setup, then /reload.";
 const FATAL_PREFIX = "Claude Cage connection failed and is closed.";
 const RELOAD_SUFFIX = "Run /reload before using Claude Cage again.";
 
@@ -32,6 +34,26 @@ export type RequestOptions = {
 type TranscriptBase = { hash: string; digests: string[] };
 
 type Remaining = AsyncIterable<Buffer>;
+
+export type ReadyInfo = { accountId: string | null; upstreamRevision: string };
+
+function readyInfo(line: string): ReadyInfo | undefined {
+	let value: unknown;
+	try { value = JSON.parse(line); } catch { return; }
+	if (!isProtocolRecord(value) || value.type !== "ready") return;
+	if (value.version !== PROTOCOL_VERSION) {
+		throw new Error(`The Cage guest bridge speaks protocol ${String(value.version)}, this package needs ${PROTOCOL_VERSION}. ${SETUP_HINT}`);
+	}
+	if (value.upstreamRevision !== UPSTREAM_REVISION) {
+		throw new Error(`The Cage guest bridge runs pi-claude-code ${String(value.upstreamRevision).slice(0, 12)}, ` +
+			`this package pins ${UPSTREAM_REVISION.slice(0, 12)}. ${SETUP_HINT}`);
+	}
+	const { accountId } = value;
+	if (accountId !== null && (typeof accountId !== "string" || !/^(default|[0-9a-f]{24})$/.test(accountId))) {
+		throw new Error("Cage guest reported an invalid Claude account");
+	}
+	return { accountId, upstreamRevision: value.upstreamRevision };
+}
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
 	return isProtocolRecord(value);
@@ -80,7 +102,7 @@ function launchService(profile: CageProfile): ChildProcessWithoutNullStreams {
 		"env", "-u", "NODE_OPTIONS", "-u", "NODE_PATH", "-u", "LD_PRELOAD", "-u", "LD_LIBRARY_PATH", "-u", "LD_AUDIT",
 		nodePath, "--experimental-transform-types", profile.servicePath, "--stdio",
 	];
-	return spawn(profile.executable, ["run", "--workdir", "/tmp", "--", ...command], {
+	return spawn(profile.executable, ["run", "--claude-account", "auto", "--workdir", "/tmp", "--", ...command], {
 		env: hostEnvironment(profile), cwd: "/tmp", stdio: ["pipe", "pipe", "pipe"],
 	});
 }
@@ -129,7 +151,7 @@ async function stopChild(child: ChildProcessWithoutNullStreams, closed: Promise<
 	await waitForExit(closed, 1_000);
 }
 
-async function readyStream(child: ChildProcessWithoutNullStreams, signal: AbortSignal): Promise<Remaining> {
+async function readyStream(child: ChildProcessWithoutNullStreams, signal: AbortSignal): Promise<{ ready: ReadyInfo; stream: Remaining }> {
 	const iterator = child.stdout[Symbol.asyncIterator]();
 	let pending = Buffer.alloc(0);
 	let consumedBytes = 0;
@@ -145,15 +167,19 @@ async function readyStream(child: ChildProcessWithoutNullStreams, signal: AbortS
 			pending = pending.subarray(newline + 1);
 			consumedBytes += newline + 1;
 			if (consumedBytes > MAX_PREAMBLE_BYTES) throw new Error("Cage service preamble is too large");
-			if (line !== READY) continue;
+			const ready = readyInfo(line);
+			if (!ready) continue;
 			return {
-				async *[Symbol.asyncIterator]() {
-					if (pending.length) yield pending;
-					for (;;) {
-						const item = await iterator.next();
-						if (item.done) return;
-						yield item.value;
-					}
+				ready,
+				stream: {
+					async *[Symbol.asyncIterator]() {
+						if (pending.length) yield pending;
+						for (;;) {
+							const item = await iterator.next();
+							if (item.done) return;
+							yield item.value;
+						}
+					},
 				},
 			};
 		}
@@ -180,6 +206,7 @@ export class CageConnection {
 	#fatal?: Error;
 	#nextId = 0;
 	#base?: TranscriptBase;
+	#ready?: ReadyInfo;
 	#launch: (profile: CageProfile) => ChildProcessWithoutNullStreams;
 
 	constructor(profile: CageProfile, options: { launch?: (profile: CageProfile) => ChildProcessWithoutNullStreams } = {}) {
@@ -189,6 +216,8 @@ export class CageConnection {
 
 	get state() { return this.#state; }
 	get fatalError() { return this.#fatal; }
+	/** The Claude account Cage locked for this connection; undefined until it starts. */
+	get accountId() { return this.#ready?.accountId; }
 
 	async #start() {
 		if (this.#state === "fatal") throw this.#fatal;
@@ -197,13 +226,13 @@ export class CageConnection {
 		this.#state = "starting";
 		const failure = new AbortController();
 		this.#failure = failure;
-		let hasStderr = false;
+		let stderr = "";
 		try {
 			const child = this.#launch(this.#profile);
 			this.#child = child;
 			this.#closed = new Promise((resolve) => child.once("close", resolve));
 			child.stdin.on("error", () => {});
-			child.stderr.on("data", () => { hasStderr = true; });
+			child.stderr.on("data", (chunk: Buffer) => { if (stderr.length < 2048) stderr += chunk.toString("utf8"); });
 			child.stderr.on("error", () => {});
 			child.on("error", () => failure.abort(new Error("Could not launch the configured Cage executable")));
 			child.once("close", (code) => {
@@ -212,13 +241,15 @@ export class CageConnection {
 				}
 			});
 			const startup = AbortSignal.any([failure.signal, AbortSignal.timeout(STARTUP_MS)]);
-			const stream = await readyStream(child, startup);
+			const { ready, stream } = await readyStream(child, startup);
 			failure.signal.throwIfAborted();
+			this.#ready = ready;
 			this.#frames = readFrames(stream, { maxBytes: MAX_FRAME_BYTES })[Symbol.asyncIterator]();
 			this.#state = "idle";
 		} catch (error) {
 			const detail = error instanceof Error ? error.message : "Cage service startup failed";
-			await this.#becomeFatal(new Error(hasStderr ? `${detail} (Cage wrote to stderr)` : detail));
+			const excerpt = stderr.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/\s+/g, " ").trim().slice(0, 400);
+			await this.#becomeFatal(new Error(excerpt ? `${detail} (Cage: ${excerpt})` : detail));
 			throw this.#fatal;
 		}
 	}
@@ -364,6 +395,7 @@ export class CageConnection {
 		this.#frames = undefined;
 		this.#failure = undefined;
 		this.#base = undefined;
+		this.#ready = undefined;
 	}
 
 	finishSetup() {

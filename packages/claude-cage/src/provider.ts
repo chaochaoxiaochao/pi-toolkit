@@ -147,6 +147,11 @@ function fiveHourLimitMessage(detail: string): string | undefined {
 		: "Claude Cage: Claude's 5-hour usage allowance is exhausted. Wait for the usage window to reset before sending another request.";
 }
 
+// pi-claude-code tells a bare CLI user to log in. Under Cage the login belongs
+// to the Workbench account that was locked when this connection started.
+export const ACCOUNT_LOGIN_MESSAGE = "Claude Cage: the Cage Claude account selected for this session is not signed in. " +
+	"Check it in the Cage Workbench account panel, then run /reload.";
+
 function safeFailure(message: AssistantMessage, detail: string, aborted: boolean): AssistantMessage {
 	const safeDetail = detail.slice(0, 800).replace(/[\x00-\x1f\x7f]/g, " ").trim() || "request failed";
 	const result: AssistantMessage = {
@@ -156,6 +161,10 @@ function safeFailure(message: AssistantMessage, detail: string, aborted: boolean
 	};
 	if (isFatalConnectionError(detail)) {
 		result.errorMessage = detail;
+		return result;
+	}
+	if (!aborted && /claude auth login|not logged in/i.test(safeDetail)) {
+		result.errorMessage = ACCOUNT_LOGIN_MESSAGE;
 		return result;
 	}
 	const planLimit = !aborted ? fiveHourLimitMessage(safeDetail) : undefined;
@@ -337,6 +346,7 @@ export function createCageProvider(profile: CageProfile | undefined, profileErro
 			}
 		},
 		get connectionState() { return connection?.state ?? "unavailable"; },
+		get accountId() { return connection?.accountId; },
 		signal: lifecycle.signal,
 		shutdown() {
 			shutdown ??= (async () => {

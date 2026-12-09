@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import test from "node:test";
-import { createGuestService } from "./service.mjs";
+import { cageAccount, createGuestService } from "./service.mjs";
 import { createAssistantEventAssembler, readFrames, writeFrame } from "./protocol.mjs";
 
 const usage = {
@@ -67,7 +67,7 @@ async function start(upstream, options) {
   const service = createGuestService(upstream, options);
   const running = service.run(input, output);
   const frames = readFrames(output)[Symbol.asyncIterator]();
-  assert.deepEqual((await frames.next()).value, { type: "ready", version: 2 });
+  assert.deepEqual((await frames.next()).value, { type: "ready", version: 3, accountId: null, upstreamRevision: null });
   return { input, output, service, frames, running };
 }
 
@@ -192,4 +192,24 @@ test("turn timeout closes its worker and returns a nonfatal operation error", as
   assert(upstream.closes.includes("session"));
   io.input.end();
   await io.running;
+});
+
+test("guest keeps only a consistent Cage account profile", () => {
+  const id = "4067a4d286ebcffbed0b616d";
+  const subject = "a".repeat(64);
+  const home = "/home/guest";
+  const config = `${home}/.local/share/cage/claude-accounts/${id}/config`;
+  assert.deepEqual(cageAccount({ CLAUDE_CONFIG_DIR: "/elsewhere" }, home), { id: null, env: {} });
+  assert.deepEqual(cageAccount({ CAGE_CLAUDE_ACCOUNT_ID: id, CAGE_CLAUDE_SUBJECT: subject, CLAUDE_CONFIG_DIR: config,
+    CAGE_LOGIN_OWNER: id, ANTHROPIC_API_KEY: "leak" }, home), {
+    id, env: { CAGE_CLAUDE_ACCOUNT_ID: id, CAGE_CLAUDE_SUBJECT: subject, CLAUDE_CONFIG_DIR: config, CAGE_LOGIN_OWNER: id },
+  });
+  assert.deepEqual(cageAccount({ CAGE_CLAUDE_ACCOUNT_ID: "default", CAGE_CLAUDE_SUBJECT: subject }, home),
+    { id: "default", env: { CAGE_CLAUDE_ACCOUNT_ID: "default", CAGE_CLAUDE_SUBJECT: subject } });
+  for (const env of [
+    { CAGE_CLAUDE_ACCOUNT_ID: "../x", CAGE_CLAUDE_SUBJECT: subject },
+    { CAGE_CLAUDE_ACCOUNT_ID: id, CLAUDE_CONFIG_DIR: config },
+    { CAGE_CLAUDE_ACCOUNT_ID: id, CAGE_CLAUDE_SUBJECT: subject, CLAUDE_CONFIG_DIR: `${home}/.claude` },
+    { CAGE_CLAUDE_ACCOUNT_ID: "default", CAGE_CLAUDE_SUBJECT: subject, CLAUDE_CONFIG_DIR: config },
+  ]) assert.throws(() => cageAccount(env, home));
 });

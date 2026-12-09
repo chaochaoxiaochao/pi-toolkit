@@ -25,6 +25,9 @@ The commands above use no real Claude account or model request. Separately autho
 - Safe model projection: one-hour prompt-cache metadata is retained only for adaptive-thinking models; unsafe or unknown models do not enable Pi warming.
 - Environment-selected long retention, explicit disabled-cache requests, warming usage with a large cache read and no large rewrite, and preemption by real turns, status/model requests, and setup.
 - Fresh v2 installation safety, marker-owned v1 replacement, foreign/symlink refusal, and old-daemon stop failure before deletion.
+- Launch through `cage run --claude-account auto` (setup steps take no account), the v3 ready line with the locked account, refusal of an old protocol, another pinned upstream revision, or an invalid account with a `/claude-cage-setup` instruction, and guest account-environment validation.
+- A logged-out guest account reports the Cage account panel instead of `claude auth login`.
+- The blocked-upstream Issue check: open labelled Issues only, six-hour cache, silent on network or API failure.
 
 `npm run load-test` loads the production extension in Pi without opening Cage or contacting Claude.
 
@@ -87,3 +90,7 @@ node scripts/pack-package.mjs . --dry-run
 ```
 
 Inspect `docs/package-media-gallery.html` after media capture. The package screenshot and GIF use the deterministic mock model. Real login, account policy, billing, and egress require a separately authorized live acceptance and are not part of these gates.
+
+## Upstream tracking
+
+`.github/workflows/claude-cage-upstream.yml` runs daily and on demand. `scripts/check-claude-cage-upstream.mjs detect` compares `pi-claude-code` HEAD with `guest/upstream.json`; it ignores changes outside `src/` and `LICENSE` and keeps a pin that already contains HEAD. On a change, the workflow pins HEAD in the rolling `claude-cage-upstream` PR and runs `npm test`, `npm run test:upstream`, `npm run load-test`, and the pack dry-run. It squash-merges on success and closes any `claude-cage-upstream-blocked` Issue; on failure it creates or updates that Issue. It never publishes to npm.

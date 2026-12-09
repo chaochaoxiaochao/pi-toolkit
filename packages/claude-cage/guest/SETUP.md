@@ -11,7 +11,7 @@ The host setup command sends an archive containing these root-level regular file
 ```sh
 guest=packages/claude-cage/guest
 tar -C "$guest" -czf /tmp/pi-claude-cage-guest.tar.gz \
-  service.mjs protocol.mjs package.json package-lock.json
+  service.mjs protocol.mjs package.json package-lock.json upstream.json
 CLAUDE_CAGE_CONFIG=/absolute/host/config.json \
   /absolute/host/cage run --workdir /tmp -- \
   bash -c "$(<"$guest/install.sh")" \
@@ -30,13 +30,13 @@ When the destination has the exact v1 installation marker, the installer:
 
 A failed old-service stop leaves the v1 installation in place. Unknown or foreign paths fail before deletion. V2 installs no user units and does not use `~/.config/pi-claude-cage/environment`.
 
-Setup fetches revision `0665b571fe36e4faa894a57c20c2c0be047f3e11` and installs the locked `@earendil-works/pi-ai@1.6.0` dependency tree with scripts disabled. The revision is the exact head of upstream PR #41 and is based directly on the previous pin `d5b5e04c314d3452d357174d16d10dda34daa2d2`. It caps outgoing requests at four `cache_control` blocks. Upstream `src/` and `LICENSE` are copied unmodified into `upstream/`. The service loads TypeScript with the installed Node symlink and `--experimental-transform-types`.
+Setup fetches the revision pinned in `upstream.json`, currently `0665b571fe36e4faa894a57c20c2c0be047f3e11`, records it in `upstream/REVISION`, and installs the locked `@earendil-works/pi-ai@1.6.0` dependency tree with scripts disabled. The revision is the exact head of upstream PR #41 and is based directly on the previous pin `d5b5e04c314d3452d357174d16d10dda34daa2d2`. It caps outgoing requests at four `cache_control` blocks. Upstream `src/` and `LICENSE` are copied unmodified into `upstream/`. The service loads TypeScript with the installed Node symlink and `--experimental-transform-types`.
 
 ## Claude account policy
 
-Review the upstream adapter and current Claude Code terms before connecting an account. Sign in with official Claude Code inside the guest. The bridge does not copy credentials, select an account, switch accounts, or enable usage credits.
+Review the upstream adapter and current Claude Code terms before connecting an account. Sign in through the Cage Workbench account panel. The bridge does not copy credentials, switch accounts, or enable usage credits; Cage selects the account when the connection starts.
 
-The service finds `claude` beside Node, in `~/.local/bin`, or on the standard path. Use official Claude configuration under `~/.claude`. V2 intentionally has no bridge-specific command or environment override file. Conflicting Anthropic auth or alternate backend variables are rejected or removed before Claude Code starts.
+`cage run --claude-account auto` sets `CAGE_CLAUDE_ACCOUNT_ID`, `CAGE_CLAUDE_SUBJECT`, and, for a managed account, `CLAUDE_CONFIG_DIR=$HOME/.local/share/cage/claude-accounts/<id>/config`. The service keeps only these account variables (plus Cage's login-owner, browser, and timezone variables), rejects a `CLAUDE_CONFIG_DIR` that does not match the account, and puts Cage's `claude` shim (`/usr/local/lib/cage-claude-bin`) first on `PATH`, so every Claude Code process verifies the account identity like a Workbench terminal. Without an account, the service finds `claude` beside Node, in `~/.local/bin`, or on the standard path and uses the default `~/.claude` profile. V2 intentionally has no bridge-specific command or environment override file. Conflicting Anthropic auth or alternate backend variables are rejected or removed before Claude Code starts.
 
 The bridge preserves the upstream billing guard. It can report usage-credit charging after Claude has processed a request. It cannot guarantee that a disconnected request was not billed.
 
@@ -46,14 +46,14 @@ Each Pi runtime launches one service lazily:
 
 ```sh
 CLAUDE_CAGE_CONFIG=/absolute/host/config.json \
-  /absolute/host/cage run --workdir /tmp -- \
+  /absolute/host/cage run --claude-account auto --workdir /tmp -- \
   env -u NODE_OPTIONS -u NODE_PATH -u LD_PRELOAD -u LD_LIBRARY_PATH -u LD_AUDIT \
   /home/guest/.local/share/pi-claude-cage/node \
   --experimental-transform-types \
   /home/guest/.local/share/pi-claude-cage/service.mjs --stdio
 ```
 
-The guest emits `{"type":"ready","version":2}` after any Cage preamble. The host then uses bounded UTF-8 NDJSON frames over the same stdin and stdout. Only one operation can be active. Request IDs are increasing positive integers.
+The guest emits `{"type":"ready","version":3,"accountId":"<id>|default|null","upstreamRevision":"<40 hex>"}` after any Cage preamble. The host requires its own protocol version and the revision in `upstream.json`; otherwise it asks for `/claude-cage-setup`. The host then uses bounded UTF-8 NDJSON frames over the same stdin and stdout. Only one operation can be active. Request IDs are increasing positive integers.
 
 | Operation | Request | Terminal response |
 | --- | --- | --- |

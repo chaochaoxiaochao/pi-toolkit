@@ -3,9 +3,17 @@ import { loadCatalog, loadProfile, saveCatalog, type CageProfile } from "../src/
 import { createCageProvider, parseModels, PROVIDER_ID } from "../src/provider.ts";
 import { checkGuest, installGuest } from "../src/setup.ts";
 import { isFatalConnectionError, isRecord } from "../src/transport.ts";
+import { blockedUpstream } from "../src/upstream-check.ts";
+
+// /reload evaluates this module again; the warning belongs to the Pi process.
+const UPSTREAM_WARNED = Symbol.for("pi-claude-cage.upstream-warned");
 
 function diagnostic(error: unknown): string {
 	return error instanceof Error ? error.message.slice(0, 800).replace(/[\x00-\x1f\x7f]/g, " ") : "Unknown failure";
+}
+
+function accountLabel(accountId: string | null | undefined) {
+	return accountId ? `Cage account ${accountId === "default" ? "default profile" : accountId}` : "Cage default Claude profile (no Workbench account)";
 }
 
 function commandFailure(prefix: string, error: unknown) {
@@ -57,8 +65,8 @@ export default function claudeCage(pi: ExtensionAPI) {
 					if (result.errors.has(PROVIDER_ID)) throw result.errors.get(PROVIDER_ID);
 					bridge.signal.throwIfAborted();
 					let warning = "";
-					try { saveCatalog(agentDir, profile, models); } catch (error) { warning = ` ${diagnostic(error)}`; }
-					ctx.ui.notify(`Claude Cage: ${models.length} models available in /model.${warning}`, warning ? "warning" : "info");
+					try { saveCatalog(agentDir, profile, models, bridge.accountId ?? null); } catch (error) { warning = ` ${diagnostic(error)}`; }
+					ctx.ui.notify(`Claude Cage: ${models.length} models available in /model (${accountLabel(bridge.accountId)}).${warning}`, warning ? "warning" : "info");
 					return;
 				}
 				const status = await bridge.request({ op: "status" }, { signal: bridge.signal });
@@ -66,7 +74,7 @@ export default function claudeCage(pi: ExtensionAPI) {
 					(status.plan !== null && (typeof status.plan !== "string" || !/^[a-zA-Z0-9 _-]{1,48}$/.test(status.plan)))) {
 					throw new Error("Invalid status from the Cage guest");
 				}
-				ctx.ui.notify(`Claude Cage: CLI ${status.available ? "available" : "missing"}; ` +
+				ctx.ui.notify(`Claude Cage: ${accountLabel(bridge.accountId)}; CLI ${status.available ? "available" : "missing"}; ` +
 					`login ${status.loggedIn ? "present" : "missing"}; subscription ${status.subscription ? (status.plan ?? "present") : "not detected"}.`,
 					status.available && status.loggedIn && status.subscription ? "info" : "warning");
 			} catch (error) {
@@ -111,6 +119,15 @@ export default function claudeCage(pi: ExtensionAPI) {
 				busy = false;
 			}
 		},
+	});
+
+	pi.on("session_start", (_event, ctx) => {
+		const state = globalThis as { [UPSTREAM_WARNED]?: boolean };
+		if (state[UPSTREAM_WARNED]) return;
+		state[UPSTREAM_WARNED] = true;
+		void blockedUpstream(agentDir).then((issue) => {
+			if (issue) ctx.ui.notify(`Claude Cage: an automatic pi-claude-code upstream update failed its checks and is waiting for a fix (#${issue.number} ${issue.title}). ${issue.url}`, "warning");
+		}, () => {});
 	});
 
 	pi.on("session_shutdown", async (_event, ctx) => {
