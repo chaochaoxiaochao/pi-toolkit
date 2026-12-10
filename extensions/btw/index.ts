@@ -24,17 +24,18 @@ import {
 	type OverlayHandle,
 	type TUI,
 } from "@earendil-works/pi-tui";
+import { readFileSync } from "node:fs";
 import { clampBtwScrollTop, getBtwPageScrollSize } from "./scroll.ts";
 
 const BTW_ENTRY_TYPE = "btw-thread-entry";
 const BTW_RESET_TYPE = "btw-thread-reset";
 
-const BTW_SYSTEM_PROMPT = [
-	"You are BTW, a side-channel assistant embedded in the user's coding agent.",
-	"You have access to the main conversation context — use it to give informed answers.",
-	"Help with focused questions, planning, and quick explorations.",
-	"Be direct and practical.",
-].join(" ");
+const BTW_TOOLS = ["read", "grep", "find", "ls"];
+const BTW_PROMPT_TEMPLATE = readFileSync(new URL("./prompt.md", import.meta.url), "utf8").trim();
+if (!BTW_PROMPT_TEMPLATE.includes("{{tools}}")) {
+	throw new Error("extensions/btw/prompt.md must contain the {{tools}} placeholder.");
+}
+const BTW_SYSTEM_PROMPT = BTW_PROMPT_TEMPLATE.replace("{{tools}}", BTW_TOOLS.join(", "));
 
 const BTW_SUMMARY_PROMPT =
 	"Summarize this side conversation for handoff into the main conversation. Keep key decisions, findings, risks, and next actions. Output only the summary.";
@@ -425,11 +426,7 @@ export default function (pi: ExtensionAPI) {
 		if (!args || typeof args !== "object") return "";
 		const a = args as Record<string, unknown>;
 		switch (toolName) {
-			case "bash":
-				return typeof a.command === "string" ? truncateToWidth(a.command.split("\n")[0], 50, "…") : "";
 			case "read":
-			case "write":
-			case "edit":
 				return typeof a.path === "string" ? a.path : "";
 			default: {
 				const first = Object.values(a)[0];
@@ -632,7 +629,7 @@ export default function (pi: ExtensionAPI) {
 			model: ctx.model,
 			modelRuntime: getParentModelRuntime(ctx),
 			thinkingLevel: pi.getThinkingLevel() as SessionThinkingLevel,
-			tools: ["read", "bash", "edit", "write"],
+			tools: BTW_TOOLS,
 			resourceLoader: createBtwResourceLoader(ctx),
 		});
 

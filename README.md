@@ -89,7 +89,7 @@ If you previously created a personal copy, remove `~/.pi/agent/extensions/openai
 
 ### `/btw`
 
-`/btw` opens a separate side-chat session that can inspect the main conversation and repository without entering the main context. Main and restored side history are seeded through SessionManager; subsequent questions reuse the side session. Closing it can optionally inject a summary. Use `Up` / `Down` for line scrolling and `PageUp` / `PageDown` for page scrolling.
+`/btw` opens a separate side-chat session that shares the main conversation context without entering it. The side session has read-only tools (`read`, `grep`, `find`, `ls`) and cannot modify files or run commands; its prompt lives in `extensions/btw/prompt.md`. Main and restored side history are seeded through SessionManager; subsequent questions reuse the side session. Closing it can optionally inject a summary. Use `Up` / `Down` for line scrolling and `PageUp` / `PageDown` for page scrolling.
 
 ### Global instructions and theme
 
@@ -112,7 +112,6 @@ bash scripts/install.sh
 | [`anti-slop-comments`](skills/anti-slop-comments/SKILL.md) | Apply the upstream [`antislop-code`](https://github.com/miqdadbadjuber/anti-slop/blob/main/skills/antislop-code/SKILL.md) rules when writing or cleaning code comments; Pi can select it automatically, or use `/skill:anti-slop-comments` explicitly |
 | [`prune-redundant-logic`](skills/prune-redundant-logic/SKILL.md) | Remove checks an upstream already guarantees, impossible fallbacks, error handling that hides defects, unreachable branches, unused return values, dead options, and duplicated helpers while keeping real boundary checks; every deletion names its guarantor |
 | `web-browser` | Launch and automate an isolated Chrome/Chromium session through CDP |
-| `mermaid` | Manually invoke `/skill:mermaid` to write Mermaid diagrams or text wireframes in Markdown documents; hidden from automatic model selection |
 | `herdr` | Control Herdr workspaces, tabs, panes, and agents |
 | `tapd` | Investigate and operate on TAPD items with workspace, evidence, and safe-download guardrails |
 

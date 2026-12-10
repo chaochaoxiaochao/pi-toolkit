@@ -1,6 +1,12 @@
+
 ## 2026-12-10 - v0.17.4
 
 - claude-cage v0.4.0: Use the Cage-managed account for each connection, track pinned upstream updates, and stabilize the date reminder for prompt caching.
+
+
+
+- BTW: restrict the side chat to read-only tools (`read`, `grep`, `find`, `ls`) and move its prompt to `extensions/btw/prompt.md`. The prompt now frames BTW as a separate instance that shares the main context, answers directly, and sends file changes or commands back to the main conversation.
+
 
 ## 2026-12-03 - v0.17.3
 

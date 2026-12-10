@@ -56,6 +56,10 @@ try {
   const mainMessages = structuredClone(parent.messages);
   await parent.prompt("/btw SIDE_FIRST");
   assert.equal(requests.length, 2);
+  const sideSystem = requests[1].messages.filter((message) => message.role === "system").at(-1);
+  assert.deepEqual(sideSystem.toolsAdded.map((tool) => tool.name), ["read", "grep", "find", "ls"], "BTW must expose only read-only tools");
+  assert.match(sideSystem.sections.addendum, /Your only tools are: read, grep, find, ls\./, "BTW prompt must name the same tools the side session exposes");
+  assert.doesNotMatch(sideSystem.sections.addendum, /\{\{tools\}\}/, "BTW prompt placeholder must be substituted");
   for (const text of ["MAIN_CONTEXT", "ANSWER_1", "SIDE_FIRST"]) assert.ok(JSON.stringify(requests[1].messages).includes(text), `first BTW request lost ${text}`);
   await parent.prompt("/btw SIDE_SECOND");
   assert.equal(requests.length, 3);

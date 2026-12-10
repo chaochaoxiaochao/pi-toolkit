@@ -12,7 +12,7 @@ function childPolicy(access: ChildAccess): string[] {
 		"Work only on the delegated task. Do not delegate to another agent.",
 		"Inspect the available project evidence before making claims.",
 		access === "read"
-			? "This is a read-only task. Do not modify project files."
+			? "This is a read-only task. Do not modify project files. Use bash only for read-only commands. Do not create files, including temporary files, or write through output redirection or heredocs. Do not run commands that change state, such as installs, builds, or git add, commit, and checkout."
 			: "You may modify project files when the delegated task requires it.",
 	];
 }

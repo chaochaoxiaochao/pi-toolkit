@@ -145,6 +145,7 @@ async function run(tasks, concurrency, herdr = fakeHerdr(), signal) {
 	const explorer = personas.get("explorer");
 	assert.match(explorer.description, /codebase structure, behavior, and dependencies/);
 	assert.match(explorer.systemPrompt, /Locate relevant files, trace behavior and dependencies/);
+	assert.match(explorer.systemPrompt, /quick, medium, or very thorough/);
 	const readTools = ["read", "bash", "grep", "find", "ls", "codemode"];
 	for (const name of ["reviewer", "explorer"]) {
 		const persona = personas.get(name);
@@ -154,8 +155,12 @@ async function run(tasks, concurrency, herdr = fakeHerdr(), signal) {
 		assert.ok(!listed.content[0].text.includes(persona.systemPrompt), "Persona listings must not embed the child instructions");
 	}
 	assert.equal(personas.get("worker").access, "write");
-	assert.equal(personas.get("worker").description, "Foreground-only worker for one focused file-changing task");
-	assert.match(personas.get("worker").systemPrompt, /Complete the assigned implementation task/);
+	assert.match(personas.get("worker").description, /^Foreground-only worker for one focused, self-contained file-changing task\./);
+	assert.match(personas.get("worker").systemPrompt, /Complete the assigned implementation task fully/);
+	assert.match(personas.get("worker").systemPrompt, /Prefer editing existing files/);
+	assert.match(personas.get("explorer").description, /Safe to run in parallel or in the background/);
+	assert.match(personas.get("reviewer").description, /not anchored on your own view/);
+	assert.match(personas.get("reviewer").systemPrompt, /Lead with the verdict/);
 	const missing = { name: "review", prompt: "Read-only review" };
 	for (const params of [
 		{ tasks: [missing] },
@@ -189,6 +194,7 @@ async function run(tasks, concurrency, herdr = fakeHerdr(), signal) {
 		assert.ok(instructions.includes(personas.get(name).systemPrompt), "Each child must receive its selected Persona body");
 		assert.match(instructions, /Work only on the delegated task. Do not delegate to another agent/);
 		assert.match(instructions, /This is a read-only task. Do not modify project files/);
+		assert.match(instructions, /Use bash only for read-only commands/);
 		assert.ok(instructions.includes("Submit your final answer by calling the subagent_report tool."));
 		assert.doesNotMatch(instructions, /process exits/);
 	}
@@ -307,6 +313,7 @@ assert.throws(() => applyTaskStatus(terminal, "running"), /terminal tasks are im
 	assert.match(description, /reviewer for independent reviews/);
 	assert.match(description, /explorer for investigation/);
 	assert.match(description, /worker for foreground file changes/);
+	assert.match(description, /Do a handful of lookups or a small edit yourself/);
 	assert.doesNotMatch(description, /\banalyst\b/);
 	assert.ok(taskSchema.required.includes("agent"), "The model-facing schema must require agent");
 	assert.equal(taskSchema.properties.agent.enum, undefined, "Custom Persona names must remain valid");

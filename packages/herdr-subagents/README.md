@@ -323,11 +323,13 @@ None of the bundled Personas pins a model, thinking level, package, Extension, o
 
 | Persona | Access | Built-in tools | Intended use |
 | --- | --- | --- | --- |
-| `worker` | `write` | `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`, `codemode` | Foreground-only implementation or other file-changing task. |
-| `explorer` | `read` | `read`, `bash`, `grep`, `find`, `ls`, `codemode` | Codebase structure, behavior, and dependency investigation without file changes. |
-| `reviewer` | `read` | `read`, `bash`, `grep`, `find`, `ls`, `codemode` | Independent review of proposals, designs, documents, implementations, and analysis against goals and constraints. |
+| `worker` | `write` | `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`, `codemode` | Foreground-only implementation or other file-changing task that can be fully specified up front. Finishes the task without extra scope and prefers editing existing files. |
+| `explorer` | `read` | `read`, `bash`, `grep`, `find`, `ls`, `codemode` | Codebase structure, behavior, and dependency investigation without file changes. Reports conclusions with `file:line` evidence; a task may set breadth to `quick`, `medium`, or `very thorough`. |
+| `reviewer` | `read` | `read`, `bash`, `grep`, `find`, `ls`, `codemode` | Independent review of proposals, designs, documents, implementations, and analysis against goals and constraints. Leads with the verdict and ranks findings by severity. |
 
 Choose `reviewer` for an independent assessment of existing work, `explorer` to investigate how the codebase works, and `worker` for foreground file-changing work.
+
+Delegate only when it pays off. Do a handful of lookups or a small edit in the parent session. Use `explorer` when answering needs many searches or reads and only the conclusion matters; it can run in parallel and in the background. Use `reviewer` for an assessment that is not anchored on the parent's view, and pass it the work and goals rather than the parent's conclusion. Use `worker` for a self-contained change; only one runs at a time, in the foreground.
 
 The built-in `analyst` Persona has been removed. Update tasks and any `personas.analyst` settings to the selected remaining Persona; settings are not migrated automatically. Without a custom definition, `agent: "analyst"` fails as an unknown Persona before creating a run. User-defined Personas may still use that name.
 
