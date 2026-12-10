@@ -1,3 +1,7 @@
+## 2026-12-10 - v0.17.6
+
+- background-tasks v0.5.4: Keep the automatic-completion waiting policy in a tool-scoped prompt rule and prevent foreground polling after start
+
 ## 2026-12-10 - v0.17.5
 
 - herdr-subagents v0.14.2: Deepen explorer, reviewer, and worker Personas; add delegation guidance and read-only Bash limits
