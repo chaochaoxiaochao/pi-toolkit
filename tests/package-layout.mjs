@@ -98,6 +98,11 @@ const pruneRedundantLogicSkill = readFileSync("skills/prune-redundant-logic/SKIL
 assert.match(pruneRedundantLogicSkill, /^name: prune-redundant-logic$/m);
 assert.doesNotMatch(pruneRedundantLogicSkill, /^disable-model-invocation:/m);
 
+const codeReviewSkill = readFileSync("skills/code-review/SKILL.md", "utf8");
+assert.match(codeReviewSkill, /^name: code-review$/m);
+assert.match(codeReviewSkill, /## Correctness/);
+assert.equal(existsSync("skills/code-review/LICENSE"), true);
+
 assert.equal(existsSync("skills/mermaid"), false, "the retired Mermaid skill must not be bundled");
 
 assert.equal(existsSync("skills/agent-team"), false, "the retired Agent Team skill must not be bundled");

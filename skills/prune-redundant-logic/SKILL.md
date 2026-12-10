@@ -156,9 +156,9 @@ Queue& chosen = take_urgent ? urgent : normal;
 
 ### Duplicated helpers
 
-- **Tell:** the same small function (time difference, status mapping, reason text) copied into several modules.
+- **Tell:** the same small function (time difference, status mapping, reason text) copied into several modules, or new code that re-implements a helper the repository already has.
 - **Why:** copies diverge on the next fix.
-- **Fix:** extract one shared plain function only when the copies share ownership and failure semantics; otherwise leave them.
+- **Fix:** before keeping a new helper, search shared and adjacent modules for an existing one; when it has the same semantics, call it and delete the new copy. Extract one shared plain function from existing copies only when they share ownership and failure semantics; otherwise leave them.
 
 ## Keep these
 

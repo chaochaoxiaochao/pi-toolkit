@@ -110,6 +110,7 @@ bash scripts/install.sh
 | Skill | Purpose |
 |---|---|
 | [`anti-slop-comments`](skills/anti-slop-comments/SKILL.md) | Apply the upstream [`antislop-code`](https://github.com/miqdadbadjuber/anti-slop/blob/main/skills/antislop-code/SKILL.md) rules when writing or cleaning code comments; Pi can select it automatically, or use `/skill:anti-slop-comments` explicitly |
+| [`code-review`](skills/code-review/SKILL.md) | Review a diff along three independent axes: Correctness (bugs the change adds or exposes), Standards (documented rules it breaks), and Spec (whether it does what its issue or spec asked). Adapted from [`mattpocock/skills`](https://github.com/mattpocock/skills/tree/main/skills/engineering/code-review) with a Correctness axis added |
 | [`prune-redundant-logic`](skills/prune-redundant-logic/SKILL.md) | Remove checks an upstream already guarantees, impossible fallbacks, error handling that hides defects, unreachable branches, unused return values, dead options, and duplicated helpers while keeping real boundary checks; every deletion names its guarantor |
 | `web-browser` | Launch and automate an isolated Chrome/Chromium session through CDP |
 | `herdr` | Control Herdr workspaces, tabs, panes, and agents |
