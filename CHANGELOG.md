@@ -1,3 +1,7 @@
+## 2026-12-10 - v0.17.4
+
+- claude-cage v0.4.0: Use the Cage-managed account for each connection, track pinned upstream updates, and stabilize the date reminder for prompt caching.
+
 ## 2026-12-03 - v0.17.3
 
 - herdr-subagents v0.14.1: Clarify background access limits in model-facing guidance

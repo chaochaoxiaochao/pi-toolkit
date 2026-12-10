@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-10 - v0.4.0
 
+- Use the Cage-managed account for each connection, track pinned upstream updates, and stabilize the date reminder for prompt caching.
 - Run /claude-cage-setup after updating: the guest bridge now speaks protocol v3 and reports its Cage account and pinned pi-claude-code revision.
 - Start each connection with `cage run --claude-account auto` (Cage 0.2.1-wired.2 or later), so Pi uses the same globally scheduled Cage Claude account as a Workbench Claude terminal, locked for the connection's lifetime.
 - Keep and validate the Cage account profile in the guest and run the real Claude Code with it, not Cage's account shim, which drops `ANTHROPIC_BASE_URL` and bypasses the upstream relay (every tool-call turn failed with "final response differs from its incremental stream" after being billed); replace the misleading `claude auth login` hint with the Cage account panel.
