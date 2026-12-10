@@ -110,7 +110,7 @@ bash scripts/install.sh
 | Skill | Purpose |
 |---|---|
 | [`anti-slop-comments`](skills/anti-slop-comments/SKILL.md) | Apply the upstream [`antislop-code`](https://github.com/miqdadbadjuber/anti-slop/blob/main/skills/antislop-code/SKILL.md) rules when writing or cleaning code comments; Pi can select it automatically, or use `/skill:anti-slop-comments` explicitly |
-| [`prune-redundant-logic`](skills/prune-redundant-logic/SKILL.md) | Remove checks an upstream already guarantees, impossible fallbacks, unreachable branches, dead options, and duplicated helpers while keeping real boundary checks; every deletion names its guarantor |
+| [`prune-redundant-logic`](skills/prune-redundant-logic/SKILL.md) | Remove checks an upstream already guarantees, impossible fallbacks, error handling that hides defects, unreachable branches, unused return values, dead options, and duplicated helpers while keeping real boundary checks; every deletion names its guarantor |
 | `web-browser` | Launch and automate an isolated Chrome/Chromium session through CDP |
 | `mermaid` | Manually invoke `/skill:mermaid` to write Mermaid diagrams or text wireframes in Markdown documents; hidden from automatic model selection |
 | `herdr` | Control Herdr workspaces, tabs, panes, and agents |
