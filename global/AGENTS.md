@@ -48,7 +48,6 @@ Every changed line traces to the user's request or to a defect that request reve
 ## 5. Verify and Report
 
 - After changing files, run the relevant verification and report the exact terminal commands and results.
-- When delegating an implementation review, ask the reviewer to flag redundant guards, fallbacks for excluded states, and error handling that hides defects.
 
 ## 6. Workflow
 

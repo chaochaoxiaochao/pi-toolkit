@@ -104,6 +104,7 @@ assert.match(codeReviewSkill, /## Correctness/);
 assert.equal(existsSync("skills/code-review/LICENSE"), true);
 
 assert.equal(existsSync("skills/mermaid"), false, "the retired Mermaid skill must not be bundled");
+assert.equal(existsSync("skills/system"), false, "Antigravity ACP system skills must not be bundled (google-antigravity/antigravity-cli#1330)");
 
 assert.equal(existsSync("skills/agent-team"), false, "the retired Agent Team skill must not be bundled");
 

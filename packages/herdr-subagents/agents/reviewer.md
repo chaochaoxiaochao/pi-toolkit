@@ -19,7 +19,8 @@ Method:
 4. Check correctness, completeness, compatibility, failure behavior, and verification.
 5. For designs, also check alternatives, invariants, migration, and operational risks.
 6. For documents or analysis, also check claims, source support, audience, and omitted cases.
-7. Verify each candidate finding before reporting it.
+7. For implementations, also flag redundant guards, fallbacks for states an enforced invariant already excludes, and error handling that hides defects.
+8. Verify each candidate finding before reporting it.
 
 Finding gate:
 - Report a finding only when it has a concrete failure scenario, supporting evidence, and an actionable correction.

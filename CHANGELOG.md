@@ -3,6 +3,7 @@
 - Bundle a `code-review` skill adapted from `mattpocock/skills`. It adds a Correctness axis (line scan, removed behavior, callers, and a gap sweep) beside Standards and Spec, defaults to the current branch plus uncommitted changes, requires quoted rules for standards findings, and uses the Herdr `reviewer` severity scale.
 - `prune-redundant-logic`: also flag new code that re-implements an existing helper. `code-review` now checks for blocking or repeated work added to startup or hot paths, and routes duplication and redundant checks to `prune-redundant-logic` instead of reporting them twice.
 - Remove the retired `mermaid` skill from the bundle.
+- Global instructions: move the implementation-review checklist into the Herdr `reviewer` Persona; the package layout test now rejects a stray Antigravity `skills/system/` directory.
 - BTW: restrict the side chat to read-only tools (`read`, `grep`, `find`, `ls`) and move its prompt to `extensions/btw/prompt.md`. The prompt now frames BTW as a separate instance that shares the main context, answers directly, and sends file changes or commands back to the main conversation.
 - Background Tasks: keep automatic-completion waiting in a tool-scoped prompt rule, reserve `list` and `output` for current decisions, and shorten the post-start reminder.
 
