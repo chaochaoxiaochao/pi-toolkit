@@ -140,8 +140,10 @@ async function run(tasks, concurrency, herdr = fakeHerdr(), signal) {
 	assert.doesNotMatch(listed.content[0].text, /\banalyst\b/);
 	const reviewer = personas.get("reviewer");
 	assert.match(reviewer.description, /proposals, designs, documents, implementations, and analysis/);
-	assert.match(reviewer.systemPrompt, /goals and constraints/);
-	assert.match(reviewer.systemPrompt, /assumptions, logic, evidence, trade-offs, and risks/);
+	assert.match(reviewer.systemPrompt, /stated goals, constraints, and evidence/);
+	assert.match(reviewer.systemPrompt, /name what it guaranteed and check that the new version still guarantees it/);
+	assert.match(reviewer.systemPrompt, /It is valid to report no actionable findings/);
+	assert.match(reviewer.systemPrompt, /mark a finding pre-existing/);
 	const explorer = personas.get("explorer");
 	assert.match(explorer.description, /codebase structure, behavior, and dependencies/);
 	assert.match(explorer.systemPrompt, /Locate relevant files, trace behavior and dependencies/);
@@ -160,7 +162,7 @@ async function run(tasks, concurrency, herdr = fakeHerdr(), signal) {
 	assert.match(personas.get("worker").systemPrompt, /Prefer editing existing files/);
 	assert.match(personas.get("explorer").description, /Safe to run in parallel or in the background/);
 	assert.match(personas.get("reviewer").description, /not anchored on your own view/);
-	assert.match(personas.get("reviewer").systemPrompt, /Lead with the verdict/);
+	assert.match(personas.get("reviewer").systemPrompt, /Verdict: pass, pass with concerns, or fail/);
 	const missing = { name: "review", prompt: "Read-only review" };
 	for (const params of [
 		{ tasks: [missing] },

@@ -2,7 +2,8 @@
 
 - Explorer Persona: add caller-selected search breadth (`quick`, `medium`, `very thorough`) and a conclusion-first report with `file:line` evidence.
 - Read-only Personas: the shared child policy now limits `bash` to read-only commands and forbids temporary files, output redirection, heredoc writes, and state-changing commands.
-- Reviewer Persona: lead with the verdict, rank findings by severity, and separate confirmed problems from open questions.
+- Reviewer Persona: add a review contract, a method that checks removed guarantees and downstream impact, a finding gate against unsupported or stylistic findings, blocker/high/medium/low severity with pre-existing marking, and a report with verdict, coverage, and open questions.
+- Task prompts: the `tasks[].prompt` description asks for subject, goal, source of truth, and scope, because children do not see the parent conversation.
 - Worker Persona: finish the task without extra scope, prefer editing existing files, create no unrequested documentation, and keep the report to the essentials.
 - Persona selection: descriptions and the tool description now say when to delegate and which Persona fits; reviewer briefs carry the work and goals rather than the parent's conclusion.
 

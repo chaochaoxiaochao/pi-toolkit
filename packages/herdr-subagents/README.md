@@ -139,7 +139,7 @@ Starts one ordered batch. It waits until every task reaches a terminal state unl
 | `concurrency` | No | `defaultConcurrency` | Maximum number of simultaneously active read-only tasks. It is capped by `maxConcurrency`. |
 | `background` | No | `false` | Return after durable acceptance and deliver the final result automatically. Read-only Personas only. |
 | `tasks[].name` | Yes | — | Short pane/task name, at most 48 characters. |
-| `tasks[].prompt` | Yes | — | Self-contained task instructions. |
+| `tasks[].prompt` | Yes | — | Self-contained task instructions: subject, goal, source of truth (spec, issue, or user requirement), and scope. For reviews, pass the work rather than the parent's conclusion. |
 | `tasks[].agent` | Yes | — | Effective Persona name; use control `list` to inspect available Personas. |
 | `tasks[].model` | No | Persona/default model | Model override for this task. |
 | `tasks[].thinking` | No | Persona/default thinking | Thinking level override for this task; model support varies. |
@@ -325,7 +325,7 @@ None of the bundled Personas pins a model, thinking level, package, Extension, o
 | --- | --- | --- | --- |
 | `worker` | `write` | `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`, `codemode` | Foreground-only implementation or other file-changing task that can be fully specified up front. Finishes the task without extra scope and prefers editing existing files. |
 | `explorer` | `read` | `read`, `bash`, `grep`, `find`, `ls`, `codemode` | Codebase structure, behavior, and dependency investigation without file changes. Reports conclusions with `file:line` evidence; a task may set breadth to `quick`, `medium`, or `very thorough`. |
-| `reviewer` | `read` | `read`, `bash`, `grep`, `find`, `ls`, `codemode` | Independent review of proposals, designs, documents, implementations, and analysis against goals and constraints. Leads with the verdict and ranks findings by severity. |
+| `reviewer` | `read` | `read`, `bash`, `grep`, `find`, `ls`, `codemode` | Independent review of proposals, designs, documents, implementations, and analysis against goals and constraints. Reports a verdict, evidence-backed findings ranked blocker to low (with pre-existing issues marked), coverage, and open questions. |
 
 Choose `reviewer` for an independent assessment of existing work, `explorer` to investigate how the codebase works, and `worker` for foreground file-changing work.
 

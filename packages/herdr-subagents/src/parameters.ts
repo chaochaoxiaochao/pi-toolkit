@@ -3,7 +3,7 @@ import { Type } from "typebox";
 
 const HerdrSubagentsTaskParams = Type.Object({
 	name: Type.String({ minLength: 1, maxLength: 48, description: "Short task name shown in the pane and task list." }),
-	prompt: Type.String({ minLength: 1, description: "Self-contained prompt for this task." }),
+	prompt: Type.String({ minLength: 1, description: "Self-contained prompt for this task: state the subject, goal, source of truth (spec, issue, or user requirement), and scope. For reviews, pass the work, not your conclusion." }),
 	agent: Type.String({ minLength: 1, description: "Persona name, use control list for available Personas." }),
 	model: Type.Optional(Type.String({ minLength: 1, description: "User-requested model override; otherwise omit." })),
 	thinking: Type.Optional(Type.String({ minLength: 1, description: "User-requested thinking-level override; otherwise omit." })),

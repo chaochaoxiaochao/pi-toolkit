@@ -366,6 +366,7 @@ try {
 	for (const property of Object.values(schema.properties) as any[]) assert.ok(property.description);
 	for (const name of ["name", "prompt", "agent", "model", "thinking"]) assert.ok(schema.properties.tasks.items.properties[name].description);
 	assert.deepEqual(schema.properties.tasks.items.required, ["name", "prompt", "agent"], "model and thinking are independently optional");
+	assert.match(schema.properties.tasks.items.properties.prompt.description, /subject, goal, source of truth/);
 	assert.equal(schema.properties.tasks.items.properties.model.description, "User-requested model override; otherwise omit.");
 	assert.equal(schema.properties.tasks.items.properties.thinking.description, "User-requested thinking-level override; otherwise omit.");
 	assert.match(inside.tool.description, /worker for foreground file changes/);
