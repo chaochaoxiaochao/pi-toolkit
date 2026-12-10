@@ -5,6 +5,7 @@
 - Keep and validate the Cage account profile in the guest and route Claude Code through Cage's account shim; replace the misleading `claude auth login` hint with the Cage account panel.
 - Move the pinned pi-claude-code revision to `guest/upstream.json`, fail with a `/claude-cage-setup` instruction when the guest runs another revision or protocol, and record the discovering account in the model cache.
 - Add a daily upstream sync workflow that auto-merges passing pi-claude-code updates and files a `claude-cage-upstream-blocked` Issue on failure; Pi warns once at startup while such an Issue is open.
+- Keep the cached model catalog when only the Cage executable path changes, so upgrading Cage no longer empties `/model`; it is still discarded when `config` or `servicePath` changes.
 - Show Claude Code five-hour plan-limit failures with their reported reset time instead of the generic retry-suppression error.
 
 ## 2026-11-25 - v0.3.0

@@ -343,6 +343,21 @@ test("warming skips active real turns and a newer warm replaces an older warm", 
 	assert.equal(operations().findLast(({ phase }) => phase === "turn").context.messages.at(-1).content[0].text, "replacement warm");
 });
 
+test("the model cache survives a Cage executable upgrade but not a guest change", async (t) => {
+	const { dir } = await fakeProfile(t);
+	const path = join(dir, "claude-cage.json");
+	const profile = JSON.parse(readFileSync(path, "utf8"));
+	saveCatalog(dir, { ...profile, executable: "/opt/cage-old/cage" }, [model]);
+	const upgraded = mount(dir);
+	assert.deepEqual(upgraded.provider.getModels().map(({ id }) => id), [model.id]);
+	await upgraded.shutdown();
+
+	writeFileSync(path, JSON.stringify({ ...profile, servicePath: "/home/guest/other/service.mjs" }));
+	const moved = mount(dir);
+	assert.deepEqual(moved.provider.getModels(), []);
+	await moved.shutdown();
+});
+
 test("a separate Pi runtime owns a separate Cage process and upstream session", async (t) => {
 	const { dir, operations } = await fakeProfile(t);
 	saveCatalog(dir, JSON.parse(readFileSync(join(dir, "claude-cage.json"), "utf8")), [model]);

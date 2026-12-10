@@ -50,8 +50,9 @@ export function loadProfile(agentDir: string): CageProfile {
 	return Object.freeze({ executable: data.executable, config: data.config, servicePath: data.servicePath });
 }
 
+/** Upgrading the Cage binary changes its path but not the guest's catalog. */
 function profileKey(profile: CageProfile) {
-	return createHash("sha256").update(JSON.stringify(profile)).digest("hex");
+	return createHash("sha256").update(JSON.stringify({ config: profile.config, servicePath: profile.servicePath })).digest("hex");
 }
 
 export function loadCatalog(agentDir: string, profile: CageProfile): unknown {
