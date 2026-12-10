@@ -21,7 +21,7 @@ async function waitFor(check, label) {
 	throw new Error(`Timed out waiting for ${label}`);
 }
 
-test("native model receives distinct declaration and start guidance without Codemode instructions", () => {
+test("native model receives persistent wait guidance and a concise start reminder", () => {
 	const directory = mkdtempSync(join(tmpdir(), "pi-bg-guidance-"));
 	try {
 		const events = join(directory, "events.jsonl");
@@ -36,7 +36,7 @@ test("native model receives distinct declaration and start guidance without Code
 		const records = readFileSync(events, "utf8").trim().split("\n").map((line) => JSON.parse(line));
 		const started = records.find((entry) => entry.event === "tool_end" && entry.name === "background_task");
 		assert.equal(started.isError, false);
-		const notice = "Completion will resume you automatically. Continue independent work if any remains; otherwise end the turn now. Do not call Bash sleep, tail logs, or use list/output solely to wait.";
+		const notice = "Completion will resume you automatically. Continue independent work if any remains; otherwise end the turn now.";
 		assert.equal(started.result.structuredContent.guidance, undefined);
 		assert.equal(records.some((entry) => entry.event === "tool_end" && entry.name === "codemode"), false);
 		const requests = records.filter((entry) => entry.event === "request");
@@ -49,12 +49,12 @@ test("native model receives distinct declaration and start guidance without Code
 		assert.ok(!requests[0].backgroundDescription.includes(notice));
 		assert.ok(!requests[0].backgroundDescription.includes("Codemode:"));
 		assert.ok(requests[1].text.includes(notice), "the next model request sees the task-specific reminder");
-		assert.match(requests[1].text, /Do not call Bash sleep/);
+		assert.doesNotMatch(requests[1].text, /Do not call Bash sleep|list\/output solely to wait/);
 		assert.ok(!started.result.content[0].text.includes(started.result.structuredContent.task.log_path));
 	} finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
-test("default system prompt lists background_task beside bash without adding prompt rules", async () => {
+test("default system prompt lists background_task and adds its tool-scoped wait rule", async () => {
 	const directory = mkdtempSync(join(tmpdir(), "pi-bg-system-prompt-"));
 	let session;
 	try {
@@ -80,7 +80,8 @@ test("default system prompt lists background_task beside bash without adding pro
 		assert.match(session.systemPrompt, /<tools>[\s\S]*- bash: Execute bash commands[\s\S]*- background_task: Run long-running shell commands or one-shot waits without blocking[\s\S]*<\/tools>/);
 		const rules = session.systemPrompt.match(/<rules>([\s\S]*?)<\/rules>/);
 		assert.ok(rules, "default system prompt should contain a rules section");
-		assert.doesNotMatch(rules[1], /background_task|background task/i);
+		assert.match(rules[1], /After starting background_task, continue only work independent of its result\./);
+		assert.match(rules[1], /Use background_task list or output only when needed for a current decision, never to poll for completion\./);
 	} finally {
 		session?.dispose();
 		rmSync(directory, { recursive: true, force: true });

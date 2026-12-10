@@ -1,3 +1,7 @@
+## Unreleased
+
+- Background Tasks: keep automatic-completion waiting in a tool-scoped prompt rule, reserve `list` and `output` for current decisions, and shorten the post-start reminder.
+
 ## 2026-12-10 - v0.17.4
 
 - claude-cage v0.4.0: Use the Cage-managed account for each connection, track pinned upstream updates, and stabilize the date reminder for prompt caching.
