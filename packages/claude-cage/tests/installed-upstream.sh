@@ -24,7 +24,9 @@ if [[ -n ${PI_CLAUDE_CAGE_TEST_UPSTREAM_REPO:-} || -n ${PI_CLAUDE_CAGE_TEST_NPM_
 fi
 
 archive="$scratch/guest.tar.gz"
-tar -C "$guest" -czf "$archive" service.mjs protocol.mjs upstream.mjs upstream.json package.json package-lock.json patches
+node "$guest/upstream.mjs" patches "$guest" > "$scratch/patch-list"
+mapfile -t patches < "$scratch/patch-list"
+tar -C "$guest" -czf "$archive" service.mjs protocol.mjs upstream.mjs upstream.json package.json package-lock.json "${patches[@]}"
 install_guest() { "${runner[@]}" bash "$guest/install.sh" < "$archive"; }
 
 install_guest

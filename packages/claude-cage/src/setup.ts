@@ -5,8 +5,10 @@ import { promisify } from "node:util";
 import type { CageProfile } from "./profile.ts";
 import { runCageSetupStep } from "./transport.ts";
 
+import { readPin } from "../guest/upstream.mjs";
+
 const guest = new URL("../guest/", import.meta.url);
-const GUEST_FILES = ["service.mjs", "protocol.mjs", "upstream.mjs", "upstream.json", "package.json", "package-lock.json", "patches"];
+const GUEST_FILES = ["service.mjs", "protocol.mjs", "upstream.mjs", "upstream.json", "package.json", "package-lock.json"];
 const PREFLIGHT = `set -eu
 if node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 22 || (major === 22 && minor >= 19) ? 0 : 1)'; then
   printf 'PI_CAGE_CHECK=node\n'
@@ -32,8 +34,9 @@ export async function checkGuest(profile: CageProfile, signal: AbortSignal) {
 
 export async function installGuest(profile: CageProfile, signal: AbortSignal) {
 	const script = await readFile(new URL("install.sh", guest), { encoding: "utf8", signal });
+	const patches = readPin(fileURLToPath(guest)).patches.map(({ file }: { file: string }) => file);
 	const { stdout: archive } = await promisify(execFile)(
-		"tar", ["-C", fileURLToPath(guest), "-czf", "-", "--", ...GUEST_FILES],
+		"tar", ["-C", fileURLToPath(guest), "-czf", "-", "--", ...GUEST_FILES, ...patches],
 		{ encoding: "buffer", maxBuffer: 2 * 1024 * 1024, timeout: 10_000, signal },
 	);
 	const output = await runCageSetupStep(profile, script, archive, signal, 240_000);
