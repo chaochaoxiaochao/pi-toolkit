@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createGuestService, readyLine } from "../guest/service.mjs";
 import { readFrames, writeFrame } from "../guest/protocol.mjs";
+import { upstreamVersion } from "../guest/upstream.mjs";
 
 const { CLAUDE_CAGE_CONFIG } = process.env;
 const profile = JSON.parse(readFileSync(CLAUDE_CAGE_CONFIG, "utf8"));
@@ -15,7 +16,7 @@ const args = account ? [launched[0], ...launched.slice(3)] : launched;
 assert.deepEqual(args.slice(0, 4), ["run", "--workdir", "/tmp", "--"]);
 assert.equal(account, args[4] !== "bash", "only the service connection takes a Cage account");
 if (account) assert.equal(launched[2], "auto");
-const { revision } = JSON.parse(readFileSync(new URL("../guest/upstream.json", import.meta.url), "utf8"));
+const revision = upstreamVersion(fileURLToPath(new URL("../guest/", import.meta.url)));
 const ready = {
   accountId: profile.mode === "bad-account" ? "../etc" : "4067a4d286ebcffbed0b616d",
   upstreamRevision: profile.mode === "stale-upstream" ? "0".repeat(40) : revision,

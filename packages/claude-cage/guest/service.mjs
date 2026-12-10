@@ -255,7 +255,7 @@ export function createGuestService(upstream, options = {}) {
 function installedRevision() {
   try {
     const revision = readFileSync(new URL("./upstream/REVISION", import.meta.url), "utf8").trim();
-    return /^[0-9a-f]{40}$/.test(revision) ? revision : null;
+    return /^[0-9a-f]{40}(\+[0-9a-f]{12})?$/.test(revision) ? revision : null;
   } catch {
     return null;
   }

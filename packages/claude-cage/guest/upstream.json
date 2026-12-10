@@ -1,4 +1,10 @@
 {
   "repository": "https://github.com/earendil-works/pi-claude-code.git",
-  "revision": "0665b571fe36e4faa894a57c20c2c0be047f3e11"
+  "revision": "0665b571fe36e4faa894a57c20c2c0be047f3e11",
+  "patches": [
+    {
+      "file": "patches/pr35-date-reminder.patch",
+      "source": "https://github.com/earendil-works/pi-claude-code/pull/35"
+    }
+  ]
 }

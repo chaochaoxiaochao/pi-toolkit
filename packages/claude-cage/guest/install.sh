@@ -62,14 +62,19 @@ fi
 stage="$work/guest"
 mkdir "$stage"
 dd of="$work/guest.tar.gz" status=none
-for file in service.mjs protocol.mjs package.json package-lock.json; do
+for file in service.mjs protocol.mjs upstream.mjs upstream.json package.json package-lock.json; do
   tar -xzOf "$work/guest.tar.gz" -- "$file" > "$stage/$file"
   test -s "$stage/$file"
 done
-revision=$(tar -xzOf "$work/guest.tar.gz" -- upstream.json | sed -n 's/^ *"revision": *"\([0-9a-f]\{40\}\)",\{0,1\} *$/\1/p')
-[[ $revision =~ ^[0-9a-f]{40}$ ]] || { printf 'upstream.json has no valid pinned revision\n' >&2; exit 1; }
+revision=$("$node_path" "$stage/upstream.mjs" revision "$stage")
+mapfile -t patches < <("$node_path" "$stage/upstream.mjs" patches "$stage")
+if [ "${#patches[@]}" -gt 0 ]; then mkdir "$stage/patches"; fi
+for patch in "${patches[@]}"; do
+  tar -xzOf "$work/guest.tar.gz" -- "$patch" > "$stage/$patch"
+  test -s "$stage/$patch"
+done
+version=$("$node_path" "$stage/upstream.mjs" version "$stage")
 printf '%s\n' "$v2_marker" > "$stage/$marker"
-printf '%s\n' "$revision" > "$work/REVISION"
 
 # Keep the pinned upstream TypeScript outside node_modules so Node can transform it.
 git init --quiet "$work/upstream"
@@ -78,7 +83,13 @@ git -C "$work/upstream" fetch --quiet --no-tags --depth=1 \
 test "$(git -C "$work/upstream" rev-parse FETCH_HEAD)" = "$revision"
 mkdir "$stage/upstream"
 git -C "$work/upstream" archive "$revision" src LICENSE | tar -x -C "$stage/upstream"
-cp -- "$work/REVISION" "$stage/upstream/REVISION"
+for patch in "${patches[@]}"; do
+  # The ceiling keeps git from treating an enclosing repository (such as a dotfiles HOME) as the target.
+  (cd "$stage/upstream" && GIT_CEILING_DIRECTORIES="$stage" git apply --check -- "$stage/$patch" &&
+    GIT_CEILING_DIRECTORIES="$stage" git apply -- "$stage/$patch") ||
+    { printf 'Patch %s does not apply to pi-claude-code %s\n' "$patch" "$revision" >&2; exit 1; }
+done
+printf '%s\n' "$version" > "$stage/upstream/REVISION"
 (cd "$stage" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
 (cd "$stage" && "$node_path" --experimental-transform-types --input-type=module -e \
   'await import("./upstream/src/stream.ts"); await import("./upstream/src/claude-cli.ts");')

@@ -11,7 +11,7 @@ The host setup command sends an archive containing these root-level regular file
 ```sh
 guest=packages/claude-cage/guest
 tar -C "$guest" -czf /tmp/pi-claude-cage-guest.tar.gz \
-  service.mjs protocol.mjs package.json package-lock.json upstream.json
+  service.mjs protocol.mjs upstream.mjs upstream.json package.json package-lock.json patches
 CLAUDE_CAGE_CONFIG=/absolute/host/config.json \
   /absolute/host/cage run --workdir /tmp -- \
   bash -c "$(<"$guest/install.sh")" \
@@ -30,7 +30,7 @@ When the destination has the exact v1 installation marker, the installer:
 
 A failed old-service stop leaves the v1 installation in place. Unknown or foreign paths fail before deletion. V2 installs no user units and does not use `~/.config/pi-claude-cage/environment`.
 
-Setup fetches the revision pinned in `upstream.json`, currently `0665b571fe36e4faa894a57c20c2c0be047f3e11`, records it in `upstream/REVISION`, and installs the locked `@earendil-works/pi-ai@1.6.0` dependency tree with scripts disabled. The revision is the exact head of upstream PR #41 and is based directly on the previous pin `d5b5e04c314d3452d357174d16d10dda34daa2d2`. It caps outgoing requests at four `cache_control` blocks. Upstream `src/` and `LICENSE` are copied unmodified into `upstream/`. The service loads TypeScript with the installed Node symlink and `--experimental-transform-types`.
+Setup fetches the revision pinned in `upstream.json`, currently `0665b571fe36e4faa894a57c20c2c0be047f3e11`, records it in `upstream/REVISION`, and installs the locked `@earendil-works/pi-ai@1.6.0` dependency tree with scripts disabled. The revision is the exact head of upstream PR #41 and is based directly on the previous pin `d5b5e04c314d3452d357174d16d10dda34daa2d2`. It caps outgoing requests at four `cache_control` blocks. Upstream `src/` and `LICENSE` are copied into `upstream/`, then each patch listed in `upstream.json` is applied with `git apply`; if one does not apply, setup fails and keeps the previous installation. `upstream/REVISION` records `<revision>+<first 12 hex of the patches' SHA-256>` (just the revision without patches). The service loads TypeScript with the installed Node symlink and `--experimental-transform-types`.
 
 ## Claude account policy
 
@@ -53,7 +53,7 @@ CLAUDE_CAGE_CONFIG=/absolute/host/config.json \
   /home/guest/.local/share/pi-claude-cage/service.mjs --stdio
 ```
 
-The guest emits `{"type":"ready","version":3,"accountId":"<id>|default|null","upstreamRevision":"<40 hex>"}` after any Cage preamble. The host requires its own protocol version and the revision in `upstream.json`; otherwise it asks for `/claude-cage-setup`. The host then uses bounded UTF-8 NDJSON frames over the same stdin and stdout. Only one operation can be active. Request IDs are increasing positive integers.
+The guest emits `{"type":"ready","version":3,"accountId":"<id>|default|null","upstreamRevision":"<40 hex>[+<12 hex>]"}` after any Cage preamble. The host requires its own protocol version and the same revision and patch hash; otherwise it asks for `/claude-cage-setup`. The host then uses bounded UTF-8 NDJSON frames over the same stdin and stdout. Only one operation can be active. Request IDs are increasing positive integers.
 
 | Operation | Request | Terminal response |
 | --- | --- | --- |

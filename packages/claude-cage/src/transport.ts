@@ -1,12 +1,14 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createHash } from "node:crypto";
-import { accessSync, constants, readFileSync, statSync } from "node:fs";
+import { accessSync, constants, statSync } from "node:fs";
 import { finished } from "node:stream/promises";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
 	CLIENT_TIMEOUT_MS, MAX_FRAME_BYTES, PROTOCOL_VERSION, encodeFrame, isRecord as isProtocolRecord,
 	readFrames, writeEncodedFrame, writeFrame,
 } from "../guest/protocol.mjs";
+import { upstreamVersion } from "../guest/upstream.mjs";
 import type { CageProfile } from "./profile.ts";
 
 const MAX_PREAMBLE_BYTES = 128 * 1024;
@@ -14,7 +16,7 @@ const MAX_PREAMBLE_BYTES = 128 * 1024;
 const STARTUP_MS = 25_000;
 const METADATA_MS = 35_000;
 const CLEANUP_MS = 12_000;
-export const UPSTREAM_REVISION: string = JSON.parse(readFileSync(new URL("../guest/upstream.json", import.meta.url), "utf8")).revision;
+export const UPSTREAM_REVISION: string = upstreamVersion(fileURLToPath(new URL("../guest/", import.meta.url)));
 const SETUP_HINT = "Run /claude-cage-setup, then /reload.";
 const FATAL_PREFIX = "Claude Cage connection failed and is closed.";
 const RELOAD_SUFFIX = "Run /reload before using Claude Cage again.";

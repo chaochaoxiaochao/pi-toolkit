@@ -490,7 +490,7 @@ test("malformed startup or response data latches the connection fatal without re
 	}
 });
 
-test("setup probes, confirms, and sends only the guest files and upstream pin", async (t) => {
+test("setup probes, confirms, and sends only the guest files, upstream pin, and patches", async (t) => {
 	const { dir, operations } = await fakeProfile(t, { setup: true });
 	const declined = mount(dir, { confirm: async () => false });
 	await declined.command("setup");
@@ -498,7 +498,10 @@ test("setup probes, confirms, and sends only the guest files and upstream pin", 
 	const confirmed = mount(dir, { confirm: async () => true });
 	await confirmed.command("setup");
 	const install = operations().find(({ phase }) => phase === "install");
-	assert.deepEqual(install.files.sort(), ["package-lock.json", "package.json", "protocol.mjs", "service.mjs", "upstream.json"]);
+	assert.deepEqual(install.files.sort(), [
+		"package-lock.json", "package.json", "patches/", "patches/pr35-date-reminder.patch", "protocol.mjs", "service.mjs",
+		"upstream.json", "upstream.mjs",
+	]);
 	assert.match(confirmed.notifications.at(-1).message, /installed/);
 });
 

@@ -1,21 +1,31 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { upstreamVersion } from "./upstream.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const installer = join(here, "install.sh");
 const { revision } = JSON.parse(readFileSync(join(here, "upstream.json"), "utf8"));
 
+const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+const patchFor = (context) => `diff --git a/src/stream.ts b/src/stream.ts
+--- a/src/stream.ts
++++ b/src/stream.ts
+@@ -1 +1,2 @@
+ ${context}
++export const patched = true;
+`;
+
 function script(path, content) {
   writeFileSync(path, `#!/bin/sh\nset -eu\n${content}\n`, { mode: 0o700 });
 }
 
-async function fixture(t) {
+async function fixture(t, { patch } = {}) {
   const root = await mkdtemp(join(tmpdir(), "claude-cage-install-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const home = join(root, "home");
@@ -30,11 +40,13 @@ async function fixture(t) {
   const systemctlLog = join(root, "systemctl.log");
   script(join(bin, "node"), `
 if [ "\${1-}" = -e ]; then printf '%s\\n' "$0"; exit 0; fi
+case "\${1-}" in *upstream.mjs) exec '${process.execPath}' "$@" ;; esac
 exit 0`);
   script(join(bin, "npm"), "mkdir -p node_modules");
   script(join(bin, "git"), `
 case "$1" in
   init) mkdir -p "$3/.git" ;;
+  apply) exec '${realGit}' "$@" ;;
   fetch) : ;;
   -C)
     case "$3" in
@@ -44,8 +56,15 @@ case "$1" in
 esac`);
   script(join(bin, "systemctl"), `printf '%s\\n' "$*" >> '${systemctlLog}'
 if [ "\${SYSTEMCTL_FAIL-}" = 1 ]; then exit 1; fi`);
-  const archive = execFileSync("tar", ["-C", here, "-czf", "-", "--", "service.mjs", "protocol.mjs", "package.json", "package-lock.json", "upstream.json"]);
-  return { root, home, bin, archive, systemctlLog };
+  const guest = join(root, "guest");
+  mkdirSync(join(guest, "patches"), { recursive: true });
+  const files = ["service.mjs", "protocol.mjs", "upstream.mjs", "package.json", "package-lock.json"];
+  for (const file of files) copyFileSync(join(here, file), join(guest, file));
+  const patches = patch === undefined ? [] : [{ file: "patches/fixture.patch" }];
+  if (patch !== undefined) writeFileSync(join(guest, "patches/fixture.patch"), patch);
+  writeFileSync(join(guest, "upstream.json"), JSON.stringify({ revision, patches }));
+  const archive = execFileSync("tar", ["-C", guest, "-czf", "-", "--", ...files, "upstream.json", "patches"]);
+  return { root, home, bin, archive, systemctlLog, version: upstreamVersion(guest) };
 }
 
 function install(fixture, extraEnv = {}) {
@@ -119,4 +138,24 @@ test("failed legacy daemon shutdown preserves the v1 installation", async (t) =>
   assert(existsSync(join(paths.destination, "client.mjs")));
   assert(existsSync(join(paths.units, "pi-claude-cage.service")));
   assert(existsSync(paths.environment));
+});
+
+test("installer applies the pinned patches and records the patched version", async (t) => {
+  const fixtureData = await fixture(t, { patch: patchFor("export {};") });
+  const result = await install(fixtureData);
+  assert.equal(result.code, 0, result.stderr);
+  const installed = join(fixtureData.home, ".local/share/pi-claude-cage");
+  assert.equal(readFileSync(join(installed, "upstream/src/stream.ts"), "utf8"), "export {};\nexport const patched = true;\n");
+  assert.match(fixtureData.version, /^[0-9a-f]{40}\+[0-9a-f]{12}$/);
+  assert.equal(readFileSync(join(installed, "upstream/REVISION"), "utf8"), `${fixtureData.version}\n`);
+});
+
+test("a patch that no longer applies keeps the previous installation", async (t) => {
+  const fixtureData = await fixture(t, { patch: patchFor("export const changed = 1;") });
+  const paths = legacy(fixtureData);
+  const result = await install(fixtureData);
+  assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /Patch patches\/fixture\.patch does not apply/);
+  assert(existsSync(join(paths.destination, "client.mjs")));
+  assert(existsSync(join(paths.units, "pi-claude-cage.service")));
 });
