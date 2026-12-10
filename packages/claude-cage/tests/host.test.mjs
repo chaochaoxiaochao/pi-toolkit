@@ -498,10 +498,11 @@ test("setup probes, confirms, and sends only the guest files, upstream pin, and 
 	const confirmed = mount(dir, { confirm: async () => true });
 	await confirmed.command("setup");
 	const install = operations().find(({ phase }) => phase === "install");
+	const pin = JSON.parse(readFileSync(new URL("../guest/upstream.json", import.meta.url), "utf8"));
 	assert.deepEqual(install.files.sort(), [
-		"package-lock.json", "package.json", "patches/", "patches/pr35-date-reminder.patch", "protocol.mjs", "service.mjs",
-		"upstream.json", "upstream.mjs",
-	]);
+		"package-lock.json", "package.json", "protocol.mjs", "service.mjs", "upstream.json", "upstream.mjs",
+		...(pin.patches ?? []).map(({ file }) => file),
+	].sort());
 	assert.match(confirmed.notifications.at(-1).message, /installed/);
 });
 
