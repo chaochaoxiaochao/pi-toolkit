@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import test from "node:test";
-import { cageAccount, createGuestService } from "./service.mjs";
+import { cageAccount, cliEnvironment, createGuestService } from "./service.mjs";
 import { createAssistantEventAssembler, readFrames, writeFrame } from "./protocol.mjs";
 
 const usage = {
@@ -212,4 +212,19 @@ test("guest keeps only a consistent Cage account profile", () => {
     { CAGE_CLAUDE_ACCOUNT_ID: id, CAGE_CLAUDE_SUBJECT: subject, CLAUDE_CONFIG_DIR: `${home}/.claude` },
     { CAGE_CLAUDE_ACCOUNT_ID: "default", CAGE_CLAUDE_SUBJECT: subject, CLAUDE_CONFIG_DIR: config },
   ]) assert.throws(() => cageAccount(env, home));
+});
+
+test("guest runs the real claude so the upstream relay keeps ANTHROPIC_BASE_URL", () => {
+  const id = "0123456789abcdef01234567";
+  const subject = "a".repeat(64);
+  const home = "/home/guest";
+  const { id: accountId, env } = cliEnvironment({
+    CAGE_CLAUDE_ACCOUNT_ID: id, CAGE_CLAUDE_SUBJECT: subject,
+    CLAUDE_CONFIG_DIR: `${home}/.local/share/cage/claude-accounts/${id}/config`,
+    PATH: "/usr/local/lib/cage-claude-bin:/usr/bin", ANTHROPIC_API_KEY: "leak",
+  }, home);
+  assert.equal(accountId, id);
+  assert.ok(!env.PATH.split(":").includes("/usr/local/lib/cage-claude-bin"));
+  assert.equal(env.ANTHROPIC_API_KEY, undefined);
+  assert.throws(() => cliEnvironment({ ANTHROPIC_BASE_URL: "http://elsewhere" }, home), /ANTHROPIC_BASE_URL/);
 });

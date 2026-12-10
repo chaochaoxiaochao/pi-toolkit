@@ -10,7 +10,6 @@ import {
 
 const METADATA_TIMEOUT_MS = 25_000;
 const CLEANUP_TIMEOUT_MS = 10_000;
-const CLAUDE_SHIM = "/usr/local/lib/cage-claude-bin";
 
 export function readyLine({ accountId = null, upstreamRevision = null } = {}) {
   return JSON.stringify({ type: "ready", version: PROTOCOL_VERSION, accountId, upstreamRevision });
@@ -263,7 +262,8 @@ function installedRevision() {
 }
 
 // Cage's account launcher selects the Claude profile for this connection. Keep
-// exactly the variables of that profile and route `claude` through its shim.
+// exactly the variables of that profile and run the real `claude` with it: Cage's
+// shim drops ANTHROPIC_BASE_URL, which bypasses the upstream relay.
 export function cageAccount(env = process.env, home = homedir()) {
   const id = env.CAGE_CLAUDE_ACCOUNT_ID;
   // Without registered accounts Cage runs Claude's default profile.
@@ -280,22 +280,20 @@ export function cageAccount(env = process.env, home = homedir()) {
   return { id, env: kept };
 }
 
-function configureCliEnvironment() {
-  const account = cageAccount();
+export function cliEnvironment(source = process.env, home = homedir()) {
+  const account = cageAccount(source, home);
   const conflicts = ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_FOUNDRY_API_KEY"]
-    .filter((name) => process.env[name]);
+    .filter((name) => source[name]);
   for (const backend of ["BEDROCK", "VERTEX", "FOUNDRY"]) {
     const name = `CLAUDE_CODE_USE_${backend}`;
-    const value = process.env[name]?.trim().toLowerCase();
+    const value = source[name]?.trim().toLowerCase();
     if (value && !["0", "false", "no", "off"].includes(value)) conflicts.push(name);
   }
   if (conflicts.length) throw new Error(`Claude Code subscription refuses guest auth/backend overrides: ${conflicts.join(", ")}`);
 
-  const home = homedir();
   const env = {
     HOME: home,
-    PATH: [...(account.id ? [CLAUDE_SHIM] : []), dirname(realpathSync(process.execPath)), `${home}/.local/bin`,
-      "/usr/local/bin", "/usr/bin", "/bin"].join(":"),
+    PATH: [dirname(realpathSync(process.execPath)), `${home}/.local/bin`, "/usr/local/bin", "/usr/bin", "/bin"].join(":"),
     ...account.env,
   };
   for (const name of [
@@ -303,11 +301,16 @@ function configureCliEnvironment() {
     "DISABLE_TELEMETRY", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DO_NOT_TRACK", "DISABLE_GROWTHBOOK",
     "DISABLE_AUTOUPDATER", "DISABLE_UPDATES",
   ]) {
-    if (process.env[name] !== undefined) env[name] = process.env[name];
+    if (source[name] !== undefined) env[name] = source[name];
   }
+  return { id: account.id, env };
+}
+
+function configureCliEnvironment() {
+  const { id, env } = cliEnvironment();
   for (const name of Object.keys(process.env)) delete process.env[name];
   Object.assign(process.env, env);
-  return account.id;
+  return id;
 }
 
 async function main() {
