@@ -1,3 +1,6 @@
+## Unreleased
+
+- Background Tasks: keep automatic-completion waiting in a tool-scoped prompt rule, reserve `list` and `output` for current decisions, and shorten the post-start reminder.
 
 ## 2026-12-10 - v0.17.4
 

@@ -621,17 +621,19 @@ test("jobs finishing after a user interrupt stay queryable without restarting th
 	} finally { await h.close(); }
 });
 
-test("registration is compact, does not inject prompt rules or start session resources", async () => {
+test("registration is compact, adds one tool-scoped wait rule and starts no session resources", async () => {
 	const h = harness();
 	try {
+		const guideline = "After starting background_task, continue only work independent of its result. If none remains, end the turn; completion resumes the agent automatically. Use background_task list or output only when needed for a current decision, never to poll for completion. Do not use Bash sleep or log-tail commands as a substitute.";
 		assert.equal(h.tool.name, "background_task");
 		assert.equal(h.tool.exposure, "model-only");
 		assert.equal(h.tool.description, "Use for finite commands expected to exceed 30 seconds (for example, full builds or test suites) or long one-shot waits; use bash for quick commands. Runs up to two concurrent tasks with automatic completion notifications. Tasks and logs are session-scoped and do not survive reload or exit.");
 		assert.equal(h.tool.promptSnippet, "Run long-running shell commands or one-shot waits without blocking");
 		assert.match(h.tool.parameters.properties.action.description, /start returns a task ID immediately/);
+		assert.match(h.tool.parameters.properties.action.description, /list checks status only for a current decision/);
 		assert.equal(h.tool.parameters.properties.command.description, "Shell command for start; may be multi-line. Runs locally, with stdin closed. Stdout/stderr are saved to a unique per-task log; its path is reported on completion.");
 		assert.ok(h.tool.description.length < 500);
-		assert.equal(h.tool.promptGuidelines, undefined);
+		assert.deepEqual(h.tool.promptGuidelines, [guideline]);
 		assert.ok(h.tool.outputSchema);
 		assert.equal(h.tool.annotations.readOnlyHint, false);
 		assert.equal(h.tool.annotations.destructiveHint, true);
@@ -641,24 +643,24 @@ test("registration is compact, does not inject prompt rules or start session res
 	} finally { await h.close(); }
 });
 
-test("start keeps concise task-specific guidance while the declaration describes lifecycle", async () => {
+test("start keeps a concise next-step reminder while the prompt rule owns waiting policy", async () => {
 	const h = harness();
 	try {
 		await h.handlers.get("session_start")({}, h.ctx);
 		const started = await h.tool.execute("start", { action: "start", command: "sleep 60" });
 		const { task } = started.structuredContent;
-		const notice = "Completion will resume you automatically. Continue independent work if any remains; otherwise end the turn now. Do not call Bash sleep, tail logs, or use list/output solely to wait.";
+		const notice = "Completion will resume you automatically. Continue independent work if any remains; otherwise end the turn now.";
 		assert.equal(task.status, "running");
 		assert.ok(started.content[0].text.includes(notice));
 		assert.match(started.content[0].text, /end the turn now/);
-		assert.match(started.content[0].text, /Do not call Bash sleep/);
-		assert.match(started.content[0].text, /list\/output solely to wait/);
+		assert.doesNotMatch(started.content[0].text, /Bash sleep|list\/output solely to wait/);
 		assert.ok(!started.content[0].text.includes(task.log_path));
 		assert.ok(!started.content[0].text.includes("session changes"));
 		assert.ok(!h.tool.description.includes(notice), "declaration must not duplicate the whole start reminder");
+		assert.match(h.tool.promptGuidelines[0], /never to poll for completion/);
 		assert.match(h.tool.description, /automatic completion notifications/);
 		assert.match(h.tool.description, /session-scoped and do not survive reload or exit/);
-		assert.doesNotMatch(h.tool.parameters.properties.action.description, /while tasks are running/);
+		assert.match(h.tool.parameters.properties.action.description, /only for a current decision/);
 		assert.equal(started.structuredContent.guidance, undefined);
 		assert.equal(h.tool.outputSchema.properties.guidance, undefined);
 		const list = await h.tool.execute("list", { action: "list" });

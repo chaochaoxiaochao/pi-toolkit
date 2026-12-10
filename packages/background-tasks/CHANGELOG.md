@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Move the automatic-completion waiting policy into a persistent tool-scoped prompt rule, limit `list` and `output` guidance to current decisions, and keep the post-start result focused on the immediate next step.
+
 ## 2026-12-03 - v0.5.3
 
 - Move shell jobs to the shared Session Job Runtime and bundle private Core

@@ -47,11 +47,15 @@ The model-visible tool description is:
 
 > Use for finite commands expected to exceed 30 seconds (for example, full builds or test suites) or long one-shot waits; use bash for quick commands. Runs up to two concurrent tasks with automatic completion notifications. Tasks and logs are session-scoped and do not survive reload or exit.
 
+While the tool is active, its tool-scoped system rule is:
+
+> After starting background_task, continue only work independent of its result. If none remains, end the turn; completion resumes the agent automatically. Use background_task list or output only when needed for a current decision, never to poll for completion. Do not use Bash sleep or log-tail commands as a substitute.
+
 Each accepted start returns only its task data and this short, task-specific reminder:
 
-> Completion will resume you automatically. Continue independent work if any remains; otherwise end the turn now. Do not call Bash sleep, tail logs, or use list/output solely to wait.
+> Completion will resume you automatically. Continue independent work if any remains; otherwise end the turn now.
 
-The whole reminder is not duplicated in the tool description or a `structuredContent.guidance` field. Start text does not advertise a full-log path; structured task metadata still retains `log_path`.
+The waiting policy stays in `promptGuidelines`; the start result only gives the immediate next step. Neither is duplicated in a `structuredContent.guidance` field. Start text does not advertise a full-log path; structured task metadata still retains `log_path`.
 
 Inspect a running or finished task whenever its output is needed; no completion or timeout notification is required:
 
@@ -59,7 +63,7 @@ Inspect a running or finished task whenever its output is needed; no completion 
 background_task({ action: "output", id: "<returned-task-id>" })
 ```
 
-Use `list` when the current task status is needed. These actions are agent-callable. After completion, use the reported log path to search relevant terms or read selected ranges; avoid loading the entire log by default. The tool also supports cancellation:
+Use `list` only when the current task status is needed for a decision. These actions are agent-callable. After completion, use the reported log path to search relevant terms or read selected ranges; avoid loading the entire log by default. The tool also supports cancellation:
 
 ```text
 background_task({ action: "list" })
@@ -150,7 +154,7 @@ Use Bash for quick commands. Use `background_task` for finite commands expected 
 
 Codemode cannot call this model-only tool. Starting an unawaited Bash call in Codemode is not a substitute: Codemode cancels unfinished nested calls when its script ends.
 
-The one-line tool-list entry and tool description are static. This package adds no `promptGuidelines` or extra global system-prompt rules.
+The one-line tool-list entry and tool description are static. One tool-scoped `promptGuidelines` rule supplies the waiting policy only while `background_task` is active; the package adds no rule to `global/AGENTS.md`.
 
 ## Lifetime and scope
 

@@ -9,7 +9,8 @@ import { BackgroundPanel } from "../src/panel.ts";
 import { BackgroundFooter, findNativeFooter, FINISHED_VISIBLE_MS, WIDGET_KEY, duration, taskStatusLabel, visibleTasks } from "../src/widget.ts";
 
 const actions = ["start", "list", "output", "cancel"] as const;
-const startNotice = "Completion will resume you automatically. Continue independent work if any remains; otherwise end the turn now. Do not call Bash sleep, tail logs, or use list/output solely to wait.";
+const waitGuideline = "After starting background_task, continue only work independent of its result. If none remains, end the turn; completion resumes the agent automatically. Use background_task list or output only when needed for a current decision, never to poll for completion. Do not use Bash sleep or log-tail commands as a substitute.";
+const startNotice = "Completion will resume you automatically. Continue independent work if any remains; otherwise end the turn now.";
 const PROGRESS_INTERVAL_MS = 30 * 60_000;
 type Action = typeof actions[number];
 interface Params {
@@ -21,7 +22,7 @@ interface Params {
 	id?: string;
 }
 const Parameters = Type.Object({
-	action: StringEnum(actions, { description: "start returns a task ID immediately; list checks status; output reads a bounded tail; cancel stops one task." }),
+	action: StringEnum(actions, { description: "start returns a task ID immediately; list checks status only for a current decision; output reads a bounded tail only when its content is needed; cancel stops one task." }),
 	command: Type.Optional(Type.String({ description: "Shell command for start; may be multi-line. Runs locally, with stdin closed. Stdout/stderr are saved to a unique per-task log; its path is reported on completion." })),
 	description: Type.Optional(Type.String({ description: "Short display label for start" })),
 	cwd: Type.Optional(Type.String({ description: "Working directory for start; defaults to the session directory. Relative paths resolve from it." })),
@@ -319,6 +320,7 @@ export default function (pi: ExtensionAPI, dependencies: {
 		exposure: "model-only",
 		description: "Use for finite commands expected to exceed 30 seconds (for example, full builds or test suites) or long one-shot waits; use bash for quick commands. Runs up to two concurrent tasks with automatic completion notifications. Tasks and logs are session-scoped and do not survive reload or exit.",
 		promptSnippet: "Run long-running shell commands or one-shot waits without blocking",
+		promptGuidelines: [waitGuideline],
 		parameters: Parameters, outputSchema: OutputSchema,
 		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
 		async execute(_id, params, signal, _onUpdate, ctx) {
