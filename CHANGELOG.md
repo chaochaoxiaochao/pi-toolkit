@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-10 - v0.17.5
 
+- herdr-subagents v0.14.2: Deepen explorer, reviewer, and worker Personas; add delegation guidance and read-only Bash limits
 - Bundle a `code-review` skill adapted from `mattpocock/skills`. It adds a Correctness axis (line scan, removed behavior, callers, and a gap sweep) beside Standards and Spec, defaults to the current branch plus uncommitted changes, requires quoted rules for standards findings, and uses the Herdr `reviewer` severity scale.
 - `prune-redundant-logic`: also flag new code that re-implements an existing helper. `code-review` now checks for blocking or repeated work added to startup or hot paths, and routes duplication and redundant checks to `prune-redundant-logic` instead of reporting them twice.
 - Remove the retired `mermaid` skill from the bundle.

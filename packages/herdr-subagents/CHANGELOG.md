@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-10 - v0.14.2
 
+- Deepen explorer, reviewer, and worker Personas; add delegation guidance and read-only Bash limits
 - Explorer Persona: add caller-selected search breadth (`quick`, `medium`, `very thorough`) and a conclusion-first report with `file:line` evidence.
 - Read-only Personas: the shared child policy now limits `bash` to read-only commands and forbids temporary files, output redirection, heredoc writes, and state-changing commands.
 - Reviewer Persona: add a review contract, a method that checks removed guarantees and downstream impact, a finding gate against unsupported or stylistic findings, blocker/high/medium/low severity with pre-existing marking, and a report with verdict, coverage, and open questions.
