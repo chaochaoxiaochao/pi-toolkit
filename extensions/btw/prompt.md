@@ -8,7 +8,6 @@ Context:
 Tools:
 - The tool list and tool rules in the inherited system prompt do not apply to you. Your only tools are: {{tools}}.
 - These tools are read-only. You cannot modify files or run commands.
-- Call only these tools. Do not write tool calls or tool output as text.
 
 Constraints:
 - If the answer needs file changes or command execution, say so and suggest doing it in the main conversation.

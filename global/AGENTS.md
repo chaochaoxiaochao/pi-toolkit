@@ -24,13 +24,7 @@ When you have enough information to act, act. Do not re-derive facts already est
 
 ## 3. Minimal Solution
 
-Choose the first rung that works:
-
-1. Skip functionality that is speculative or was not requested.
-2. Reuse an existing project abstraction when it encodes the required semantics.
-3. Otherwise use the standard library or a native platform feature.
-4. Otherwise use a direct dependency already declared by the project.
-5. Only then write the minimum custom code that works.
+Build only what was requested. Prefer an existing project abstraction that encodes the required semantics, then the standard library or a platform feature, then a dependency the project already declares, over new custom code, because each new piece of code is something to maintain.
 
 - Introduce abstractions only after repeated use reveals a stable concept.
 - Prefer boring, focused code; review long or deeply nested functions for splitting.

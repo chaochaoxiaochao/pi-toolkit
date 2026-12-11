@@ -1,3 +1,8 @@
+## Unreleased
+
+- Global instructions: replace the five-step solution ladder with one preference and its reason.
+- BTW: drop a prompt line that repeated the tool list.
+
 ## 2026-12-11 - v0.17.7
 
 - herdr-subagents v0.14.3: Tighten tool contracts and reviewer checklist; BTW prompt and summary fixes; skill audit fixes
