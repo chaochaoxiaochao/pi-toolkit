@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Docs: record the prompt-cache renewal problem for parent sessions that wait on background work, with current Pi 1.7 behavior and local evidence, in `docs/cache-renewal.md`. No behavior change.
 - Skills: drop `allowed-tools` lists that named non-Pi tools; scope the try/catch rule in `prune-redundant-logic` to return-value codebases; limit the two-line cap in `anti-slop-comments` to inline comments; delegate `code-review` axes only when the diff repays it. A layout test now rejects non-Pi tool names in `allowed-tools`.
 - Repository AGENTS.md: list `pi-claude-cage` in the install and update commands (enforced by a layout test), align the TAPD note with the skill, and drop stale merge and migration notes.
 - BTW: Build the side prompt from the main session's prompt inputs, so each side request sends only the read-only tool and BTW changes instead of a second copy of the main system prompt. Summarize inside the existing side session, so the summary sees the main context and reuses its cache. Mark truncated answers and refuse to inject a truncated summary.
