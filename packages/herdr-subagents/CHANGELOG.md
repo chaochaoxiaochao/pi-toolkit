@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-11 - v0.14.5
 
+- Refresh the idle parent's prompt cache during background runs; scope explorer delegation; drop the global verify instruction
 - Keep the idle parent's prompt cache warm with hidden refreshes while a background run is active, so its completion does not pay for an expired cache.
 - Explorer Persona: skip delegation when the parent will read the same files itself.
 

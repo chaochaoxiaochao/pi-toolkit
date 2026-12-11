@@ -1,3 +1,7 @@
+## 2026-12-11 - v0.17.13
+
+- herdr-subagents v0.14.5: Refresh the idle parent's prompt cache during background runs; scope explorer delegation; drop the global verify instruction
+
 ## 2026-12-11 - v0.17.12
 
 - background-tasks v0.5.5: Refresh the idle parent's prompt cache while tasks run; drop 30-minute progress turns
