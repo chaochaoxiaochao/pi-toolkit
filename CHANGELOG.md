@@ -1,3 +1,7 @@
+## 2026-12-11 - v0.17.8
+
+- Shorten the global solution ladder; drop a repeated BTW prompt line
+
 ## Unreleased
 
 - Global instructions: replace the five-step solution ladder with one preference and its reason.
