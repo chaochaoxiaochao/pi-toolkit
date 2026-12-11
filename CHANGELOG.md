@@ -1,3 +1,7 @@
+## Unreleased
+
+- instruction-audit: ask before recording rejected proposals in `docs/agents/instruction-audit.md`; unanswered proposals are not recorded.
+
 ## 2026-12-11 - v0.17.11
 
 - instruction-audit: fixed checklist; per-project decisions in docs/agents/instruction-audit.md

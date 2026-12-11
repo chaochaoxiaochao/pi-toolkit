@@ -40,7 +40,7 @@ For every rule a script, schema, or test can check — a closed set of values, a
 
 ## Project decisions
 
-Each project keeps its own record of audit proposals it has rejected, in `docs/agents/instruction-audit.md`. Read it before the audit and do not re-propose a recorded item unless the evidence behind the decision changed; say so when it has. After the user rejects a proposal, add a row: the topic, the decision, and the reason. Create the file on the first rejection. A project without the file has no recorded decisions.
+Each project keeps its own record of audit proposals it has rejected, in `docs/agents/instruction-audit.md`. Read it before the audit and do not re-propose a recorded item unless the evidence behind the decision changed; say so when it has. When the user rejects proposals, list them with the reason and ask whether to record them; write the rows (topic, decision, reason) only after the user agrees, creating the file if it does not exist. Proposals the user did not answer are not rejections. A project without the file has no recorded decisions.
 
 ## Usage evidence
 

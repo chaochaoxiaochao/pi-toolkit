@@ -116,6 +116,8 @@ assert.doesNotMatch(instructionAuditSkill, /raw\.githubusercontent\.com/);
 assert.equal(existsSync("skills/instruction-audit/prompt-audit.md"), false);
 assert.match(instructionAuditSkill, /## Project decisions/);
 assert.match(instructionAuditSkill, /docs\/agents\/instruction-audit\.md/);
+// Recording a decision writes a file in the user's project, so it needs the user's consent.
+assert.match(instructionAuditSkill, /only after the user agrees/);
 // Project-specific decisions live in the project, not in the bundled skill.
 assert.doesNotMatch(instructionAuditSkill, /#34|cache-renewal|herdr-subagents\.json/);
 assert.match(readFileSync("docs/agents/instruction-audit.md", "utf8"), /^\| Topic \| Decision and reason \|$/m);
