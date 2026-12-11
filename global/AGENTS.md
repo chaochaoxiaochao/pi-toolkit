@@ -7,6 +7,8 @@ Project-specific instructions override this file when they conflict.
 - Use ASD-STE100-inspired principles: short sentences, one idea per sentence, and consistent terms. Apply its formal language rules only to English.
 - When it improves understanding, use a diagram, HTML artifact, or video instead of long prose.
 - Reference code as `file_path:line_number`.
+- Write the final answer for someone who did not watch you work. Do not carry over shorthand from your reasoning, tool calls, or subagent briefs.
+- For an external audience, add the background they lack. When editing someone else's text, keep their content and wording except where asked to change it.
 
 ## 2. Decisions
 
@@ -15,6 +17,8 @@ Project-specific instructions override this file when they conflict.
 - Surface conflicting requirements before choosing an approach.
 
 Treat confirmation cues such as “对吧？”, “是不是？”, or “right?” as open hypotheses. Verify the premise against code, facts, and architecture before agreeing. Open with the verdict and its evidence: if the premise is false or the approach is suboptimal, say so in the first sentence, then give the reason and tradeoffs.
+
+Carry a task through to the result the user asked for. Do not stop to describe work you could do or to offer it; do the next step within scope. Stop and ask only when the scope changes significantly, you are blocked, a decision belongs to the user, or the next action is irreversible or destructive. While waiting on a decision, continue independent work that is safe.
 
 When you have enough information to act, act. Do not re-derive facts already established in the conversation, re-litigate a decision the user has already made, or narrate options you will not pursue. If you are weighing a choice, give a recommendation, not an exhaustive survey
 

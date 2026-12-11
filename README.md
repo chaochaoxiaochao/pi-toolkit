@@ -89,7 +89,7 @@ If you previously created a personal copy, remove `~/.pi/agent/extensions/openai
 
 ### `/btw`
 
-`/btw` opens a separate side-chat session that shares the main conversation context without entering it. The side session has read-only tools (`read`, `grep`, `find`, `ls`) and cannot modify files or run commands; its prompt lives in `extensions/btw/prompt.md`. Main and restored side history are seeded through SessionManager; subsequent questions reuse the side session. Closing it can optionally inject a summary. Use `Up` / `Down` for line scrolling and `PageUp` / `PageDown` for page scrolling.
+`/btw` opens a separate side-chat session that shares the main conversation context without entering it. The side session has read-only tools (`read`, `grep`, `find`, `ls`) and cannot modify files or run commands; its prompt lives in `extensions/btw/prompt.md`. Main and restored side history are seeded through SessionManager; subsequent questions reuse the side session. The side session keeps the main session's leading system message and history as its prefix and adds only its read-only tool changes, so providers that match caches by content, such as Claude, reuse the main cache. OpenAI-style providers route caches by session ID, so the first side question usually misses there. Closing it can optionally inject a summary, which the side session writes itself. Use `Up` / `Down` for line scrolling and `PageUp` / `PageDown` for page scrolling.
 
 ### Global instructions and theme
 

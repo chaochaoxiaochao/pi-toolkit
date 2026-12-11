@@ -1,3 +1,8 @@
+## Unreleased
+
+- BTW: Build the side prompt from the main session's prompt inputs, so each side request sends only the read-only tool and BTW changes instead of a second copy of the main system prompt. Summarize inside the existing side session, so the summary sees the main context and reuses its cache. Mark truncated answers and refuse to inject a truncated summary.
+- Global instructions: absorb the remaining unique rules from a former `~/github/AGENTS.md` (final answers written for the reader, external-audience context, and when to stop versus continue a task).
+
 ## 2026-12-10 - v0.17.6
 
 - background-tasks v0.5.4: Keep the automatic-completion waiting policy in a tool-scoped prompt rule and prevent foreground polling after start

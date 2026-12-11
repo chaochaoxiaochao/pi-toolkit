@@ -38,7 +38,7 @@ if (!BTW_PROMPT_TEMPLATE.includes("{{tools}}")) {
 const BTW_SYSTEM_PROMPT = BTW_PROMPT_TEMPLATE.replace("{{tools}}", BTW_TOOLS.join(", "));
 
 const BTW_SUMMARY_PROMPT =
-	"Summarize this side conversation for handoff into the main conversation. Keep key decisions, findings, risks, and next actions. Output only the summary.";
+	"Summarize this side conversation (the BTW questions and your answers, not the main conversation before them) for handoff into the main conversation. Keep key decisions, findings, risks, and next actions. Output only the summary.";
 
 type SessionThinkingLevel = "off" | AiThinkingLevel;
 
@@ -79,28 +79,35 @@ type ToolCallInfo = {
 	status: "running" | "done" | "error";
 };
 
-function stripDynamicSystemPromptFooter(systemPrompt: string): string {
-	return systemPrompt
-		.replace(/\nCurrent date and time:[^\n]*(?:\nCurrent working directory:[^\n]*)?$/u, "")
-		.replace(/\nCurrent working directory:[^\n]*$/u, "")
-		.trim();
-}
-
-function createBtwResourceLoader(ctx: ExtensionContext, appendSystemPrompt: string[] = [BTW_SYSTEM_PROMPT]): ResourceLoader {
+// Build the side prompt from the parent's prompt inputs, not its rendered text. Pi diffs
+// the side prompt against the parent's leading system message and appends only the
+// changed sections, so the shared prefix stays cacheable and the parent prompt is not
+// sent a second time.
+function createBtwResourceLoader(ctx: ExtensionCommandContext): ResourceLoader {
 	const extensionsResult = { extensions: [], errors: [], runtime: createExtensionRuntime() };
-	const systemPrompt = stripDynamicSystemPromptFooter(ctx.getSystemPrompt());
+	const options = ctx.getSystemPromptOptions();
+	const appendSystemPrompt = [options.appendSystemPrompt, BTW_SYSTEM_PROMPT].filter((text): text is string => !!text);
 
 	return {
 		getExtensions: () => extensionsResult,
-		getSkills: () => ({ skills: [], diagnostics: [] }),
+		getSkills: () => ({ skills: options.skills ?? [], diagnostics: [] }),
 		getPrompts: () => ({ prompts: [], diagnostics: [] }),
 		getThemes: () => ({ themes: [], diagnostics: [] }),
-		getAgentsFiles: () => ({ agentsFiles: [] }),
-		getSystemPrompt: () => systemPrompt,
+		getAgentsFiles: () => ({ agentsFiles: options.contextFiles ?? [] }),
+		getSystemPrompt: () => options.customPrompt,
+		getSystemPromptSource: () => undefined,
 		getAppendSystemPrompt: () => appendSystemPrompt,
+		getAppendSystemPromptSources: () => [],
 		extendResources: () => {},
 		reload: async () => {},
 	};
+}
+
+function checkedResponse(response: AssistantMessage | null, label: string): AssistantMessage {
+	if (!response) throw new Error(`${label} finished without a response.`);
+	if (response.stopReason === "aborted") throw new Error(`${label} was aborted.`);
+	if (response.stopReason === "error") throw new Error(response.errorMessage || `${label} failed.`);
+	return response;
 }
 
 function extractText(parts: AssistantMessage["content"]): string {
@@ -174,12 +181,6 @@ function buildSeedMessages(ctx: ExtensionContext, thread: BtwDetails[]): ReturnT
 	}
 
 	return seed;
-}
-
-function formatThread(thread: BtwDetails[]): string {
-	return thread
-		.map((item) => `User: ${item.question.trim()}\nAssistant: ${item.answer.trim()}`)
-		.join("\n\n---\n\n");
 }
 
 function notify(ctx: ExtensionContext | ExtensionCommandContext, message: string, level: "info" | "warning" | "error"): void {
@@ -707,7 +708,7 @@ export default function (pi: ExtensionAPI) {
 		return activeSideSession;
 	}
 
-	async function ensureOverlay(ctx: ExtensionCommandContext | ExtensionContext): Promise<void> {
+	async function ensureOverlay(ctx: ExtensionCommandContext): Promise<void> {
 		if (!ctx.hasUI) {
 			return;
 		}
@@ -806,59 +807,41 @@ export default function (pi: ExtensionAPI) {
 		return (ctx.modelRegistry as unknown as { runtime: ModelRuntime }).runtime;
 	}
 
-	async function summarizeThread(ctx: ExtensionContext, items: BtwDetails[]): Promise<string> {
-		const model = ctx.model;
-		if (!model) {
+	// Ask the side session itself, so the summary sees the main context and the side
+	// thread and reuses their prompt cache. The summary turn is not recorded in the thread.
+	async function summarizeThread(ctx: ExtensionCommandContext): Promise<string> {
+		const side = await ensureSideSession(ctx);
+		if (!side) {
 			throw new Error("No active model selected.");
 		}
 
-		const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
-		if (auth.ok === false) {
-			throw new Error(auth.error);
+		await side.session.prompt(BTW_SUMMARY_PROMPT, { source: "extension" });
+		const response = checkedResponse(getLastAssistantMessage(side.session), "Summary request");
+		if (response.stopReason === "length") {
+			throw new Error("Summary was cut off by the output token limit; it was not injected.");
 		}
-
-		const { session } = await createAgentSession({
-			sessionManager: SessionManager.inMemory(),
-			model,
-			modelRuntime: getParentModelRuntime(ctx),
-			thinkingLevel: "off",
-			tools: [],
-			resourceLoader: createBtwResourceLoader(ctx, [BTW_SUMMARY_PROMPT]),
-		});
-
-		try {
-			await session.prompt(formatThread(items), { source: "extension" });
-			const response = getLastAssistantMessage(session);
-			if (!response) {
-				throw new Error("Summary finished without a response.");
-			}
-			if (response.stopReason === "aborted") {
-				throw new Error("Summary request was aborted.");
-			}
-			if (response.stopReason === "error") {
-				throw new Error(response.errorMessage || "Summary request failed.");
-			}
-
-			return extractText(response.content) || "(No summary generated)";
-		} finally {
-			try {
-				await session.abort();
-			} catch {
-				// Ignore abort errors during temporary session teardown.
-			}
-			session.dispose();
+		const summary = extractText(response.content);
+		if (!summary) {
+			throw new Error("Summary request returned no text; nothing was injected.");
 		}
+		return summary;
 	}
 
-	async function injectSummaryIntoMain(ctx: ExtensionContext | ExtensionCommandContext): Promise<void> {
+	async function injectSummaryIntoMain(ctx: ExtensionCommandContext): Promise<void> {
 		if (thread.length === 0) {
 			notify(ctx, "No BTW thread to summarize.", "warning");
 			return;
 		}
+		if (sideBusy) {
+			notify(ctx, "BTW is still processing the previous message.", "warning");
+			return;
+		}
 
 		setOverlayStatus("Summarizing BTW thread for injection...");
+		sideBusy = true;
 		try {
-			const summary = await summarizeThread(ctx, thread);
+			const summary = await summarizeThread(ctx);
+			sideBusy = false;
 			const message = `Summary of my BTW side conversation:\n\n${summary}`;
 			if (ctx.isIdle()) {
 				pi.sendUserMessage(message);
@@ -869,11 +852,14 @@ export default function (pi: ExtensionAPI) {
 			await resetThread(ctx);
 			notify(ctx, "Injected BTW summary into main chat.", "info");
 		} catch (error) {
+			sideBusy = false;
+			// Drop the side session so the failed summary turn does not leak into later side questions.
+			await disposeSideSession();
 			notify(ctx, error instanceof Error ? error.message : String(error), "error");
 		}
 	}
 
-	async function closeOverlayFlow(ctx: ExtensionContext | ExtensionCommandContext): Promise<void> {
+	async function closeOverlayFlow(ctx: ExtensionCommandContext): Promise<void> {
 		dismissOverlay();
 		if (!ctx.hasUI) {
 			return;
@@ -927,18 +913,14 @@ export default function (pi: ExtensionAPI) {
 
 		try {
 			await side.session.prompt(question, { source: "extension" });
-			const response = getLastAssistantMessage(side.session);
-			if (!response) {
-				throw new Error("BTW request finished without a response.");
+			const response = checkedResponse(getLastAssistantMessage(side.session), "BTW request");
+			const text = extractText(response.content) || "(No text response)";
+			const answer = response.stopReason === "length"
+				? `${text}\n\n[Response truncated: output token limit reached]`
+				: text;
+			if (response.stopReason === "length") {
+				notify(ctx, "BTW answer was cut off by the output token limit.", "warning");
 			}
-			if (response.stopReason === "aborted") {
-				throw new Error("BTW request aborted.");
-			}
-			if (response.stopReason === "error") {
-				throw new Error(response.errorMessage || "BTW request failed.");
-			}
-
-			const answer = extractText(response.content) || "(No text response)";
 			pendingAnswer = answer;
 			const details: BtwDetails = {
 				question,
@@ -967,7 +949,7 @@ export default function (pi: ExtensionAPI) {
 		}
 	}
 
-	async function submitFromOverlay(ctx: ExtensionContext | ExtensionCommandContext, rawValue: string): Promise<void> {
+	async function submitFromOverlay(ctx: ExtensionCommandContext, rawValue: string): Promise<void> {
 		const question = rawValue.trim();
 		if (!question) {
 			setOverlayStatus("Enter a question first.");
@@ -975,11 +957,6 @@ export default function (pi: ExtensionAPI) {
 		}
 
 		setOverlayDraft("");
-		if (!("waitForIdle" in ctx)) {
-			setOverlayStatus("BTW submit requires command context. Re-open with /btw.");
-			return;
-		}
-
 		await runBtwPrompt(ctx, question);
 	}
 
