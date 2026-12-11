@@ -1,6 +1,6 @@
 {
   "name": "@maxiaochao/pi-toolkit",
-  "version": "0.17.11",
+  "version": "0.17.12",
   "description": "Personal pi coding agent toolkit: user message box, background tasks, scheduler, OpenAI cache policy, /btw, /cache_export, apply_patch, browser automation, and bundled theme/skills.",
   "type": "module",
   "workspaces": [

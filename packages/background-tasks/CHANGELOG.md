@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2026-12-11 - v0.5.5
 
+- Refresh the idle parent's prompt cache while tasks run; drop 30-minute progress turns
 - Keep the idle parent's prompt cache warm with hidden refreshes while tasks run, and stop waking the parent every 30 minutes: running tasks now never wake the model, only completion does. The refresh resends the parent's last request with the smallest output cap, at 90% of the model's declared cache lifetime, and adds nothing to the conversation.
 
 ## 2026-12-10 - v0.5.4

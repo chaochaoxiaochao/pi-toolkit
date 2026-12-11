@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-11 - v0.17.12
 
+- background-tasks v0.5.5: Refresh the idle parent's prompt cache while tasks run; drop 30-minute progress turns
 - instruction-audit: ask before recording rejected proposals in `docs/agents/instruction-audit.md`; unanswered proposals are not recorded.
 - Toolkit Core: hidden prompt-cache refresh for an idle parent while background jobs run, shared by Background Tasks and Herdr Subagents. Background Tasks no longer sends 30-minute progress turns.
 - Global instructions: match the surrounding code's naming, idiom, and comment density; the report rule asks for the verification commands run instead of telling the model to verify.
