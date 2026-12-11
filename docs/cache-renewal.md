@@ -27,9 +27,9 @@ Extensions can only answer `warm` or `stop` through `cache_warming_decision` whe
 | Route | Declared lifetime | Foreground wait | Idle wait for background work |
 |---|---|---|---|
 | Claude Cage | 1 hour (Cage publishes `long: 3600`) | Pi warms at minute 54; cache holds to about minute 114 | Pi does not warm: the first refresh (minute 54) is past the 30-minute idle limit |
-| OpenAI Codex `gpt-5.6`+ / `gpt-6.x` | 30 minutes requested (`prompt_cache_options.ttl: "30m"`) | Pi warms at minutes 27 and 54 | Pi warms once at minute 27, then stops |
+| OpenAI Codex `gpt-5.6`+ / `gpt-6.x` | 30 minutes: the documented default minimum for GPT-5.6 and later. Codex requests send no `prompt_cache_options`, and the endpoint rejects it, so the 12-hour option is unavailable | Pi warms at minutes 27 and 54 | Pi warms once at minute 27, then stops |
 
-The Codex rows depend on a local `~/.pi/agent/models.json` override that adds `promptCache: { "long": 1800 }` to the Codex models (backup `models.json.bak-20261211102003`). Pi's built-in catalog declares no lifetime for them, so without the override Pi never warms Codex.
+The Codex rows depend on a local `~/.pi/agent/models.json` override that adds `promptCache: { "long": 1800 }` to the Codex models (backup `models.json.bak-20261211102003`). Pi's built-in catalog declares no lifetime for them, so without the override neither Pi nor the toolkit refreshes Codex. The override declares only the `long` tier, so it applies only when `PI_CACHE_RETENTION=long` is set; the Codex request itself is the same for both tiers. OpenAI documents that a cache read extends coverage to at least 30 minutes after the read, which is what each refresh relies on ([prompt caching guide](https://developers.openai.com/api/docs/guides/prompt-caching)).
 
 Before the hidden refresh, Background Tasks woke the parent model every 30 minutes while it was idle and tasks ran. That wake added a turn to the conversation each time, its fixed interval sat exactly on the Codex expiry boundary, and background Herdr Subagent runs had no equivalent. It has been removed.
 
