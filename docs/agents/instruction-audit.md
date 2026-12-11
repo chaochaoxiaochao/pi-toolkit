@@ -1,0 +1,14 @@
+# Instruction audit decisions
+
+Audit proposals rejected for this repository. The `instruction-audit` skill reads this file and does not re-propose a recorded item unless the evidence behind the decision changed.
+
+| Topic | Decision and reason |
+|---|---|
+| Background Tasks wait guideline and start notice | Keep. They fix an observed failure where the model polled or ended the turn early. |
+| TAPD read-back after writes | Keep. Writes go through an external CLI; the read-back is the only confirmation. |
+| Worktree ask rule in global instructions | Keep. User preference. |
+| BTW summary context | Keep the inherited conversation context; do not give the summary a separate minimal prompt. |
+| Read-only Persona `bash` sandbox | Not planned (issue #34). Prompt restriction plus documentation is the chosen design. |
+| Cache renewal during background waits | Tracked in `docs/cache-renewal.md`; decide there, not in an audit. |
+| Caps, timeouts, concurrency limits, token and billing accounting | Change only with measurements, not from an audit. |
+| Users' Persona config (`herdr-subagents.json`) and `models.json` | User-owned; never part of the diff. |

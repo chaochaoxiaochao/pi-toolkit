@@ -1,6 +1,6 @@
 # Global Agent Notes
 
-Issues are tracked in GitHub Issues; see `docs/agents/issue-tracker.md`. Use the five default triage labels from `docs/agents/triage-labels.md`. Domain language lives in `docs/agents/domain.md`.
+Issues are tracked in GitHub Issues; see `docs/agents/issue-tracker.md`. Use the five default triage labels from `docs/agents/triage-labels.md`. Domain language lives in `docs/agents/domain.md`. Rejected instruction-audit proposals live in `docs/agents/instruction-audit.md`.
 
 本仓库是 `pi-toolkit` npm workspace 的源码与发布工程。
 

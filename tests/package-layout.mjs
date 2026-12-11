@@ -114,7 +114,11 @@ assert.match(instructionAuditSkill, /^name: instruction-audit$/m);
 // A fixed checklist: no upstream guide copies or downloads, and rejected proposals stay recorded.
 assert.doesNotMatch(instructionAuditSkill, /raw\.githubusercontent\.com/);
 assert.equal(existsSync("skills/instruction-audit/prompt-audit.md"), false);
-assert.match(instructionAuditSkill, /## Decided: do not propose/);
+assert.match(instructionAuditSkill, /## Project decisions/);
+assert.match(instructionAuditSkill, /docs\/agents\/instruction-audit\.md/);
+// Project-specific decisions live in the project, not in the bundled skill.
+assert.doesNotMatch(instructionAuditSkill, /#34|cache-renewal|herdr-subagents\.json/);
+assert.match(readFileSync("docs/agents/instruction-audit.md", "utf8"), /^\| Topic \| Decision and reason \|$/m);
 assert.equal(existsSync("skills/instruction-audit/scripts/skill-usage.mjs"), true);
 
 // Pi treats allowed-tools as a pre-approved tool list; names must be Pi tools, not another harness's.

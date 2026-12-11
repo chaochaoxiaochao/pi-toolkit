@@ -1,6 +1,6 @@
 ## Unreleased
 
-- instruction-audit: replace the run-time download of Anthropic's guides with a fixed checklist of the checks that proved useful on this toolkit, plus a record of proposals already rejected.
+- instruction-audit: replace the run-time download of Anthropic's guides with a fixed checklist of the checks that proved useful on this toolkit, ; each project records the proposals it rejected in `docs/agents/instruction-audit.md`, which the skill reads before auditing.
 - Release script: `release.sh` now turns the `Unreleased` section into the release entry, as the coordinated release already did, instead of leaving it below the new version.
 
 ## 2026-12-11 - v0.17.10

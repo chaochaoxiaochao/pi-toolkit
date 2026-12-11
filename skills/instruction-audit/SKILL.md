@@ -11,8 +11,9 @@ The checks below come from Anthropic's `prompt-audit` and `harness-audit` guides
 
 ## Scope
 
-- **prompt**: every `AGENTS.md` level that loads, `global/AGENTS.md`, skills and their references, Persona files, side-session prompts (such as BTW), tool names, descriptions, `promptSnippet`, `promptGuidelines`, and parameter descriptions.
+- **prompt**: every `AGENTS.md` level that loads (user-level `~/.pi/agent/AGENTS.md` only when the user names it), skills and their references, Persona files, side-session prompts (such as BTW), tool names, descriptions, `promptSnippet`, `promptGuidelines`, and parameter descriptions.
 - **harness**: code around the model — wake-ups and reminders, side sessions, truncation, cancellation, progress and warnings, what reaches the model as tool results.
+- Pi builds provider requests, so request parameters such as `effort`, `budget_tokens`, prefill, and `tool_choice` are out of scope unless an extension sets them.
 - Default to both. For a large surface, run them as two read-only subagents and merge, one finding per location.
 
 ## Prompt checks
@@ -37,21 +38,9 @@ The checks below come from Anthropic's `prompt-audit` and `harness-audit` guides
 
 For every rule a script, schema, or test can check — a closed set of values, a required file, two lists that must agree, a field only some actions accept — propose the check, show it fails on a deliberately broken input, then remove or shorten the prose. Keep prose that explains why.
 
-## Decided: do not propose
+## Project decisions
 
-These were reviewed and rejected; report them only if the evidence behind the decision changed.
-
-| Topic | Decision and reason |
-|---|---|
-| Background Tasks wait guideline and start notice | Keep. They fix an observed failure where the model polled or ended the turn early. |
-| TAPD read-back after writes | Keep. Writes go through an external CLI; the read-back is the only confirmation. |
-| Worktree ask rule in global instructions | Keep. User preference. |
-| BTW summary context | Keep the inherited conversation context; do not give the summary a separate minimal prompt. |
-| Read-only Persona `bash` sandbox | Not planned (issue #34). Prompt restriction plus documentation is the chosen design. |
-| Cache renewal during background waits | Tracked in `docs/cache-renewal.md`; decide there, not in an audit. |
-| Caps, timeouts, concurrency limits, token and billing accounting | Change only with measurements, not from an audit. |
-| Users' Persona config (`herdr-subagents.json`) and `models.json` | User-owned; never part of the diff. |
-| Claude API request parameters (`effort`, `budget_tokens`, prefill, `tool_choice`) | Pi builds requests; not an extension surface. |
+Each project keeps its own record of audit proposals it has rejected, in `docs/agents/instruction-audit.md`. Read it before the audit and do not re-propose a recorded item unless the evidence behind the decision changed; say so when it has. After the user rejects a proposal, add a row: the topic, the decision, and the reason. Create the file on the first rejection. A project without the file has no recorded decisions.
 
 ## Usage evidence
 
