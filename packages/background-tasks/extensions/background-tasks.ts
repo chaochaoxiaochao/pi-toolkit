@@ -1,7 +1,9 @@
+import * as piAi from "@earendil-works/pi-ai";
 import { StringEnum } from "@earendil-works/pi-ai";
+import * as piCodingAgent from "@earendil-works/pi-coding-agent";
 import { createLocalBashOperations, type BashOperations, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
-import { bindSessionJobRuntime, type CompletionEntry } from "@maxiaochao/pi-toolkit-core/session-jobs";
+import { bindSessionJobRuntime, cacheRefreshFromPi, type CompletionEntry } from "@maxiaochao/pi-toolkit-core/session-jobs";
 import { stripVTControlCharacters } from "node:util";
 import { Type } from "typebox";
 import { BackgroundTasks, errorText, summary, systemClock, type Clock, type TaskSnapshot } from "../src/background-tasks.ts";
@@ -11,7 +13,6 @@ import { BackgroundFooter, findNativeFooter, FINISHED_VISIBLE_MS, WIDGET_KEY, du
 const actions = ["start", "list", "output", "cancel"] as const;
 const waitGuideline = "After starting background_task, continue only work independent of its result. If none remains, end the turn; completion resumes the agent automatically. Use background_task list or output only when needed for a current decision, never to poll for completion. Do not use Bash sleep or log-tail commands as a substitute.";
 const startNotice = "Completion will resume you automatically. Continue independent work if any remains; otherwise end the turn now.";
-const PROGRESS_INTERVAL_MS = 30 * 60_000;
 type Action = typeof actions[number];
 interface Params {
 	action: Action;
@@ -85,87 +86,15 @@ export default function (pi: ExtensionAPI, dependencies: {
 	operations?: BashOperations;
 	clock?: Clock;
 	logRoot?: string;
-	progressIntervalMs?: number;
 } = {}) {
 	const clock = dependencies.clock ?? systemClock;
 	let jobs!: ReturnType<typeof bindSessionJobRuntime>;
-	const progressIntervalMs = dependencies.progressIntervalMs ?? PROGRESS_INTERVAL_MS;
-	if (!Number.isFinite(progressIntervalMs) || progressIntervalMs <= 0) throw new Error("Progress interval must be positive");
 	let manager: BackgroundTasks | undefined;
 	let context: ExtensionContext | undefined;
 	let generation = 0;
 	let timer: unknown;
-	let progressTimer: unknown;
-	let completedNormally = true;
-	let interrupted = false;
-	const progressBytes = new Map<string, number>();
 	let mounted: { footer: BackgroundFooter; tui: { requestRender(): void } } | undefined;
 	let panel: { close(): void } | undefined;
-
-	const clearProgressTimer = () => {
-		if (progressTimer !== undefined) clock.clearTimeout(progressTimer);
-		progressTimer = undefined;
-	};
-	const runningTasks = () => manager?.list().tasks.filter((task) => task.status === "running") ?? [];
-	const scheduleProgress = () => {
-		clearProgressTimer();
-		if (interrupted || jobs.hasPendingDeliveries() || runningTasks().length === 0) return;
-		const epoch = generation;
-		progressTimer = clock.setTimeout(() => {
-			progressTimer = undefined;
-			if (generation !== epoch || !context || !manager || interrupted || jobs.hasPendingDeliveries()) return;
-			const tasks = runningTasks();
-			if (tasks.length === 0) return;
-			if (!context.isIdle()) {
-				scheduleProgress();
-				return;
-			}
-			const deltas = new Map(tasks.map((task) => [task.id, task.bytes - (progressBytes.get(task.id) ?? 0)]));
-			const content = [
-				"[Background tasks still running]",
-				"",
-				...tasks.map((task) => `${formatTask(task)} · ${task.bytes} captured bytes (+${deltas.get(task.id)} since last report)`),
-				"",
-				"No action is required. Completion will be reported automatically.",
-			].join("\n");
-			try {
-				pi.sendMessage({
-					customType: "background-task-progress", display: true,
-					details: { tasks, byteDeltas: Object.fromEntries(deltas) },
-					content,
-				}, { triggerTurn: true, deliverAs: "steer" });
-				for (const task of tasks) progressBytes.set(task.id, task.bytes);
-			} catch (error) {
-				console.error(`Background progress notification failed: ${errorText(error)}`);
-			}
-		}, progressIntervalMs);
-	};
-	const updateBoundaryState = (event: { outcome: "completed" | "aborted" | "error" }) => {
-		completedNormally = event.outcome === "completed";
-		if (event.outcome === "aborted") interrupted = true;
-		if (!completedNormally || interrupted) {
-			clearProgressTimer();
-			return;
-		}
-	};
-	pi.on("turn_end", updateBoundaryState);
-	pi.on("agent_before_settle", updateBoundaryState);
-	pi.on("before_agent_start", (event) => {
-		if (event.messageType !== "user") return;
-		// Only a new user prompt releases an interrupt or failed boundary, not another extension's custom wake.
-		interrupted = false;
-		completedNormally = true;
-	});
-	pi.on("agent_start", clearProgressTimer);
-	pi.on("agent_settled", (event) => {
-		if (event.aborted) {
-			interrupted = true;
-			clearProgressTimer();
-			return;
-		}
-		if (!completedNormally) return;
-		scheduleProgress();
-	});
 
 	const openPanel = async () => {
 		const current = context;
@@ -222,10 +151,6 @@ export default function (pi: ExtensionAPI, dependencies: {
 		manager = undefined;
 		context = undefined;
 		clearTimer();
-		clearProgressTimer();
-		progressBytes.clear();
-		completedNormally = true;
-		interrupted = false;
 		const activeFooter = mounted;
 		mounted = undefined;
 		try {
@@ -238,7 +163,7 @@ export default function (pi: ExtensionAPI, dependencies: {
 		}
 	};
 	pi.on("session_shutdown", dispose);
-	jobs = bindSessionJobRuntime(pi, dependencies.clock ? { clock } : {});
+	jobs = bindSessionJobRuntime(pi, { ...(dependencies.clock ? { clock } : {}), cacheRefresh: cacheRefreshFromPi(piAi, piCodingAgent) });
 	pi.on("session_start", async (_event, ctx) => {
 		await dispose();
 		context = ctx;
@@ -248,17 +173,7 @@ export default function (pi: ExtensionAPI, dependencies: {
 			runtime: jobs.requireRuntime(),
 			completion: completionEntry,
 			onChange() {
-				if (generation !== epoch) return;
-				refresh();
-				if (manager?.list().running === 0) {
-					clearProgressTimer();
-					progressBytes.clear();
-				}
-			},
-			onComplete(task) {
-				if (generation !== epoch || !context) return;
-				clearProgressTimer();
-				progressBytes.delete(task.id);
+				if (generation === epoch) refresh();
 			},
 		});
 		if (ctx.hasUI && ctx.mode === "tui") {

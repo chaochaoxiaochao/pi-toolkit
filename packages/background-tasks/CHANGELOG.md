@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Keep the idle parent's prompt cache warm with hidden refreshes while tasks run, and stop waking the parent every 30 minutes: running tasks now never wake the model, only completion does. The refresh resends the parent's last request with the smallest output cap, at 90% of the model's declared cache lifetime, and adds nothing to the conversation.
+
 ## 2026-12-10 - v0.5.4
 
 - Keep the automatic-completion waiting policy in a tool-scoped prompt rule and prevent foreground polling after start

@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import * as piAi from "@earendil-works/pi-ai";
+import * as piCodingAgent from "@earendil-works/pi-coding-agent";
 import type { AgentToolResult, ExtensionAPI, ExtensionCommandContext, Theme, ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import { Container, Editor, Text } from "@earendil-works/pi-tui";
-import { bindSessionJobRuntime, type CompletionEntry, type JobHandle, type JobSnapshot, type JobStatus, type SessionJobRuntime } from "@maxiaochao/pi-toolkit-core/session-jobs";
+import { bindSessionJobRuntime, cacheRefreshFromPi, type CompletionEntry, type JobHandle, type JobSnapshot, type JobStatus, type SessionJobRuntime } from "@maxiaochao/pi-toolkit-core/session-jobs";
 import { loadSubagentConfiguration, type ConfigurationPaths } from "../src/config.ts";
 import { CliHerdrAutomation, type HerdrAutomation } from "../src/herdr.ts";
 import { activeRunText } from "../src/monitor.ts";
@@ -272,7 +274,7 @@ export function registerHerdrSubagents(pi: ExtensionAPI, dependencies: HerdrSuba
 	pi.on("session_shutdown", async (_event, ctx) => {
 		await shutdownParentSession({ cwd: ctx.cwd, herdr, owner: { sessionId: ownerSessionId, processId: process.pid }, fleet, runtime: jobs.runtime(), sessionController, controlControllers, controlInFlight, notify: (message) => ctx.ui.notify(message, "error") });
 	});
-	jobs = bindSessionJobRuntime(pi);
+	jobs = bindSessionJobRuntime(pi, { cacheRefresh: cacheRefreshFromPi(piAi, piCodingAgent) });
 	pi.on("session_start", (_event, ctx) => {
 		sessionController.abort(new Error("Parent Pi session changed."));
 		sessionController = new AbortController();

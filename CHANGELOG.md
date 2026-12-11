@@ -1,6 +1,7 @@
 ## Unreleased
 
 - instruction-audit: ask before recording rejected proposals in `docs/agents/instruction-audit.md`; unanswered proposals are not recorded.
+- Toolkit Core: hidden prompt-cache refresh for an idle parent while background jobs run, shared by Background Tasks and Herdr Subagents. Background Tasks no longer sends 30-minute progress turns.
 
 ## 2026-12-11 - v0.17.11
 

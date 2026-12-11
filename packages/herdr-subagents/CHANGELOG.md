@@ -1,3 +1,7 @@
+## Unreleased
+
+- Keep the idle parent's prompt cache warm with hidden refreshes while a background run is active, so its completion does not pay for an expired cache.
+
 ## 2026-12-11 - v0.14.4
 
 - Base the stalled warning on session activity and show it in Fleet; add instruction-audit skill

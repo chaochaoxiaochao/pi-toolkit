@@ -1,17 +1,20 @@
 import { randomUUID } from "node:crypto";
+import { CacheRefresh, type CacheRefreshContext, type CacheRefreshPi } from "./cache-refresh.ts";
 import { PiBoundaryDelivery, type CompletionEntry, type CompletionMessage } from "./delivery.ts";
 import { SessionJobRuntime } from "./runtime.ts";
 
 export const SESSION_JOB_BROKER_SYMBOL = Symbol.for("pi-toolkit-core/session-jobs");
 const PROTOCOL_VERSION = 1;
 
+export const CACHE_REFRESH_ENTRY_TYPE = "toolkit-cache-refresh";
+
 interface SessionManager {
 	getSessionId(): string;
+	getEntries?(): any[];
 }
 
-interface SessionContext {
+interface SessionContext extends CacheRefreshContext {
 	cwd: string;
-	isIdle(): boolean;
 	sessionManager: SessionManager;
 	ui: { notify(message: string, type?: "info" | "warning" | "error"): void };
 }
@@ -21,6 +24,7 @@ type EventHandler = (event: any, context: SessionContext) => unknown;
 export interface SessionJobExtensionAPI {
 	on(event: string, handler: EventHandler): () => void;
 	sendMessage(message: CompletionMessage, options: { triggerTurn: true; deliverAs: "steer" }): void;
+	appendEntry?(customType: string, data?: unknown): void;
 }
 
 interface ActiveSession {
@@ -34,6 +38,8 @@ interface ActiveSession {
 	bindings: Map<symbol, { context: SessionContext; sendMessage: SessionJobExtensionAPI["sendMessage"] }>;
 	boundaryOwner: symbol;
 	clock?: SessionJobBindingOptions["clock"];
+	cacheRefresh?: CacheRefresh;
+	appendEntry?: SessionJobExtensionAPI["appendEntry"];
 }
 
 interface GlobalBroker {
@@ -52,9 +58,26 @@ export interface SessionJobBinding {
 
 export interface SessionJobBindingOptions {
 	clock?: {
+		now?(): number;
 		setTimeout(callback: () => void, delayMs: number): unknown;
 		clearTimeout(handle: unknown): void;
 	};
+	/** Pi functions for refreshing the idle parent's prompt cache while background jobs run. */
+	cacheRefresh?: CacheRefreshPi;
+}
+
+function createCacheRefresh(active: ActiveSession, pi: CacheRefreshPi, clock: SessionJobBindingOptions["clock"]): CacheRefresh {
+	return new CacheRefresh({
+		pi,
+		context: () => active.context,
+		hasBackgroundWork: () => active.runtime.list().some((job) => job.status === "running" && job.accepted && !job.foreground),
+		record: (entry) => active.appendEntry?.(CACHE_REFRESH_ENTRY_TYPE, entry),
+		...(clock ? { clock: {
+			now: () => clock.now?.() ?? Date.now(),
+			setTimeout: (callback, delayMs) => clock.setTimeout(callback, delayMs),
+			clearTimeout: (handle) => clock.clearTimeout(handle),
+		} } : {}),
+	});
 }
 
 function globalBroker(): GlobalBroker {
@@ -79,6 +102,10 @@ async function activate(broker: GlobalBroker, token: symbol, api: SessionJobExte
 		if (options.clock && current.clock !== options.clock) throw new Error("Session Job Runtime clock conflicts with an existing binding");
 		const target = { context, sendMessage: api.sendMessage.bind(api) };
 		current.bindings.set(token, target);
+		if (options.cacheRefresh && !current.cacheRefresh) {
+			current.appendEntry = api.appendEntry?.bind(api);
+			current.cacheRefresh = createCacheRefresh(current, options.cacheRefresh, current.clock);
+		}
 		if (current.boundaryOwner === token) {
 			current.context = target.context;
 			current.sendMessage = target.sendMessage;
@@ -87,6 +114,7 @@ async function activate(broker: GlobalBroker, token: symbol, api: SessionJobExte
 	}
 	if (current) {
 		broker.sessions.delete(manager);
+		current.cacheRefresh?.close();
 		await current.runtime.shutdown("Pi session changed");
 	}
 	const generation = ++broker.generation;
@@ -107,7 +135,11 @@ async function activate(broker: GlobalBroker, token: symbol, api: SessionJobExte
 			},
 		},
 	});
-	const runtime = new SessionJobRuntime({ ownerId: `${sessionId}:${generation}:${randomUUID()}`, delivery });
+	const runtime = new SessionJobRuntime({
+		ownerId: `${sessionId}:${generation}:${randomUUID()}`,
+		delivery,
+		onChange: () => active?.cacheRefresh?.reconcile(),
+	});
 	active = {
 		manager,
 		sessionId,
@@ -119,7 +151,9 @@ async function activate(broker: GlobalBroker, token: symbol, api: SessionJobExte
 		bindings: new Map([[token, { context, sendMessage: api.sendMessage.bind(api) }]]),
 		boundaryOwner: token,
 		clock: options.clock,
+		appendEntry: api.appendEntry?.bind(api),
 	};
+	if (options.cacheRefresh) active.cacheRefresh = createCacheRefresh(active, options.cacheRefresh, options.clock);
 	broker.sessions.set(manager, active);
 	return active;
 }
@@ -127,6 +161,7 @@ async function activate(broker: GlobalBroker, token: symbol, api: SessionJobExte
 async function deactivate(broker: GlobalBroker, active: ActiveSession): Promise<void> {
 	if (broker.sessions.get(active.manager) !== active) return;
 	broker.sessions.delete(active.manager);
+	active.cacheRefresh?.close();
 	await active.runtime.shutdown("Pi session closed");
 }
 
@@ -183,8 +218,17 @@ export function bindSessionJobRuntime(api: SessionJobExtensionAPI, options: Sess
 	});
 	api.on("agent_settled", (event: { aborted?: boolean }) => {
 		const active = current();
-		if (active?.boundaryOwner === token) active.delivery.onSettled(event.aborted === true);
+		if (active?.boundaryOwner !== token) return;
+		active.delivery.onSettled(event.aborted === true);
+		active.cacheRefresh?.reconcile();
 	});
+	const cacheOwner = () => {
+		const active = current();
+		return active?.boundaryOwner === token ? active.cacheRefresh : undefined;
+	};
+	api.on("context_with_system", (event: { messages: unknown[] }) => { cacheOwner()?.onContext(event.messages); });
+	api.on("before_provider_request", (event: { payload: unknown }, context) => { cacheOwner()?.onProviderRequest(event.payload, context); });
+	api.on("agent_start", () => { cacheOwner()?.onAgentStart(); });
 	return {
 		runtime: () => current()?.runtime,
 		requireRuntime: () => {

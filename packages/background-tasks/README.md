@@ -96,13 +96,11 @@ The preview is intentionally bounded, not a full log viewer. Use the retained lo
 
 The extension wraps Pi's exported native `FooterComponent`, found through the public TUI container tree; it does not copy usage accounting or patch host methods. A temporary zero-line widget captures that component before `setFooter()` clears its container, then is removed. Pi has no public footer-composition getter, so the decorator is optional rather than authoritative. If another extension already owns the footer, Background Tasks keeps publishing its keyed status and leaves that footer untouched. If another extension replaces the decorator later, disposal releases ownership so reload or shutdown cannot clobber the new footer. `Alt+J` remains available in both cases. Click handling and hiding the whole footer while the panel is open require the decorator; a foreign footer that ignores Pi extension statuses may also omit the counter. A host-provided OMP-style keyed status-item interface with priority and click actions would remove this remaining constraint.
 
-## Progress turns
+## Idle waits
 
-After the parent agent settles, one session-scoped timer starts when one or more tasks are still running. If the parent stays idle for 30 minutes, the extension sends one combined progress turn for all running tasks. Each row includes the task ID, status, elapsed time, timeout, description, captured bytes, and byte growth since the previous progress report. It does not include log contents or log tails.
+Running tasks never wake the parent model. Only completion does, as described below. While the parent is idle and a task is still running, Toolkit Core keeps the parent's prompt cache warm with a hidden refresh: it resends the parent's last request with the smallest output cap the provider accepts, at 90% of the model's declared cache lifetime. It records the usage as a `toolkit-cache-refresh` session entry and adds nothing to the conversation. If Pi's own idle warming still covers a refresh, Pi goes first.
 
-> No action is required. Completion will be reported automatically.
-
-A new agent run clears the deadline. The timer restarts after that run settles if work remains. Completion delivery takes precedence over progress. A user interrupt suppresses both automatic progress and completion wakes until the next real user message. Terminal tasks, session replacement, reload, and shutdown remove progress scheduling.
+Refreshing applies only to models that declare a cache lifetime and whose last request Pi can replay safely; Claude Cage's adaptive-thinking models qualify. It stops when a refresh misses the cache, when the refreshes have cost as much as one cache miss, when a refresh is due after the cache has likely expired, or when the parent starts a new run. The next real request starts it again. See [prompt cache renewal](../../docs/cache-renewal.md).
 
 ## Completion delivery
 
@@ -137,7 +135,6 @@ Pi reports asynchronous message/run-start failures through its extension error c
 | --- | --- |
 | Model-visible output body | Last 100 lines or 8 KiB, whichever is reached first |
 | `structuredContent.output` | The same bounded tail; no separate 1 MiB program view |
-| Automatic progress log bodies | None; one combined 30-minute status and captured-byte delta |
 | Automatic completion log bodies | None; only status, log paths and progressive-inspection guidance |
 | Completion status/path text | 16 KiB defensive batch cap; remaining tasks stay pending |
 | Disk capture | 32 MiB per task, 256 MiB total per session |
@@ -163,7 +160,7 @@ The one-line tool-list entry and tool description are static. One tool-scoped `p
 - Cancellation and runtime limits stop the native shell process group. Scripts must wait for their own work. Daemonized/detached commands (`nohup`, `setsid`, self-backgrounding processes), existing PID adoption, PTYs and interactive stdin are not supported.
 - This is a distinct **local execution** tool. A third-party sandbox or remote backend installed only for Bash does not automatically cover it. Enable it only where direct local shell execution is permitted.
 - It is not an OS sandbox: CPU/memory quotas, cleanup after SIGKILL/power loss, automatic retries, deadline renewal and persistence are out of scope. Native signal delivery and timers are best-effort.
-- Pending reminders, progress timers and notification timers are cleared on session shutdown. Once a completion is delivered into conversation history, reading output does not erase that history. Messages queued by an older installed version cannot be selectively withdrawn by this version.
+- Pending reminders, cache refresh timers and notification timers are cleared on session shutdown. Once a completion is delivered into conversation history, reading output does not erase that history. Messages queued by an older installed version cannot be selectively withdrawn by this version.
 
 ## Remove
 

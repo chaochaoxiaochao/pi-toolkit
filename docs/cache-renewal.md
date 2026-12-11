@@ -1,6 +1,6 @@
 # Prompt cache renewal while background work runs
 
-Status: recorded, not implemented. This note describes the problem, the current behavior, and the evidence collected on 2026-12-10/11. No code change is planned until the open decisions below are made.
+Status: implemented in Toolkit Core (unreleased). This note describes the problem, Pi's own warming, the hidden refresh the toolkit adds, and the evidence collected on 2026-12-10/11.
 
 ## Problem
 
@@ -31,7 +31,7 @@ Extensions can only answer `warm` or `stop` through `cache_warming_decision` whe
 
 The Codex rows depend on a local `~/.pi/agent/models.json` override that adds `promptCache: { "long": 1800 }` to the Codex models (backup `models.json.bak-20261211102003`). Pi's built-in catalog declares no lifetime for them, so without the override Pi never warms Codex.
 
-Background Tasks also wakes the parent model every 30 minutes while it is idle and tasks run (`PROGRESS_INTERVAL_MS` in `packages/background-tasks/extensions/background-tasks.ts`). The message says no action is required. This was added partly to keep the cache warm, but it adds a turn to the conversation each time, and its fixed 30-minute interval sits exactly on the Codex expiry boundary. Background Herdr Subagent runs have no equivalent wake.
+Before the hidden refresh, Background Tasks woke the parent model every 30 minutes while it was idle and tasks ran. That wake added a turn to the conversation each time, its fixed interval sat exactly on the Codex expiry boundary, and background Herdr Subagent runs had no equivalent. It has been removed.
 
 ## Evidence
 
@@ -53,18 +53,41 @@ The server often keeps entries well past 30 minutes, but this is best effort, no
 
 Four recorded progress wakes on `gpt-5.6-sol` (2026-12-02/03): three read 74K to 418K from cache; one read nothing and paid 428K uncached input.
 
-## Options considered
+## Hidden refresh in Toolkit Core
 
-1. **Do nothing for Codex.** The server usually keeps the cache for the first hour; the local `promptCache` override already adds one hidden refresh at minute 27.
-2. **Wake Cage only.** While idle with background work, wake the parent at 90% of the lifetime after the last cache touch (minute 54, then every 54 minutes). Stop when the wakes have cost as much as one full cache rewrite, or after a wake that misses the cache. Replace the fixed 30-minute Background Tasks wake. Cover background Herdr runs through the shared runtime in `common/toolkit-core`.
-3. **Ask Pi upstream** to let extensions extend idle warming while they own pending background work. That would allow hidden refreshes with no extra conversation turns. Not pursued.
+`common/toolkit-core/src/session-jobs/cache-refresh.ts` refreshes the parent's cache while the parent is idle and owns an accepted, non-foreground job: a Background Tasks shell or a background Herdr run. It uses only public extension APIs:
 
-The community `cache-keepalive` plugin for Claude Code uses option 2's stop rules (budget equal to one rewrite, stop on a miss). Claude Code itself has no built-in equivalent (`anthropics/claude-code#97758`, closed as a duplicate of #95728).
+1. `context_with_system` followed by `before_provider_request` captures the parent's last real request and its final payload. A provider request without a preceding session context, such as compaction, is not captured.
+2. At 90% of the declared lifetime after the last cache touch (the real request, an earlier refresh, or Pi's own `cache_warm`), it calls `ctx.modelRegistry.streamSimple` with Pi's `getCacheWarmingRequestOptions` (one output token, `disableContinuation`, no retries). `onPayload` swaps in the captured payload with only the output cap changed, so the prefix matches byte for byte. Providers that enforce a minimum keep it; Codex sends `max_output_tokens: 16`.
+3. Usage is recorded as a `toolkit-cache-refresh` session entry. Nothing enters the conversation and the model is not woken.
+
+If Pi's idle warming still covers the first refresh, as for Codex at minute 27, the toolkit waits a quarter of the remaining lifetime so that Pi goes first, then continues from Pi's `cache_warm` entry.
+
+Refreshing stops, until the next real request, when:
+
+- Pi cannot replay the request safely (`isCacheWarmingReplayable`), or the model declares no cache lifetime;
+- a refresh reads less than half the prompt from cache;
+- the refreshes together would cost more than one cache miss (Pi's `evaluateCacheWarming`, streaming phase);
+- a refresh is due after the entry has likely expired.
+
+It also pauses while the parent is busy or no background job remains, and resumes when a job is active again after the parent settles. A session change drops it.
+
+There is no fallback wake. In every stop case a wake either cannot know when the cache expires or would pay for an already expired or uneconomic cache, and completion still resumes the parent.
+
+| Scenario | Coverage |
+|---|---|
+| Background Tasks job, parent idle | Hidden refresh |
+| Foreground (blocking) Herdr run | Unchanged: the parent stays inside a tool call, so Pi's streaming warmer keeps the cache for up to 60 minutes |
+| Background Herdr run, parent idle | Hidden refresh |
+
+A real Codex probe on `gpt-6.2-sol` replayed a captured request twice with only `max_output_tokens` changed (128000 to 16). Both replays and the following real request read 7,680 of 7,920 tokens from cache. Claude Cage is covered by offline tests of its payload envelope (`options.maxTokens`); a real Cage refresh has not been run yet.
+
+Rejected alternatives: waking the model on a timer (adds turns and output tokens), and asking Pi upstream to extend idle warming for extensions (not pursued).
 
 ## Open decisions
 
-- Keep or remove the local Codex `promptCache` override.
-- Whether to implement option 2, and whether the fixed 30-minute Background Tasks wake should be removed even without it.
+- Keep or remove the local Codex `promptCache` override; without it Codex declares no lifetime and is not refreshed.
+- Run a real Claude Cage refresh once quota allows.
 
 ## Related: first request on a new Codex session ID
 

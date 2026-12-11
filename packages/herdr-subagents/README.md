@@ -33,7 +33,7 @@ The tools and command are registered only when Pi is running inside Herdr with a
 - A run containing a write-capable persona must use `concurrency: 1`; unsafe parallel writes are rejected.
 - One task failing does not cancel siblings that are already running.
 - By default, the tool returns only after every task is `completed`, `failed`, or `cancelled`.
-- `background: true` is accepted only for read-only Personas. It returns after the durable run is accepted, then delivers one compact terminal result automatically while the parent continues independent work.
+- `background: true` is accepted only for read-only Personas. It returns after the durable run is accepted, then delivers one compact terminal result automatically while the parent continues independent work. While the parent is idle and the run is active, Toolkit Core keeps the parent's prompt cache warm with hidden refreshes that add nothing to the conversation; see [prompt cache renewal](../../docs/cache-renewal.md).
 - One parent Pi session owns at most one active Herdr batch. New submissions fail visibly until that run settles or is cancelled; there is no background submission queue.
 - There is no blocked/respond flow, automatic resume, or early failure detach.
 - A hard task failure stops queued tasks from starting. Already-running siblings finish before the run settles.

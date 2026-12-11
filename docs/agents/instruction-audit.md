@@ -9,6 +9,6 @@ Audit proposals rejected for this repository. The `instruction-audit` skill read
 | Worktree ask rule in global instructions | Keep. User preference. |
 | BTW summary context | Keep the inherited conversation context; do not give the summary a separate minimal prompt. |
 | Read-only Persona `bash` sandbox | Not planned (issue #34). Prompt restriction plus documentation is the chosen design. |
-| Cache renewal during background waits | Tracked in `docs/cache-renewal.md`; decide there, not in an audit. |
+| Cache renewal during background waits | Hidden refresh in Toolkit Core, no timed model wakes; see `docs/cache-renewal.md`. Do not re-propose periodic wakes. |
 | Caps, timeouts, concurrency limits, token and billing accounting | Change only with measurements, not from an audit. |
 | Users' Persona config (`herdr-subagents.json`) and `models.json` | User-owned; never part of the diff. |

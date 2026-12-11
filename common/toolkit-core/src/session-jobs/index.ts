@@ -19,7 +19,17 @@ export {
 	type SessionJobRuntimeOptions,
 } from "./runtime.ts";
 export {
+	CacheRefresh,
+	cacheRefreshFromPi,
+	type CacheRefreshClock,
+	type CacheRefreshContext,
+	type CacheRefreshOptions,
+	type CacheRefreshPi,
+	type CacheRefreshRecord,
+} from "./cache-refresh.ts";
+export {
 	bindSessionJobRuntime,
+	CACHE_REFRESH_ENTRY_TYPE,
 	SESSION_JOB_BROKER_SYMBOL,
 	type SessionJobBinding,
 	type SessionJobBindingOptions,
