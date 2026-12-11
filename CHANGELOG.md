@@ -1,3 +1,7 @@
+## 2026-12-11 - v0.17.10
+
+- Map instruction-audit guides to Pi; limit non-Claude targets to model-independent checks
+
 ## Unreleased
 
 - instruction-audit: map the guides' Claude Code and Claude API terms to Pi, and limit non-Claude targets such as Codex to the model-independent checks.
