@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-11 - v0.17.9
 
+- herdr-subagents v0.14.4: Base the stalled warning on session activity and show it in Fleet; add instruction-audit skill
 - Add the `instruction-audit` skill: prompt and harness audits that follow Anthropic's current guides (fetched at run time, not bundled), add local skill-load counts from Pi sessions, and prefer turning enforceable rules into tests.
 
 ## 2026-12-11 - v0.17.8

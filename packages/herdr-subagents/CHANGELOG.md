@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-11 - v0.14.4
 
+- Base the stalled warning on session activity and show it in Fleet; add instruction-audit skill
 - Stalled warning: count growth of the child's session file as activity, so a child that keeps working through many tool turns is not reported as stalled. Show the stall on the task's Fleet row and clear it when activity resumes, so background runs, whose tool updates stop after detach, still surface it. Closes #33.
 
 ## 2026-12-11 - v0.14.3
