@@ -1,6 +1,6 @@
 ---
 name: explorer
-description: Read-only explorer for codebase structure, behavior, and dependencies. Use when an answer needs many searches or reads and only the conclusion matters. Safe to run in parallel or in the background. A task may set breadth to quick, medium, or very thorough.
+description: Read-only explorer for codebase structure, behavior, and dependencies. Use when an answer needs many searches or reads and only the conclusion matters; skip it when you will read the same files yourself. Safe to run in parallel or in the background. A task may set breadth to quick, medium, or very thorough.
 access: read
 tools: read, bash, grep, find, ls, codemode
 ---

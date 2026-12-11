@@ -1,6 +1,7 @@
 ## Unreleased
 
 - Keep the idle parent's prompt cache warm with hidden refreshes while a background run is active, so its completion does not pay for an expired cache.
+- Explorer Persona: skip delegation when the parent will read the same files itself.
 
 ## 2026-12-11 - v0.14.4
 

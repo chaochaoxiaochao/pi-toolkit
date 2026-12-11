@@ -39,13 +39,13 @@ Before editing, read the affected public API and its immediate callers. For a bu
 
 Every changed line traces to the user's request or to a defect that request reveals.
 
-- Match existing style.
+- Match the surrounding code: naming, idiom, and comment density.
 - Remove imports, variables, and functions that your changes make unused. Leave pre-existing dead code in place and mention it.
 - Fix a faulty shared function once and name affected sibling callers; if only one caller is wrong, fix that caller instead of guarding a correct shared function.
 
-## 5. Verify and Report
+## 5. Report
 
-- After changing files, run the relevant verification and report the exact terminal commands and results.
+- After changing files, report the exact verification commands you ran and their results.
 
 ## 6. Workflow
 
