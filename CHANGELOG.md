@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-11 - v0.17.15
 
+- claude-cage v0.4.2: Keep the real failure and guest stream activity in diagnostics
 - Claude Cage: record guest stream activity on timeouts and turn failures, and keep the real failure text in session diagnostics when Pi's visible error is replaced to suppress replay.
 
 ## 2026-12-11 - v0.17.14

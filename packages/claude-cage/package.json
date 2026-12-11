@@ -1,6 +1,6 @@
 {
   "name": "@maxiaochao/pi-claude-cage",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Use a guest-local Claude Code provider through Claude Cage with host tools and preemptible Pi cache warming.",
   "type": "module",
   "license": "MIT",

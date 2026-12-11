@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-11 - v0.4.2
 
+- Keep the real failure and guest stream activity in diagnostics
 - Run `/claude-cage-setup` after updating: guest stream timeouts and upstream turn failures now report elapsed time, time since the last stream event, the last event type, and how many tool-call JSON characters arrived.
 - Keep the real failure text in a `claude-cage.failure` diagnostic when the error shown in Pi is replaced to suppress automatic replay.
 
