@@ -109,6 +109,13 @@ assert.match(codeReviewSkill, /^name: code-review$/m);
 assert.match(codeReviewSkill, /## Correctness/);
 assert.equal(existsSync("skills/code-review/LICENSE"), true);
 
+const instructionAuditSkill = readFileSync("skills/instruction-audit/SKILL.md", "utf8");
+assert.match(instructionAuditSkill, /^name: instruction-audit$/m);
+// The audit guides are Apache-2.0 upstream files fetched at run time, not bundled copies.
+assert.match(instructionAuditSkill, /raw\.githubusercontent\.com\/anthropics\/skills\/main\/skills\/claude-api\/shared\/\$guide\.md/);
+assert.equal(existsSync("skills/instruction-audit/prompt-audit.md"), false);
+assert.equal(existsSync("skills/instruction-audit/scripts/skill-usage.mjs"), true);
+
 // Pi treats allowed-tools as a pre-approved tool list; names must be Pi tools, not another harness's.
 const piToolNames = new Set(["read", "bash", "edit", "write", "grep", "find", "ls", "powershell", "codemode"]);
 const skillFiles = execFileSync("git", ["ls-files", "skills/*/SKILL.md", "packages/*/skills/*/SKILL.md"], { encoding: "utf8" }).trim().split("\n");

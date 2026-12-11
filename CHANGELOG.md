@@ -1,3 +1,7 @@
+## Unreleased
+
+- Add the `instruction-audit` skill: prompt and harness audits that follow Anthropic's current guides (fetched at run time, not bundled), add local skill-load counts from Pi sessions, and prefer turning enforceable rules into tests.
+
 ## 2026-12-11 - v0.17.8
 
 - Shorten the global solution ladder; drop a repeated BTW prompt line
