@@ -26,6 +26,21 @@ Read the guide for each mode in full before Step 0 of that guide. The guides are
 
 Take the scope and target model as the guides' Step 0 describes. The target model for agent instructions is the model the agent runs on; in Pi, `PI_PROVIDER`/`PI_MODEL` and the Persona `model` fields name it.
 
+## Applying the guides to Pi
+
+The guides are written for Claude Code and for applications that call the Claude API directly. Translate their surfaces before scanning, and drop rows that have no Pi counterpart:
+
+| Guide term | In Pi |
+|---|---|
+| `CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/`, output styles | `AGENTS.md` (or `CLAUDE.md`) at every directory level and `~/.pi/agent/AGENTS.md`; `SYSTEM.md` / `APPEND_SYSTEM.md` |
+| `.claude/` skills, commands, subagents | Pi skills (`SKILL.md`), prompt templates, and Herdr Persona files |
+| `.claude/settings.json` | `~/.pi/agent/settings.json`, project `.pi/settings.json`, `models.json` — read only the keys an audit needs; never credentials |
+| Request code: `thinking`, `effort`, `budget_tokens`, `tool_choice`, prefill, `output_config` | Pi builds requests itself. In Pi packages, audit only what an extension controls: thinking levels it sets, `before_provider_request` payload edits, and custom providers |
+| Tools defined in a `tools` array | `pi.registerTool` name, description, `promptSnippet`, `promptGuidelines`, and TypeBox parameter descriptions |
+| History edits between requests | Extensions that inject messages, `before_agent_start` prompt changes, and compaction |
+
+Per-model findings depend on the model. The guides' per-model rows and `model-migration.md` cover Claude models only. For a non-Claude target (for example an OpenAI Codex model), apply the model-independent rows — contradictions, stale facts, tool contracts, cache-breaking habits, truncation without a marker — and report Claude-specific rows as `flag` with "target is not Claude", never as `remove`. Do not cite a Claude API error (such as a 400 on prefill) as the reason for a finding on a non-Claude route.
+
 ## Evidence the guides do not cover
 
 **Usage.** A skill, Persona, or rule nobody loads costs nothing per session but still drifts; one loaded every session pays its size every time. Before judging cost or deletion, measure skill loads from local Pi sessions:

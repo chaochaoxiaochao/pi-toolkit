@@ -1,3 +1,7 @@
+## Unreleased
+
+- instruction-audit: map the guides' Claude Code and Claude API terms to Pi, and limit non-Claude targets such as Codex to the model-independent checks.
+
 ## 2026-12-11 - v0.17.9
 
 - herdr-subagents v0.14.4: Base the stalled warning on session activity and show it in Fleet; add instruction-audit skill
