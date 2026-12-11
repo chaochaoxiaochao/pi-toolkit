@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-11 - v0.17.7
 
+- herdr-subagents v0.14.3: Tighten tool contracts and reviewer checklist; BTW prompt and summary fixes; skill audit fixes
 - Docs: record the prompt-cache renewal problem for parent sessions that wait on background work, with current Pi 1.7 behavior and local evidence, in `docs/cache-renewal.md`. No behavior change.
 - Skills: drop `allowed-tools` lists that named non-Pi tools; scope the try/catch rule in `prune-redundant-logic` to return-value codebases; limit the two-line cap in `anti-slop-comments` to inline comments; delegate `code-review` axes only when the diff repays it. A layout test now rejects non-Pi tool names in `allowed-tools`.
 - Repository AGENTS.md: list `pi-claude-cage` in the install and update commands (enforced by a layout test), align the TAPD note with the skill, and drop stale merge and migration notes.

@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-11 - v0.14.3
 
+- Tighten tool contracts and reviewer checklist; BTW prompt and summary fixes; skill audit fixes
 - Show the accepted thinking levels as a schema enum, ask for `provider/id` model overrides, state the one-active-run limit in the tool description, and document which fields each control action accepts.
 - Record control-tool cancellations as cancelled through `herdr_subagents_control` instead of by the user.
 - Reviewer Persona: list its checks as an unordered checklist and drop the separate verify step that repeated the finding gate.
