@@ -19,7 +19,7 @@ The commands above use no real Claude account or model request. Separately autho
 - Fragmented UTF-8 NDJSON, truncated and oversized frames, sliced writes, and backpressure.
 - Compact text, thinking, redacted-thinking, and fragmented tool-call event reconstruction.
 - Shared Pi `partial` identity and linear wire growth for thousands of thinking deltas.
-- One sequential stdio service, status/models, cancellation, timeout, bad transcript hashes, and EOF cleanup.
+- One sequential stdio service, status/models, cancellation, resettable stream-inactivity timeouts without a fixed whole-turn deadline, bad transcript hashes, and EOF cleanup.
 - One persistent Cage process per Pi runtime, full/append transcript transfer, history reset, clean cancellation, no duplicate retry, fatal disconnect latching, and setup reservation.
 - Claude Code five-hour plan-limit errors retain their reported reset time, stay distinct from generic retryable failures, and do not trigger Pi retry.
 - Safe model projection: one-hour prompt-cache metadata is retained only for adaptive-thinking models; unsafe or unknown models do not enable Pi warming.

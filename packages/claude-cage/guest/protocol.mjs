@@ -1,8 +1,9 @@
 export const PROTOCOL_VERSION = 3;
 export const MAX_FRAME_BYTES = 256 * 1024 * 1024;
 export const FRAME_WRITE_BYTES = 1024 * 1024;
-export const TURN_TIMEOUT_MS = 20 * 60_000;
-export const CLIENT_TIMEOUT_MS = TURN_TIMEOUT_MS + 20_000;
+export const MAX_TIMEOUT_MS = 2_147_483_647;
+export const DEFAULT_INACTIVITY_TIMEOUT_MS = 20 * 60_000;
+export const CLIENT_TIMEOUT_GRACE_MS = 20_000;
 
 export function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);

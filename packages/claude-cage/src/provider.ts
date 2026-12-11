@@ -3,7 +3,7 @@ import {
 	type Api, type AssistantMessage, type AssistantMessageEvent, type Model, type Provider,
 	type SimpleStreamOptions, type StreamOptions, type TranscriptContext,
 } from "@earendil-works/pi-ai";
-import { TURN_TIMEOUT_MS, createAssistantEventAssembler } from "../guest/protocol.mjs";
+import { MAX_TIMEOUT_MS, createAssistantEventAssembler } from "../guest/protocol.mjs";
 import type { CageProfile } from "./profile.ts";
 import {
 	createCageConnection, isFatalConnectionError, isRecord, withAbort,
@@ -50,7 +50,7 @@ function wireOptions(options: Partial<Record<keyof WireOptions, unknown>>): Wire
 	if (options.cacheRetention === "none" || options.cacheRetention === "short" || options.cacheRetention === "long") {
 		safe.cacheRetention = options.cacheRetention;
 	}
-	if (positiveInteger(options.timeoutMs)) safe.timeoutMs = Math.min(options.timeoutMs, TURN_TIMEOUT_MS);
+	if (positiveInteger(options.timeoutMs)) safe.timeoutMs = Math.min(options.timeoutMs, MAX_TIMEOUT_MS);
 	return safe;
 }
 

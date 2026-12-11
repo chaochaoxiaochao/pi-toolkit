@@ -5,7 +5,8 @@ import { finished } from "node:stream/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-	CLIENT_TIMEOUT_MS, MAX_FRAME_BYTES, PROTOCOL_VERSION, encodeFrame, isRecord as isProtocolRecord,
+	CLIENT_TIMEOUT_GRACE_MS, DEFAULT_INACTIVITY_TIMEOUT_MS, MAX_FRAME_BYTES, MAX_TIMEOUT_MS, PROTOCOL_VERSION,
+	encodeFrame, isRecord as isProtocolRecord,
 	readFrames, writeEncodedFrame, writeFrame,
 } from "../guest/protocol.mjs";
 import { upstreamVersion } from "../guest/upstream.mjs";
@@ -126,9 +127,14 @@ function transcriptPlan(messages: unknown[], base: TranscriptBase | undefined) {
 	};
 }
 
-function operationTimeout(request: CageRequest) {
-	if (request.op === "turn") return request.options.timeoutMs === undefined
-		? CLIENT_TIMEOUT_MS : request.options.timeoutMs + 20_000;
+export function operationInactivityTimeout(request: CageRequest, graceMs = CLIENT_TIMEOUT_GRACE_MS) {
+	if (request.op === "turn") {
+		const requested = request.options.timeoutMs;
+		const inactivityTimeoutMs = Number.isSafeInteger(requested) && requested > 0
+			? Math.min(requested, MAX_TIMEOUT_MS)
+			: DEFAULT_INACTIVITY_TIMEOUT_MS;
+		return Math.min(MAX_TIMEOUT_MS, inactivityTimeoutMs + graceMs);
+	}
 	return METADATA_MS;
 }
 
@@ -210,10 +216,18 @@ export class CageConnection {
 	#base?: TranscriptBase;
 	#ready?: ReadyInfo;
 	#launch: (profile: CageProfile) => ChildProcessWithoutNullStreams;
+	#inactivityGraceMs: number;
 
-	constructor(profile: CageProfile, options: { launch?: (profile: CageProfile) => ChildProcessWithoutNullStreams } = {}) {
+	constructor(profile: CageProfile, options: {
+		launch?: (profile: CageProfile) => ChildProcessWithoutNullStreams;
+		inactivityGraceMs?: number;
+	} = {}) {
 		this.#profile = profile;
 		this.#launch = options.launch ?? launchService;
+		this.#inactivityGraceMs = options.inactivityGraceMs ?? CLIENT_TIMEOUT_GRACE_MS;
+		if (!Number.isSafeInteger(this.#inactivityGraceMs) || this.#inactivityGraceMs < 0) {
+			throw new Error("Claude Cage inactivity grace must be a non-negative safe integer");
+		}
 	}
 
 	get state() { return this.#state; }
@@ -287,6 +301,12 @@ export class CageConnection {
 		let timer: NodeJS.Timeout | undefined;
 		const operationFailure = new AbortController();
 		const active = AbortSignal.any([this.#failure.signal, operationFailure.signal]);
+		const refreshInactivityTimeout = () => {
+			clearTimeout(timer);
+			timer = setTimeout(() => operationFailure.abort(
+				new Error("Cage request had no response activity before its deadline"),
+			), operationInactivityTimeout(request, this.#inactivityGraceMs));
+		};
 		const requestAbort = () => {
 			cancelled = true;
 			if (submitted && !cancelWrite) {
@@ -310,8 +330,7 @@ export class CageConnection {
 			}
 			submitted = true;
 			if (cancelled || options.signal?.aborted) requestAbort();
-			timer = setTimeout(() => operationFailure.abort(new Error("Cage request did not complete before its deadline")),
-				operationTimeout(request));
+			refreshInactivityTimeout();
 			for (;;) {
 				let next;
 				try {
@@ -325,6 +344,7 @@ export class CageConnection {
 				if (!isRecord(response) || response.id !== id || typeof response.type !== "string") {
 					throw connectionFailure("Cage response did not match the active request");
 				}
+				refreshInactivityTimeout();
 				if (response.type === "accepted" && turn) {
 					if (accepted || typeof response.transcriptHash !== "string" || response.transcriptHash !== planned!.hash) {
 						throw connectionFailure("Cage transcript acceptance did not match the host transcript");

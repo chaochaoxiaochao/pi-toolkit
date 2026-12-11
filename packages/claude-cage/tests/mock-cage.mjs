@@ -161,8 +161,14 @@ if (args[4] === "bash") {
           const block = { type: "text", text: "" };
           output.content.push(block);
           yield { type: "text_start", contentIndex: 0, partial: output };
-          block.text = text;
-          yield { type: "text_delta", contentIndex: 0, delta: text, partial: output };
+          const chunks = context.messages.at(-1).content[0].text === "slow-active"
+            ? ["收到", "：", "slow", "-", "active"]
+            : [text];
+          for (const delta of chunks) {
+            if (chunks.length > 1) await new Promise((resolve) => setTimeout(resolve, 15));
+            block.text += delta;
+            yield { type: "text_delta", contentIndex: 0, delta, partial: output };
+          }
           yield { type: "text_end", contentIndex: 0, content: text, partial: output };
           yield { type: "done", reason: "stop", message: done(model, [{ type: "text", text }], "stop", messageUsage) };
         }

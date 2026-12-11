@@ -51,8 +51,12 @@ function fixtureUpstream() {
       const block = { type: "text", text: "" };
       output.content.push(block);
       yield { type: "text_start", contentIndex: 0, partial: output };
-      block.text = text;
-      yield { type: "text_delta", contentIndex: 0, delta: text, partial: output };
+      const chunks = last.content === "slow-active" ? ["reply", ":", "slow", "-", "active"] : [text];
+      for (const delta of chunks) {
+        if (chunks.length > 1) await new Promise((resolve) => setTimeout(resolve, 15));
+        block.text += delta;
+        yield { type: "text_delta", contentIndex: 0, delta, partial: output };
+      }
       yield { type: "text_end", contentIndex: 0, content: text, partial: output };
       const message = doneMessage(requestModel, [{ type: "text", text }]);
       yield { type: "done", reason: "stop", message };
@@ -180,9 +184,9 @@ test("append hash mismatch is fatal before invoking upstream", async () => {
   await assert.rejects(io.running);
 });
 
-test("turn timeout closes its worker and returns a nonfatal operation error", async () => {
+test("stream inactivity timeout closes its worker and returns a nonfatal operation error", async () => {
   const upstream = fixtureUpstream();
-  const io = await start(upstream, { sessionId: "session", turnTimeoutMs: 50 });
+  const io = await start(upstream, { sessionId: "session", inactivityTimeoutMs: 50 });
   const result = await request(io, {
     id: 1, op: "turn", model,
     transcript: { mode: "full", messages: [user("wait")] }, options: {},
@@ -190,6 +194,21 @@ test("turn timeout closes its worker and returns a nonfatal operation error", as
   assert.equal(result.at(-1).fatal, false);
   assert.match(result.at(-1).message, /timed out/);
   assert(upstream.closes.includes("session"));
+  io.input.end();
+  await io.running;
+});
+
+test("request timeout is upstream inactivity time, not the whole-turn deadline", async () => {
+  const upstream = fixtureUpstream();
+  const io = await start(upstream, { sessionId: "session", inactivityTimeoutMs: 500 });
+  const result = await request(io, {
+    id: 1, op: "turn", model,
+    transcript: { mode: "full", messages: [user("slow-active")] }, options: { timeoutMs: 30 },
+  });
+  const terminal = assembled(result).at(-1);
+  assert.equal(terminal.reason, "stop");
+  assert.equal(terminal.message.content[0].text, "reply:slow-active");
+  assert.equal(upstream.calls[0].options.timeoutMs, 30);
   io.input.end();
   await io.running;
 });

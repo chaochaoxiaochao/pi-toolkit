@@ -24,8 +24,10 @@ registerHooks({
 });
 
 const { default: register } = await import("../extensions/claude-cage.ts");
+const { CLIENT_TIMEOUT_GRACE_MS } = await import("../guest/protocol.mjs");
 const { saveCatalog } = await import("../src/profile.ts");
 const { parseModels, ACCOUNT_LOGIN_MESSAGE } = await import("../src/provider.ts");
+const { createCageConnection, operationInactivityTimeout } = await import("../src/transport.ts");
 const { blockedUpstream } = await import("../src/upstream-check.ts");
 const { normalizeContext, isRetryableAssistantError, retryAssistantCall } = await import("@earendil-works/pi-ai");
 
@@ -126,6 +128,28 @@ test("model parsing preserves cache metadata only for adaptive-thinking models",
 	}]), /Invalid or duplicate model/);
 });
 
+test("turn transport adds cleanup grace to the upstream inactivity timeout", () => {
+	assert.equal(operationInactivityTimeout({
+		op: "turn", model: {}, context: { messages: [] }, options: { timeoutMs: 30 },
+	}), 30 + CLIENT_TIMEOUT_GRACE_MS);
+});
+
+test("turn transport refreshes its inactivity deadline on streamed events", async (t) => {
+	const { profile } = await fakeProfile(t);
+	const connection = createCageConnection(profile, { inactivityGraceMs: 10 });
+	t.after(() => connection.shutdown());
+	const picked = parseModels([model])[0];
+	const events = [];
+	const result = await connection.request({
+		op: "turn", model: picked,
+		context: { messages: [user([{ type: "text", text: "slow-active" }])] },
+		options: { timeoutMs: 30 },
+	}, { onEvent(event) { events.push(event); } });
+	assert.equal(result.type, "done");
+	assert.equal(result.message.content[0].text, "收到：slow-active");
+	assert(events.filter(({ type }) => type === "text_delta").length, 5);
+});
+
 test("invalid profile launches nothing and an old clientPath profile gives an exact migration error", async (t) => {
 	const { dir, profile, operations } = await fakeProfile(t);
 	const path = join(dir, "claude-cage.json");
@@ -186,7 +210,7 @@ test("one Pi runtime keeps one Cage process for status, models, and multiple tra
 	assert.deepEqual(wire.map(({ mode }) => mode), ["full", "append", "full"]);
 	assert.deepEqual(wire.map(({ containsImage }) => containsImage), [true, false, false]);
 	assert(wire[1].transcriptBytes < wire[0].transcriptBytes, "append must not repeat the inline image");
-	assert.equal(log.find(({ phase }) => phase === "turn").options.timeoutMs, 1_200_000);
+	assert.equal(log.find(({ phase }) => phase === "turn").options.timeoutMs, 9_999_999);
 	assert(log.every(({ config }) => config === profile.config));
 	await app.shutdown();
 	assert(log.filter(({ phase }) => phase === "closed").length <= 1);

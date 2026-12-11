@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
-  MAX_FRAME_BYTES, PROTOCOL_VERSION, TURN_TIMEOUT_MS,
+  DEFAULT_INACTIVITY_TIMEOUT_MS, MAX_FRAME_BYTES, MAX_TIMEOUT_MS, PROTOCOL_VERSION,
   compactAssistantEvent, isId, isRecord, readFrames, writeFrame,
 } from "./protocol.mjs";
 
@@ -42,7 +42,7 @@ function checkedTranscript(spec, committed, maxBytes) {
   return { messages, hash: transcriptHash(messages) };
 }
 
-function turnParameters(request, signal, sessionId, timeoutMs, messages) {
+function turnParameters(request, signal, sessionId, inactivityTimeoutMs, messages) {
   const { model, options = {} } = request;
   if (!isRecord(model) || ![model.id, model.provider, model.api].every(
     (name) => typeof name === "string" && name.length > 0 && name.length <= 256,
@@ -52,7 +52,7 @@ function turnParameters(request, signal, sessionId, timeoutMs, messages) {
   }
   if (!isRecord(options)) throw new Error("Turn options must be an object");
   const { headers: _headers, baseUrl: _baseUrl, ...modelMetadata } = model;
-  const streamOptions = { signal, timeoutMs, sessionId };
+  const streamOptions = { signal, timeoutMs: inactivityTimeoutMs, sessionId };
   if (["minimal", "low", "medium", "high", "xhigh", "max"].includes(options.reasoning)) {
     streamOptions.reasoning = options.reasoning;
   }
@@ -100,7 +100,10 @@ function requireRelayedDone(event) {
 }
 
 export function createGuestService(upstream, options = {}) {
-  const turnTimeoutMs = options.turnTimeoutMs ?? TURN_TIMEOUT_MS;
+  const defaultInactivityTimeoutMs = options.inactivityTimeoutMs ?? DEFAULT_INACTIVITY_TIMEOUT_MS;
+  if (!Number.isSafeInteger(defaultInactivityTimeoutMs) || defaultInactivityTimeoutMs <= 0) {
+    throw new Error("inactivityTimeoutMs must be a positive safe integer");
+  }
   const maxFrameBytes = options.maxFrameBytes ?? MAX_FRAME_BYTES;
   const sessionId = options.sessionId ?? randomUUID();
   const ready = readyLine(options.ready);
@@ -123,12 +126,20 @@ export function createGuestService(upstream, options = {}) {
 
   async function runTurn(request, controller, output) {
     const requested = request.options?.timeoutMs;
-    const timeoutMs = Number.isSafeInteger(requested) && requested > 0
-      ? Math.min(turnTimeoutMs, requested) : turnTimeoutMs;
+    // Pi derives timeoutMs from its HTTP idle setting. The pinned adapter
+    // resets this inactivity limit as Claude Code emits events.
+    const inactivityTimeoutMs = Number.isSafeInteger(requested) && requested > 0
+      ? Math.min(MAX_TIMEOUT_MS, requested) : defaultInactivityTimeoutMs;
     const candidate = checkedTranscript(request.transcript, committed, maxFrameBytes);
     await queuedWrite(output, { id: request.id, type: "accepted", transcriptHash: candidate.hash }, controller.signal);
-    const args = turnParameters(request, controller.signal, sessionId, timeoutMs, candidate.messages);
-    const timer = setTimeout(() => controller.abort(new Error("Guest request timed out")), timeoutMs);
+    const args = turnParameters(request, controller.signal, sessionId, inactivityTimeoutMs, candidate.messages);
+    let timer;
+    const refreshInactivityTimeout = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => controller.abort(new Error("Guest request timed out after no stream activity")),
+        inactivityTimeoutMs);
+    };
+    refreshInactivityTimeout();
     let iterator;
     let successful = false;
     let cleaned = false;
@@ -139,6 +150,7 @@ export function createGuestService(upstream, options = {}) {
         const { value: event, done } = await untilAborted(iterator.next(), controller.signal);
         controller.signal.throwIfAborted();
         if (done) throw new Error("Claude Code stream ended without a terminal event");
+        refreshInactivityTimeout();
         requireRelayedDone(event);
         const terminal = event.type === "done" || event.type === "error";
         if (event.type === "error") {

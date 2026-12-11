@@ -76,7 +76,7 @@ or:
 
 The first turn and any history reset use `full`. Normal continuations use `append` only when the host's known prefix matches the guest's committed base. The guest reconstructs the full Pi transcript before calling unchanged `streamClaudeCode()`. The bridge hash only reduces Host-to-VM transfer; upstream continuation hashes remain authoritative for Claude Code reuse.
 
-The service accepts `reasoning`, `maxTokens`, `cacheRetention`, and a positive `timeoutMs`. The maximum turn timeout is 20 minutes. A logical frame or reconstructed transcript can be at most 256 MiB. Writes are sliced and wait for stdio backpressure.
+The service accepts `reasoning`, `maxTokens`, `cacheRetention`, and a positive `timeoutMs`. The timeout is Claude Code's inactivity limit, not a whole-turn deadline, and each streamed event refreshes it. There is no fixed whole-turn deadline. A logical frame or reconstructed transcript can be at most 256 MiB. Writes are sliced and wait for stdio backpressure.
 
 A successful turn commits its input base only after an authoritative `done`, including `toolUse`. Cancellation, timeout, provider error, and cleanup failure invalidate the base, so the next turn must use `full`. Closing stdin aborts the active turn, closes Claude descendants, and exits the service.
 

@@ -97,7 +97,7 @@ Pi startup does not install files, inspect login, or discover models. `/claude-c
 
 ## Runtime and failure behavior
 
-- The fixed maximum model turn is 20 minutes. A caller can request a shorter timeout.
+- Pi's `timeoutMs` is an inactivity timeout, not a whole-turn deadline. Each streamed event refreshes it, so an active turn can continue until completion or cancellation.
 - One logical frame or reconstructed transcript can be at most 256 MiB.
 - Writes are sliced and honor stdio backpressure. Thinking output is transferred as deltas rather than repeated cumulative snapshots.
 - Clean provider errors, billing rejection, clean cancellation, and confirmed timeout cleanup leave the runtime usable.

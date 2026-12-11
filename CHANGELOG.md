@@ -1,3 +1,7 @@
+## Unreleased
+
+- Claude Cage: treat Pi's timeout as a resettable stream-inactivity limit and remove the fixed 20-minute whole-turn cap, so active turns continue until completion or cancellation.
+
 ## 2026-12-11 - v0.17.13
 
 - herdr-subagents v0.14.5: Refresh the idle parent's prompt cache during background runs; scope explorer delegation; drop the global verify instruction
