@@ -1,9 +1,11 @@
+## Unreleased
+
+- instruction-audit: replace the run-time download of Anthropic's guides with a fixed checklist of the checks that proved useful on this toolkit, plus a record of proposals already rejected.
+- Release script: `release.sh` now turns the `Unreleased` section into the release entry, as the coordinated release already did, instead of leaving it below the new version.
+
 ## 2026-12-11 - v0.17.10
 
 - Map instruction-audit guides to Pi; limit non-Claude targets to model-independent checks
-
-## Unreleased
-
 - instruction-audit: map the guides' Claude Code and Claude API terms to Pi, and limit non-Claude targets such as Codex to the model-independent checks.
 
 ## 2026-12-11 - v0.17.9
@@ -14,9 +16,6 @@
 ## 2026-12-11 - v0.17.8
 
 - Shorten the global solution ladder; drop a repeated BTW prompt line
-
-## Unreleased
-
 - Global instructions: replace the five-step solution ladder with one preference and its reason.
 - BTW: drop a prompt line that repeated the tool list.
 

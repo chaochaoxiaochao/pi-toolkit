@@ -111,12 +111,10 @@ assert.equal(existsSync("skills/code-review/LICENSE"), true);
 
 const instructionAuditSkill = readFileSync("skills/instruction-audit/SKILL.md", "utf8");
 assert.match(instructionAuditSkill, /^name: instruction-audit$/m);
-// The audit guides are Apache-2.0 upstream files fetched at run time, not bundled copies.
-assert.match(instructionAuditSkill, /raw\.githubusercontent\.com\/anthropics\/skills\/main\/skills\/claude-api\/shared\/\$guide\.md/);
+// A fixed checklist: no upstream guide copies or downloads, and rejected proposals stay recorded.
+assert.doesNotMatch(instructionAuditSkill, /raw\.githubusercontent\.com/);
 assert.equal(existsSync("skills/instruction-audit/prompt-audit.md"), false);
-// The guides target Claude Code and the Claude API; the skill must map them to Pi and keep non-Claude targets out of Claude-only removals.
-assert.match(instructionAuditSkill, /## Applying the guides to Pi/);
-assert.match(instructionAuditSkill, /non-Claude target/);
+assert.match(instructionAuditSkill, /## Decided: do not propose/);
 assert.equal(existsSync("skills/instruction-audit/scripts/skill-usage.mjs"), true);
 
 // Pi treats allowed-tools as a pre-approved tool list; names must be Pi tools, not another harness's.

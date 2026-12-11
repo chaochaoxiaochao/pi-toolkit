@@ -29,12 +29,7 @@ npm version "$LEVEL" --no-git-tag-version --ignore-scripts --legacy-peer-deps
 VERSION=$(node -p "require('./package.json').version")
 
 echo "==> 2/5 changelog"
-TMP_CHANGELOG=$(mktemp)
-{
-  printf '## %s - v%s\n\n- %s\n\n' "$(date +%F)" "$VERSION" "$NOTE"
-  [ ! -f CHANGELOG.md ] || cat CHANGELOG.md
-} > "$TMP_CHANGELOG"
-mv "$TMP_CHANGELOG" CHANGELOG.md
+node scripts/update-release-changelog.mjs CHANGELOG.md "$VERSION" "$NOTE"
 
 echo "==> 3/5 release checks against final package version"
 ./scripts/release-check.sh
