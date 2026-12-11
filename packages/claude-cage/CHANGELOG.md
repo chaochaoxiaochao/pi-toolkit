@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-11 - v0.4.1
 
+- Use resettable stream inactivity timeouts and remove the fixed whole-turn deadline
 - Run `/claude-cage-setup` after updating: the guest now keeps Pi's `timeoutMs` as a resettable Claude Code inactivity limit instead of using it as a whole-turn deadline.
 - Keep actively streaming turns alive until completion or cancellation; remove Claude Cage's fixed 20-minute whole-turn cap.
 

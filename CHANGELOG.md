@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-11 - v0.17.14
 
+- claude-cage v0.4.1: Use resettable stream inactivity timeouts and remove the fixed whole-turn deadline
 - Claude Cage: treat Pi's timeout as a resettable stream-inactivity limit and remove the fixed 20-minute whole-turn cap, so active turns continue until completion or cancellation.
 
 ## 2026-12-11 - v0.17.13
