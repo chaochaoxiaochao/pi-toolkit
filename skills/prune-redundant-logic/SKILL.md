@@ -1,7 +1,6 @@
 ---
 name: prune-redundant-logic
 description: "Delete redundant checks, impossible fallbacks, unused return values, dead options, and duplicate helpers; each deletion names what guarantees it. Use for 去重, 删除无用逻辑, 冗余检查, dead code cleanup."
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash
 ---
 # prune-redundant-logic
 
@@ -104,7 +103,8 @@ tasks.ClaimTerminal(id, &cancelled);
 
 - **Tell:** `try`/`catch` around our own calls, around `resize`/`push_back`/`make_unique`, around a function that already returns `bool` or a status, or around a `throw` a few lines above; `catch (...)` that turns every failure into a default, `false`, or a generic 500.
 - **Why:** exceptions become hidden control flow, and the broad catch hides real bugs behind the same answer as expected failures.
-- **Fix:** our own code reports errors with return values (`bool`, status, `std::optional`, expected-style results) and does not throw. For each `try`, ask in order; the first *yes* decides:
+- **Scope:** this rule applies only to code whose own convention reports errors with return values (`bool`, status, `std::optional`, expected-style results) instead of throwing, such as the C++ code these examples come from. In a language or codebase that reports errors by throwing, keep its `try`/`catch` and apply only the broad-catch check: a `catch` that turns every failure into a default value or `false` hides real bugs; narrow it to the expected error or let the rest propagate.
+- **Fix:** for each `try` in return-value code, ask in order; the first *yes* decides:
   1. **Can the call actually throw?** Our own functions, C APIs, and functions that return a status do not: delete the `try`.
   2. **Is it a standard library exception?** (`bad_alloc`, `length_error` from `resize`/`push_back`/`make_unique`, `out_of_range` from `.at()`): delete the `try`; ordinary code does not catch these. When the size or index comes from outside, check it against a limit before the call and return an error.
   3. **Did our own code throw it?** Replace the `throw` with a return value and delete the `catch`.

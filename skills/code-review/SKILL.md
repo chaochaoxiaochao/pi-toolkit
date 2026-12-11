@@ -38,7 +38,7 @@ This skill reports findings and edits nothing.
 
 ## 3. Run the axes
 
-Run the three axes as independent read-only reviewers in parallel when a subagent tool is available, for example `herdr_subagents` with the `reviewer` Persona. Give each one the diff command, the commit list, and its brief below. Do not give it your own conclusions. Without a subagent tool, run the axes yourself in sequence and keep each axis's findings separate.
+Delegate the applicable axes to independent read-only reviewers in parallel when the diff is large enough to repay their startup, or when the user wants an independent review, and a subagent tool is available, for example `herdr_subagents` with the `reviewer` Persona. Give each one the diff command, the commit list, and its brief below. Do not give it your own conclusions. Otherwise run the applicable axes yourself in sequence and keep each axis's findings separate.
 
 ### Correctness brief
 

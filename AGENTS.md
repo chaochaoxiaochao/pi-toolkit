@@ -63,7 +63,6 @@ pi-toolkit/
 - Herdr 漏报补救只在子侧：before-settle 最多一次持久化提醒，重复漏报写未确认诊断；最终 Provider 错误写 `waiting_interaction` 并保留当前 attempt，用户在子 pane 发起新一轮后恢复 `working`。用户 Esc 跳过 before-settle，agent_settled 启动 `abortGraceSeconds`（默认 30）宽限计时；期间有新一轮或 session 关闭则取消计时，超时才写 `child_aborted` 未确认诊断。不唤醒模型，不新增父侧补报监控。
 - Cache Export 的发布验收要求确定性测试通过，并在有 Chrome 的环境中跑浏览器 E2E；skip 不算发布验收通过。
 - `packages/cache-export/src/tau-assets.ts` 来自 `huggingface/tau` 的 `session_usage.py`，只能重生成，不能手改。
-- Herdr Subagents 的实现可能存在并行工作；重构 package 接线时保留其未提交实现改动。
 - Worktree 包同时拥有 CLI、Extension、completion、postinstall 与 skill；CLI 是 Git 操作的唯一实现，Extension 的 command/tool 必须复用 `create --json`，不能只同步其中一层。
 - User Message Box 只修改 Pi 原生 `UserMessageComponent` 的显示，不修改会话消息、模型上下文或输入编辑器。修改时验证 Markdown、窄宽终端、主题背景、`/reload` 原型恢复和真实 Chrome TUI。
 - 扩展依赖 Pi 内置包时放 `peerDependencies`（`@earendil-works/pi-*`、`typebox`），不要安装实体副本。
@@ -73,7 +72,7 @@ pi-toolkit/
 
 - 用户可见行为变化必须同步检查根 `README.md`、本文件、根 `CHANGELOG.md`、相关子包 README/TESTING/CHANGELOG 和 manifest。
 - `skills/herdr/SKILL.md` 只在同步上游稳定 tag 时整体替换；唯一允许的本地差异是 description 与 H1 中的名称小写化，来源见 NOTICE。
-- `skills/tapd/` 由本仓库独立维护，不使用 `tapd skill init` 的生成结果覆盖；主文件保留工作流与跨版本契约，附件等分支细节放在 `references/`，具体命令语法由运行时 `tapd --help` 及逐层子命令帮助提供。
+- `skills/tapd/` 由本仓库独立维护，不使用 `tapd skill init` 的生成结果覆盖；主文件保留工作流与跨版本契约，附件等分支细节放在 `references/`，主文件内嵌常用读写命令，低频功能、写操作参数和版本差异查运行时 `tapd --help` 及逐层子命令帮助。
 - `web-browser` 改动后检查全部 `scripts/*.js` 语法、实际启动隔离浏览器并完成导航/求值，再检查 tarball。
 
 ## 两层 AGENTS
@@ -98,6 +97,7 @@ pi install npm:@maxiaochao/pi-toolkit
 按需单独安装：
 
 ```bash
+pi install npm:@maxiaochao/pi-claude-cage
 pi install npm:@maxiaochao/pi-todo
 pi install npm:@maxiaochao/pi-cache-export
 pi install npm:@maxiaochao/pi-codex-edit
@@ -136,6 +136,7 @@ pi install npm:@maxiaochao/pi-worktree
 ```bash
 pi update --extensions                    # 更新所有已安装包
 pi update npm:@maxiaochao/pi-toolkit
+pi update npm:@maxiaochao/pi-claude-cage
 pi update npm:@maxiaochao/pi-todo
 pi update npm:@maxiaochao/pi-cache-export
 pi update npm:@maxiaochao/pi-codex-edit
@@ -145,9 +146,3 @@ pi update npm:@maxiaochao/pi-scheduler
 pi update npm:@maxiaochao/pi-background-tasks
 pi update npm:@maxiaochao/pi-worktree
 ```
-
-## 迁移遗留
-
-- 删除旧全局扩展 `~/.pi/agent/extensions/todo.ts`，避免重复注册。
-- 删除旧全局扩展 `~/.pi/agent/extensions/openai-cache-12h`；该功能现由主包加载。
-- 从项目 `.pi/settings.json` 移除旧的 `../pi-cache-dashboard` 并删除该目录。

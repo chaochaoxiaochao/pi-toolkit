@@ -18,6 +18,12 @@ const children = [
 ];
 
 assert.deepEqual(root.workspaces, ["packages/*", "common/*"]);
+const agentsGuide = readFileSync("AGENTS.md", "utf8");
+for (const [, name] of children) {
+  for (const command of ["install", "update"]) {
+    assert.match(agentsGuide, new RegExp(`^pi ${command} npm:${name}$`, "m"), `AGENTS.md must list 'pi ${command} npm:${name}'`);
+  }
+}
 const core = JSON.parse(readFileSync("common/toolkit-core/package.json", "utf8"));
 const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
 assert.equal(core.name, "@maxiaochao/pi-toolkit-core");
@@ -102,6 +108,17 @@ const codeReviewSkill = readFileSync("skills/code-review/SKILL.md", "utf8");
 assert.match(codeReviewSkill, /^name: code-review$/m);
 assert.match(codeReviewSkill, /## Correctness/);
 assert.equal(existsSync("skills/code-review/LICENSE"), true);
+
+// Pi treats allowed-tools as a pre-approved tool list; names must be Pi tools, not another harness's.
+const piToolNames = new Set(["read", "bash", "edit", "write", "grep", "find", "ls", "powershell", "codemode"]);
+const skillFiles = execFileSync("git", ["ls-files", "skills/*/SKILL.md", "packages/*/skills/*/SKILL.md"], { encoding: "utf8" }).trim().split("\n");
+for (const file of skillFiles) {
+  const declared = readFileSync(file, "utf8").match(/^allowed-tools:(.*)$/m)?.[1];
+  if (declared === undefined) continue;
+  for (const tool of declared.split(/[,\s]+/).filter(Boolean)) {
+    assert.ok(piToolNames.has(tool), `${file} allowed-tools names '${tool}', which is not a Pi tool`);
+  }
+}
 
 assert.equal(existsSync("skills/mermaid"), false, "the retired Mermaid skill must not be bundled");
 assert.equal(existsSync("skills/system"), false, "Antigravity ACP system skills must not be bundled (google-antigravity/antigravity-cli#1330)");
