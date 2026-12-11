@@ -220,7 +220,7 @@ async function respondToBlockedTaskLocked(cwd: string, runId: string, answer: st
 	let status: "blocked" | "completed" | "failed" | "cancelled";
 	let attemptError: unknown;
 	try {
-		const prompted = await promptLiveAgent({ herdr, task: { ...task, id: task.id, sessionFile: task.sessionFile }, paneId, prompt: answer, systemPromptFile: resumePrompt, agentName, attemptId: responseAttemptId, start: !live, signal, stalledWarningMs: run.stalledWarningSeconds ? Number(run.stalledWarningSeconds) * 1000 : undefined, onStalled: () => options.onStalled?.(`${task.name ?? task.agent} appears stalled; it is still running.`), onAttemptPersisted: (id) => { task.currentAttemptId = id; }, onRuntimeUpdate: async (updated) => {
+		const prompted = await promptLiveAgent({ herdr, task: { ...task, id: task.id, sessionFile: task.sessionFile }, paneId, prompt: answer, systemPromptFile: resumePrompt, agentName, attemptId: responseAttemptId, start: !live, signal, stalledWarningMs: run.stalledWarningSeconds ? Number(run.stalledWarningSeconds) * 1000 : undefined, onStalled: (stalled) => { if (stalled) options.onStalled?.(`${task.name ?? task.agent} appears stalled; it is still running.`); }, onAttemptPersisted: (id) => { task.currentAttemptId = id; }, onRuntimeUpdate: async (updated) => {
 			applyTaskRuntime(task, updated.state, updated.diagnostic, updated.at);
 			await writeJsonAtomic(join(taskDirectory, "task.json"), task);
 			await emitProgress(options, runDirectory, run, taskDirectories, `${task.name ?? task.agent} runtime: ${updated.state}.`);

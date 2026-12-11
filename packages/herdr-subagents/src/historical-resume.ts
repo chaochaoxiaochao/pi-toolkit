@@ -114,7 +114,7 @@ async function resumeLocked(cwd: string, runDirectory: string, runFile: string, 
 		let report: PersistedReport;
 		let status: "blocked" | "completed" | "failed";
 		try {
-			const prompted = await promptLiveAgent({ herdr, task: { ...task, sessionFile: task.sessionFile as string }, paneId: allocation.paneId, prompt, systemPromptFile: followupPrompt, agentName, attemptId, signal: options.signal, stalledWarningMs: options.stalledWarningSeconds ? options.stalledWarningSeconds * 1000 : undefined, onStalled: () => options.onStalled?.(`${task.name ?? task.agent} appears stalled; it is still running.`), onRuntimeUpdate: async (updated) => {
+			const prompted = await promptLiveAgent({ herdr, task: { ...task, sessionFile: task.sessionFile as string }, paneId: allocation.paneId, prompt, systemPromptFile: followupPrompt, agentName, attemptId, signal: options.signal, stalledWarningMs: options.stalledWarningSeconds ? options.stalledWarningSeconds * 1000 : undefined, onStalled: (stalled) => { if (stalled) options.onStalled?.(`${task.name ?? task.agent} appears stalled; it is still running.`); }, onRuntimeUpdate: async (updated) => {
 				applyTaskRuntime(task, updated.state, updated.diagnostic, updated.at);
 				await writeJsonAtomic(taskFile, task);
 				const liveEntries = await readTaskEntries(runDirectory);

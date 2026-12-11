@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rename } from "node:fs/promises";
+import { mkdir, readFile, rename, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { HerdrAutomation } from "./herdr.ts";
@@ -131,7 +131,8 @@ export async function promptLiveAgent(options: {
 	signal?: AbortSignal;
 	start?: boolean;
 	stalledWarningMs?: number;
-	onStalled?: () => void;
+	/** Called with true when the child shows no activity for stalledWarningMs, and with false when activity resumes. */
+	onStalled?: (stalled: boolean) => void;
 	onRuntimeUpdate?: (update: { state: TaskRuntimeState; diagnostic?: string; at: string }) => void | Promise<void>;
 	onAttemptPersisted?: (attemptId: string) => void;
 	attemptId?: string;
@@ -175,10 +176,22 @@ export async function promptLiveAgent(options: {
 			deliveryFailed.resolve();
 		});
 	let stalledTimer: ReturnType<typeof setTimeout> | undefined;
+	let stalled = false;
+	let waitingInteraction = false;
 	const clearStalledTimer = () => { if (stalledTimer) clearTimeout(stalledTimer); stalledTimer = undefined; };
 	const armStalledTimer = () => {
 		clearStalledTimer();
-		if (options.stalledWarningMs) stalledTimer = setTimeout(() => options.onStalled?.(), options.stalledWarningMs);
+		if (stalled) { stalled = false; options.onStalled?.(false); }
+		if (options.stalledWarningMs) stalledTimer = setTimeout(() => { stalled = true; options.onStalled?.(true); }, options.stalledWarningMs);
+	};
+	// A working child appends to its session file after each message and tool result,
+	// while its attempt state stays "working"; growth counts as activity.
+	let sessionSize = -1;
+	const observeSessionActivity = async () => {
+		const size = await stat(options.task.sessionFile).then((entry) => entry.size, () => -1);
+		if (size === sessionSize) return;
+		sessionSize = size;
+		if (!waitingInteraction) armStalledTimer();
 	};
 	let lastRuntimeKey: string | undefined;
 	const updateRuntime = async () => {
@@ -190,7 +203,8 @@ export async function promptLiveAgent(options: {
 		const key = `${runtimeState}\0${state.diagnostic ?? ""}\0${state.at}`;
 		if (key === lastRuntimeKey) return;
 		lastRuntimeKey = key;
-		if (runtimeState === "waiting_interaction") clearStalledTimer();
+		waitingInteraction = runtimeState === "waiting_interaction";
+		if (waitingInteraction) clearStalledTimer();
 		else armStalledTimer();
 		await options.onRuntimeUpdate?.({ state: runtimeState, diagnostic: state.diagnostic, at: state.at });
 	};
@@ -203,6 +217,7 @@ export async function promptLiveAgent(options: {
 				throw options.signal.reason ?? new Error("Subagent attempt aborted.");
 			}
 			await updateRuntime();
+			await observeSessionActivity();
 			if (deliveryError !== undefined && !existsSync(attemptStateFile)) {
 				const observation = await childStartupObservation(options.herdr, options.paneId, options.signal);
 				if (observation.diagnostic || observation.readError) throw startupFailure(deliveryError, observation);

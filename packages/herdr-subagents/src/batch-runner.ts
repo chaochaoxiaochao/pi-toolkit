@@ -227,7 +227,13 @@ export async function runHerdrSubagentsBatch(tasks: BatchTask[], options: BatchO
 				await writeJsonAtomic(context.taskFile, context.taskRecord);
 				activity[index] = projectTaskActivity(context.taskRecord, index);
 				emit("running", `${settled}/${tasks.length} tasks settled.`);
-				const prompted = await promptLiveAgent({ herdr, task: { ...task, id: context.taskId, sessionFile: context.sessionFile, projectTrusted }, paneId, prompt: task.prompt, systemPromptFile: context.systemPromptFile, agentName, signal: options.signal, stalledWarningMs: options.stalledWarningSeconds ? options.stalledWarningSeconds * 1000 : undefined, onStalled: () => emit("running", `${task.name} appears stalled; it is still running.`), onAttemptPersisted: (id) => { context.taskRecord.currentAttemptId = id; }, onRuntimeUpdate: async (updated) => {
+				const prompted = await promptLiveAgent({ herdr, task: { ...task, id: context.taskId, sessionFile: context.sessionFile, projectTrusted }, paneId, prompt: task.prompt, systemPromptFile: context.systemPromptFile, agentName, signal: options.signal, stalledWarningMs: options.stalledWarningSeconds ? options.stalledWarningSeconds * 1000 : undefined, onStalled: (stalled) => {
+					// The Fleet row is the only progress surface that stays visible after a background run detaches.
+					activity[index] = stalled
+						? { ...activity[index], runtimeDiagnostic: `no session activity for ${options.stalledWarningSeconds}s` }
+						: projectTaskActivity(context.taskRecord, index);
+					emit("running", stalled ? `${task.name} appears stalled; it is still running.` : `${task.name} is active again.`);
+				}, onAttemptPersisted: (id) => { context.taskRecord.currentAttemptId = id; }, onRuntimeUpdate: async (updated) => {
 					applyTaskRuntime(context.taskRecord, updated.state, updated.diagnostic, updated.at);
 					await writeJsonAtomic(context.taskFile, context.taskRecord);
 					activity[index] = projectTaskActivity(context.taskRecord, index);

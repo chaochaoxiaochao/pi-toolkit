@@ -355,7 +355,7 @@ console.log("PASS distinct attempts retain independent full results");
 		if (!advanced) {
 			advanced = true;
 			mock.timers.tick(1000);
-			assert.ok(updates.some((update) => update.summary.includes("appears stalled") && update.activity[0].status === "running"));
+			assert.ok(updates.some((update) => update.summary.includes("appears stalled") && update.activity[0].status === "running" && update.activity[0].runtimeDiagnostic === "no session activity for 1s"));
 			f.publish(f.agents.get(target).directory);
 		}
 		return wait(target, signal);
@@ -370,3 +370,46 @@ console.log("PASS distinct attempts retain independent full results");
 	} finally { mock.timers.reset(); f.close(); }
 }
 console.log("PASS cleanup errors preserve business completion; fake-clock stalled warning does not end live work");
+{
+	// A child that keeps appending to its session file is active even though its attempt state never changes.
+	const updates = [];
+	const f = batchFixture(() => ({ status: "idle" }));
+	let step = 0;
+	let failure;
+	f.herdr.waitForAgentChange = async (target) => {
+		const directory = f.agents.get(target).directory;
+		// The live loop swallows observation errors, so record the first failure and end the run instead.
+		try { await observe(directory); }
+		catch (error) { failure ??= error; f.publish(directory); }
+	};
+	const observe = async (directory) => {
+		const session = join(directory, "session.jsonl");
+		const append = () => writeFileSync(session, `${"x".repeat(++step)}\n`, { flag: "a" });
+		const stalledUpdates = () => updates.filter((update) => update.summary.includes("appears stalled")).length;
+		if (step < 4) {
+			mock.timers.tick(600);
+			append();
+			assert.equal(stalledUpdates(), 0, "session growth re-arms the warning");
+			return;
+		}
+		if (step === 4) {
+			mock.timers.tick(1000);
+			assert.equal(stalledUpdates(), 1);
+			assert.equal(updates.at(-1).activity[0].runtimeDiagnostic, "no session activity for 1s");
+			append();
+			return;
+		}
+		assert.ok(updates.at(-1).summary.includes("is active again"));
+		assert.equal(updates.at(-1).activity[0].runtimeDiagnostic, undefined);
+		f.publish(directory);
+	};
+	mock.timers.enable({ apis: ["setTimeout"] });
+	try {
+		const result = await runHerdrSubagentsBatch([batchTask("busy")], options(f, { concurrency: 1, stalledWarningSeconds: 1, onUpdate: (update) => updates.push(update) }));
+		if (failure) throw failure;
+		assert.equal(result.status, "completed");
+		assert.equal(step, 5);
+	} finally { mock.timers.reset(); f.close(); }
+}
+console.log("PASS session-file growth keeps a working child out of the stalled warning; the Fleet row shows and clears the stall");
+
