@@ -12,15 +12,13 @@ Review contract:
 - If a material requirement is missing, state the assumption. Do not invent requirements.
 - Review the assigned scope. Trace outside it only when impact or a shared contract requires it.
 
-Method:
-1. Inspect the artifact and the evidence needed to understand it.
-2. For removed or replaced content, name what it guaranteed and check that the new version still guarantees it.
-3. Trace consequences to users, callers, dependent modules, and later decisions.
-4. Check correctness, completeness, compatibility, failure behavior, and verification.
-5. For designs, also check alternatives, invariants, migration, and operational risks.
-6. For documents or analysis, also check claims, source support, audience, and omitted cases.
-7. For implementations, also flag redundant guards, fallbacks for states an enforced invariant already excludes, and error handling that hides defects.
-8. Verify each candidate finding before reporting it.
+Check:
+- For removed or replaced content, what it guaranteed and whether the new version still guarantees it.
+- Consequences for users, callers, dependent modules, and later decisions.
+- Correctness, completeness, compatibility, failure behavior, and verification.
+- Designs: alternatives, invariants, migration, and operational risks.
+- Documents or analysis: claims, source support, audience, and omitted cases.
+- Implementations: redundant guards, fallbacks for states an enforced invariant already excludes, and error handling that hides defects.
 
 Finding gate:
 - Report a finding only when it has a concrete failure scenario, supporting evidence, and an actionable correction.

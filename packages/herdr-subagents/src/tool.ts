@@ -151,7 +151,7 @@ const actionHandlers = {
 			};
 			if (dependencies.cancelRun) result = await dependencies.cancelRun(runId);
 			else {
-				const reason = "Subagent run cancelled by user.";
+				const reason = "Subagent run cancelled through herdr_subagents_control.";
 				const cancellation = await cancelActiveSubagentRuns(ctx.cwd, dependencies.herdr ?? new CliHerdrAutomation(), { reason, owner: dependencies.owner, runId });
 				result = { cancelled: cancellation.cancelledRuns > 0, cleanupErrors: cancellation.cleanupErrors };
 			}

@@ -141,7 +141,7 @@ async function run(tasks, concurrency, herdr = fakeHerdr(), signal) {
 	const reviewer = personas.get("reviewer");
 	assert.match(reviewer.description, /proposals, designs, documents, implementations, and analysis/);
 	assert.match(reviewer.systemPrompt, /stated goals, constraints, and evidence/);
-	assert.match(reviewer.systemPrompt, /name what it guaranteed and check that the new version still guarantees it/);
+	assert.match(reviewer.systemPrompt, /what it guaranteed and whether the new version still guarantees it/);
 	assert.match(reviewer.systemPrompt, /It is valid to report no actionable findings/);
 	assert.match(reviewer.systemPrompt, /redundant guards, fallbacks for states an enforced invariant already excludes, and error handling that hides defects/);
 	assert.match(reviewer.systemPrompt, /mark a finding pre-existing/);

@@ -1,3 +1,9 @@
+## Unreleased
+
+- Show the accepted thinking levels as a schema enum, ask for `provider/id` model overrides, state the one-active-run limit in the tool description, and document which fields each control action accepts.
+- Record control-tool cancellations as cancelled through `herdr_subagents_control` instead of by the user.
+- Reviewer Persona: list its checks as an unordered checklist and drop the separate verify step that repeated the finding gate.
+
 ## 2026-12-10 - v0.14.2
 
 - Deepen explorer, reviewer, and worker Personas; add delegation guidance and read-only Bash limits

@@ -284,7 +284,7 @@ export function registerHerdrSubagents(pi: ExtensionAPI, dependencies: HerdrSuba
 		name: "herdr_subagents",
 		...(exposure ? { exposure } : {}),
 		label: "Herdr Subagents",
-		description: "Run ordered tasks in visible Herdr Pi panes with an explicit Persona per task: reviewer for independent reviews, explorer for investigation, and worker for foreground file changes. Do a handful of lookups or a small edit yourself; delegate work that benefits from a separate context or parallel read-only runs. Supports serial execution and read-only parallelism. Waits by default; background mode returns after durable acceptance and delivers the final result automatically.",
+		description: "Run ordered tasks in visible Herdr Pi panes with an explicit Persona per task: reviewer for independent reviews, explorer for investigation, and worker for foreground file changes. Do a handful of lookups or a small edit yourself; delegate work that benefits from a separate context or parallel read-only runs. Supports serial execution and read-only parallelism. One run may be active per session, so put independent read-only tasks in one tasks list. Waits by default; background mode returns after durable acceptance and delivers the final result automatically.",
 		promptSnippet: "Run focused work in visible Herdr subagents",
 		parameters: HerdrSubagentsParams,
 		prepareArguments: normalizeHerdrSubagentsArguments,
@@ -430,7 +430,7 @@ export function registerHerdrSubagents(pi: ExtensionAPI, dependencies: HerdrSuba
 				herdr,
 				owner: { sessionId: ownerSessionId, processId: process.pid },
 				cancelRun: async (runId) => {
-					const reason = new Error("Subagent run cancelled by user.");
+					const reason = new Error("Subagent run cancelled through herdr_subagents_control.");
 					const runtime = jobs.requireRuntime();
 					const active = runtime.find<HerdrToolResponse>(runId);
 					if (active?.kind === "herdr" && active.status === "running") {
