@@ -89,6 +89,39 @@ async function bounded(task, timeoutMs, message) {
   }
 }
 
+function streamActivity() {
+  const startedAt = Date.now();
+  let lastAt = startedAt;
+  let lastEvent = null;
+  let events = 0;
+  let toolJsonChars = 0;
+  return {
+    record(event) {
+      lastAt = Date.now();
+      lastEvent = event.type;
+      events++;
+      if (event.type === "toolcall_delta" && typeof event.delta === "string") toolJsonChars += event.delta.length;
+    },
+    details() {
+      const now = Date.now();
+      return { elapsedMs: now - startedAt, idleMs: now - lastAt, events, lastEvent, toolJsonChars };
+    },
+  };
+}
+
+function describeActivity({ elapsedMs, idleMs, events, lastEvent, toolJsonChars }) {
+  return `after ${elapsedMs} ms, ${idleMs} ms since ${lastEvent ?? "the request"}; ` +
+    `${events} events, ${toolJsonChars} tool-call JSON characters`;
+}
+
+function withActivity(event, details) {
+  if (!isRecord(event.error)) return event;
+  const diagnostics = Array.isArray(event.error.diagnostics) ? event.error.diagnostics : [];
+  return { ...event, error: { ...event.error, diagnostics: [
+    ...diagnostics, { type: "claude-cage.guest-stream", timestamp: Date.now(), details },
+  ] } };
+}
+
 function requireRelayedDone(event) {
   if (event.type !== "done") return;
   const diagnostics = event.message?.diagnostics;
@@ -134,10 +167,12 @@ export function createGuestService(upstream, options = {}) {
     await queuedWrite(output, { id: request.id, type: "accepted", transcriptHash: candidate.hash }, controller.signal);
     const args = turnParameters(request, controller.signal, sessionId, inactivityTimeoutMs, candidate.messages);
     let timer;
+    const activity = streamActivity();
     const refreshInactivityTimeout = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => controller.abort(new Error("Guest request timed out after no stream activity")),
-        inactivityTimeoutMs);
+      timer = setTimeout(() => controller.abort(new Error(
+        `Guest request timed out after no stream activity (${describeActivity(activity.details())})`,
+      )), inactivityTimeoutMs);
     };
     refreshInactivityTimeout();
     let iterator;
@@ -150,6 +185,8 @@ export function createGuestService(upstream, options = {}) {
         const { value: event, done } = await untilAborted(iterator.next(), controller.signal);
         controller.signal.throwIfAborted();
         if (done) throw new Error("Claude Code stream ended without a terminal event");
+        const forwarded = event.type === "error" ? withActivity(event, activity.details()) : event;
+        activity.record(event);
         refreshInactivityTimeout();
         requireRelayedDone(event);
         const terminal = event.type === "done" || event.type === "error";
@@ -157,7 +194,7 @@ export function createGuestService(upstream, options = {}) {
           await closeWorker();
           cleaned = true;
         }
-        await queuedWrite(output, { id: request.id, type: "event", event: compactAssistantEvent(event) }, controller.signal);
+        await queuedWrite(output, { id: request.id, type: "event", event: compactAssistantEvent(forwarded) }, controller.signal);
         if (terminal) {
           successful = event.type === "done";
           if (successful) committed = candidate;

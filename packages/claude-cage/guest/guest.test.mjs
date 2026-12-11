@@ -47,6 +47,15 @@ function fixtureUpstream() {
         await new Promise((resolve) => options.signal.addEventListener("abort", resolve, { once: true }));
         options.signal.throwIfAborted();
       }
+      if (last.content === "tool stall") {
+        const block = { type: "toolCall", id: "toolu_1", name: "write", arguments: {} };
+        output.content.push(block);
+        yield { type: "toolcall_start", contentIndex: 0, partial: output };
+        yield { type: "toolcall_delta", contentIndex: 0, delta: '{"path"', partial: output };
+        yield { type: "error", reason: "error", error: { ...output, stopReason: "error",
+          errorMessage: "Claude Code stream timed out" } };
+        return;
+      }
       const text = `reply:${typeof last.content === "string" ? last.content : "image"}`;
       const block = { type: "text", text: "" };
       output.content.push(block);
@@ -192,8 +201,28 @@ test("stream inactivity timeout closes its worker and returns a nonfatal operati
     transcript: { mode: "full", messages: [user("wait")] }, options: {},
   });
   assert.equal(result.at(-1).fatal, false);
-  assert.match(result.at(-1).message, /timed out/);
+  assert.match(result.at(-1).message,
+    /^Guest request timed out after no stream activity \(after \d+ ms, \d+ ms since start; 1 events, 0 tool-call JSON characters\)$/);
   assert(upstream.closes.includes("session"));
+  io.input.end();
+  await io.running;
+});
+
+test("upstream turn failures carry the guest's stream activity", async () => {
+  const upstream = fixtureUpstream();
+  const io = await start(upstream, { sessionId: "session" });
+  const result = await request(io, {
+    id: 1, op: "turn", model,
+    transcript: { mode: "full", messages: [user("tool stall")] }, options: {},
+  });
+  const terminal = assembled(result).at(-1);
+  assert.equal(terminal.error.errorMessage, "Claude Code stream timed out");
+  const [diagnostic] = terminal.error.diagnostics.filter(({ type }) => type === "claude-cage.guest-stream");
+  assert.equal(diagnostic.details.events, 3);
+  assert.equal(diagnostic.details.lastEvent, "toolcall_delta");
+  assert.equal(diagnostic.details.toolJsonChars, 7);
+  assert(Number.isSafeInteger(diagnostic.details.idleMs) && diagnostic.details.idleMs >= 0);
+  assert(diagnostic.details.elapsedMs >= diagnostic.details.idleMs);
   io.input.end();
   await io.running;
 });

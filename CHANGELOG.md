@@ -1,3 +1,7 @@
+## Unreleased
+
+- Claude Cage: record guest stream activity on timeouts and turn failures, and keep the real failure text in session diagnostics when Pi's visible error is replaced to suppress replay.
+
 ## 2026-12-11 - v0.17.14
 
 - claude-cage v0.4.1: Use resettable stream inactivity timeouts and remove the fixed whole-turn deadline

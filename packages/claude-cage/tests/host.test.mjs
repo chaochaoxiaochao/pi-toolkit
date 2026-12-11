@@ -461,6 +461,9 @@ test("clean cancellation remains usable and upstream-looking error text cannot t
 	assert.equal(error.errorMessage,
 		"Claude Cage could not complete the request. Automatic replay is disabled; check the configured guest.");
 	assert.equal(isRetryableAssistantError(error), false);
+	const failure = error.diagnostics.at(-1);
+	assert.equal(failure.type, "claude-cage.failure");
+	assert.deepEqual(failure.error, { message: "rate limit; 429; prompt is too long" });
 	assert.equal(operations().filter(({ phase }) => phase === "turn").length, 2);
 	await app.shutdown();
 });

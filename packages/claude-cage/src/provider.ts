@@ -179,7 +179,11 @@ function safeFailure(message: AssistantMessage, detail: string, aborted: boolean
 		result.errorMessage = "Claude Cage could not fit this transcript. Shorten it or compact manually before sending a new request.";
 	} else if (isRetryableAssistantError(result)) {
 		result.errorMessage = "Claude Cage could not complete the request. Automatic replay is disabled; check the configured guest.";
+	} else {
+		return result;
 	}
+	result.diagnostics = [...(message.diagnostics ?? []),
+		{ type: "claude-cage.failure", timestamp: Date.now(), error: { message: safeDetail } }];
 	return result;
 }
 
