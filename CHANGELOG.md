@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-14 - v0.17.18
 
+- acp v0.1.1: Report the real context size, keep the idle AGY process open, and start Pi from the cached model catalog. Root postinstall registers the global AGENTS.md as an AGY rule.
 - Register the global `AGENTS.md` in AGY's `~/.gemini/config/rules.json` during postinstall when Antigravity CLI is configured, so AGY loads the same global rules.
 
 ## 2026-12-14 - v0.17.17

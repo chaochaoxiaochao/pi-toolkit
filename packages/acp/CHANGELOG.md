@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-14 - v0.1.1
 
+- Report the real context size, keep the idle AGY process open, and start Pi from the cached model catalog. Root postinstall registers the global AGENTS.md as an AGY rule.
 - Fix the context percentage. It used AGY's usage total for all model calls in a turn, so it could exceed 100%. It now uses AGY's last reported context size.
 - Keep the AGY process open while Pi is idle. The 5-minute idle shutdown is removed.
 - Start Pi without waiting for `agy models` (about 3 seconds). The model catalog is stored by Pi and refreshed in the background in interactive mode. Only the first start without a stored catalog waits.

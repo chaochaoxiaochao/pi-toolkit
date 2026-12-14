@@ -1,6 +1,6 @@
 {
   "name": "@maxiaochao/pi-acp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Run the local Antigravity agent in Pi over ACP",
   "type": "module",
   "license": "MIT",
@@ -9,7 +9,9 @@
     "url": "git+https://github.com/chaochaoxiaochao/pi-toolkit.git",
     "directory": "packages/acp"
   },
-  "publishConfig": { "access": "public" },
+  "publishConfig": {
+    "access": "public"
+  },
   "keywords": [
     "pi-package",
     "pi-extension"
