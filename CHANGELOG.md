@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-14 - v0.17.16
 
+- herdr-subagents v0.14.6: support attempt-scoped ACP report bridge
 - The optional Pi ACP provider always launches AGY with `--dangerously-skip-permissions`, including Herdr children.
 - Pi ACP renders AGY `ask_question` calls as Pi dialogs and continues the native turn with single- or multi-select answers.
 - Disable `/btw` on Pi ACP and legacy Antigravity ACP models to keep side chats read-only and separate from the active agent.

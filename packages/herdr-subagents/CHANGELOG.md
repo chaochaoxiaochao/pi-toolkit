@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-14 - v0.14.6
 
+- support attempt-scoped ACP report bridge
 - Expose the active child report sink to the optional Pi ACP extension. Validate MCP reports against the Herdr tool schema and reject submissions after an attempt change.
 
 ## 2026-12-11 - v0.14.5
