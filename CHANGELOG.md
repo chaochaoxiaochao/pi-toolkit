@@ -1,3 +1,7 @@
+## Unreleased
+
+- Register the global `AGENTS.md` in AGY's `~/.gemini/config/rules.json` during postinstall when Antigravity CLI is configured, so AGY loads the same global rules.
+
 ## 2026-12-14 - v0.17.17
 
 - acp v0.1.0: add Antigravity ACP provider with Pi-native tools, questions, context handoff, and Herdr integration

@@ -102,6 +102,7 @@ If you previously created a personal copy, remove `~/.pi/agent/extensions/openai
 The postinstall hook:
 
 - synchronizes `global/AGENTS.md` to `~/.pi/agent/AGENTS.md`;
+- when Antigravity CLI (AGY) is configured (`~/.gemini/config` exists), adds that file to `~/.gemini/config/rules.json` `entries` so AGY loads the same global rules. Existing entries are kept, and a malformed file is reported and left unchanged;
 - selects `nightowl` only when no theme is configured;
 - installs the bundled worktree CLI and bash completion.
 

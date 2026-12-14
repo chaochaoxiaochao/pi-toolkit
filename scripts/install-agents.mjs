@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { installWorktree } from "../packages/worktree/scripts/install.mjs";
+import { registerAgyRules } from "./agy-rules.mjs";
 
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -43,6 +44,13 @@ if (!existsSync(settingsTarget)) {
   } catch (error) {
     console.warn("[pi-toolkit] could not set default theme:", error instanceof Error ? error.message : String(error));
   }
+}
+
+try {
+  const agy = registerAgyRules({ rulesFile: agentsTarget });
+  if (agy.status === "added") console.log("[pi-toolkit] global AGENTS.md registered for AGY ->", agy.path);
+} catch (error) {
+  console.warn("[pi-toolkit] could not register AGENTS.md for AGY:", error instanceof Error ? error.message : String(error));
 }
 
 try {
