@@ -1,3 +1,7 @@
+## 2026-12-14 - v0.17.17
+
+- acp v0.1.0: add Antigravity ACP provider with Pi-native tools, questions, context handoff, and Herdr integration
+
 ## 2026-12-14 - v0.17.16
 
 - herdr-subagents v0.14.6: support attempt-scoped ACP report bridge
