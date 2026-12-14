@@ -14,6 +14,7 @@ pi-toolkit/
 │   ├── openai-cache-12h/        # 主包独有 OpenAI 12 小时缓存策略
 │   └── user-message-box/        # 主包独有用户消息边框显示
 ├── packages/
+│   ├── acp/                     # 可选 Antigravity ACP Provider
 │   ├── todo/                    # @maxiaochao/pi-todo 权威源码
 │   ├── claude-cage/             # 可选宿主 provider 与客机后台服务
 │   ├── cache-export/            # @maxiaochao/pi-cache-export 权威源码
@@ -38,8 +39,8 @@ pi-toolkit/
 
 - `packages/*` 是子包功能实现的单一源码；根 manifest 直接加载默认启用子包的路径，不设置 wrapper。`extensions/` 只放主包独有功能，例如 BTW、用户消息框与 OpenAI 12 小时缓存策略。
 - `common/toolkit-core` 只放至少有两个真实调用方的稳定运行时机制。它不是 Pi package，不注册 Extension/Tool，不独立发布；公开包通过精确依赖和 `bundledDependencies` 内嵌，打包统一使用 `node scripts/pack-package.mjs`。
-- 主包 tarball 直接包含默认启用子包的运行源码，不依赖 npm 上的子包版本，因此主包与子包可以独立发版。默认启用 cache-export、codex-edit、herdr-subagents、scheduler、background-tasks、worktree，并加载主包独有的 BTW、用户消息框与 OpenAI 12 小时缓存策略；Claude Cage、Todo 与 OpenAI Account Pool 不在根 tarball 或默认 loadout 中。
-- 用户在完整工具包和已内嵌的独立子包之间二选一；同时安装可能重复注册 extension、skill 或 bin。Claude Cage、Todo 与 OpenAI Account Pool 是例外，三者都不内嵌，可以与完整工具包一起安装。
+- 主包 tarball 直接包含默认启用子包的运行源码，不依赖 npm 上的子包版本，因此主包与子包可以独立发版。默认启用 cache-export、codex-edit、herdr-subagents、scheduler、background-tasks、worktree，并加载主包独有的 BTW、用户消息框与 OpenAI 12 小时缓存策略；ACP、Claude Cage、Todo 与 OpenAI Account Pool 不在根 tarball 或默认 loadout 中。
+- 用户在完整工具包和已内嵌的独立子包之间二选一；同时安装可能重复注册 extension、skill 或 bin。ACP、Claude Cage、Todo 与 OpenAI Account Pool 是例外，四者都不内嵌，可以与完整工具包一起安装。
 - BTW、用户消息框与 OpenAI 12 小时缓存策略保留在主包，不发布子包。
 - 每个子包必须包含 `package.json`、`README.md`、`TESTING.md`、`CHANGELOG.md`、确定性测试，以及适合该包的加载或集成检查。
 - 每个子包 README 必须说明功能、来源/设计动机、安装与更新、可复制示例，并引用真实实现生成的媒体。除 Herdr Subagents 外，每个子包包含 `docs/screenshot.png` 和 `docs/demo.gif`；Herdr Subagents 包含 `docs/screenshot.png` 和完整的 `docs/demo.webm`，README 通过 GitHub attachment URL 直接显示视频，不保留 GIF。执行 `node scripts/capture-package-media.mjs` 统一重生成媒体并进入 tarball。
@@ -56,6 +57,7 @@ pi-toolkit/
 - 修改 Herdr Subagents 的 Persona 资源装载时，验证父 Pi 资源目录、嵌套包归属、三类选择器优先级、历史续跑和整包附带资源；契约见子包 README 的 Parent resource loadouts。
 - Herdr Subagents 必须运行全部确定性测试、加载 `packages/herdr-subagents/extensions/herdr-subagents.ts`，并在真实 Herdr 中验证只读并发批次和 tab 清理；媒体必须通过 `HERDR_MEDIA_WINDOW_ID=<window-id> node scripts/capture-package-media.mjs` 录制父 Pi 对话、逐一聚焦三个真实 Agent pane 和最终父会话结果，同时保留截图和完整 WebM 视频。
 - OpenAI Account Pool 必须运行全部确定性测试，并通过 `npm --prefix packages/openai-account-pool run load-test` 加载 `packages/openai-account-pool/extensions/openai-account-pool.ts`（该子包不在主包默认 loadout 和根 load-test 中），并验证：只有结构化 `usage_limit_reached` 或明确授权失效才切账号、向外输出后不重放、auth.json 仍是凭据权威来源且主条目只存非秘密引用。测试夹具凭据只限隔离临时目录，仓库、媒体和 tarball 不得包含真实令牌或授权 callback URL。
+- ACP 验收见 `packages/acp/TESTING.md`。原生工具只渲染，不交给 Pi 再执行。只有 Herdr 子会话可注册专用 `subagent_report` 桥。
 - Claude Cage 验收见 `packages/claude-cage/TESTING.md`：临时安装与真实 Wired 验收均使用模拟模型，连接真实 Claude 账户需要另行确认。
 - Scheduler 必须运行确定性 fake-clock 与 extension 集成测试、加载 `packages/scheduler/extensions/scheduler.ts`，并验证定时/手动触发统一使用 followUp、同一 schedule 最多积压一次、取消与 session shutdown 清理 timer；媒体展示真实核心状态机输出。
 - Background Tasks 验收见 `packages/background-tasks/TESTING.md`：覆盖原生 Bash 双层输出对照、超时/进程树清理与真实 Pi TUI；主包默认内嵌并启用，根 load-test 验证完整组合包只注册一次；等待策略只放在 `background_task` 自身的 `promptGuidelines`，不写入 `global/AGENTS.md`，并验证 `list`/`output` 仅按当前决策需要调用。展示使用 Pi 内嵌 shell 计数、列表与详情，不注册 `/bg` 或调用 Herdr；修改 UI 时验证最底部状态行的计数点击（有/无 editor 状态）、面板打开时整块底栏隐藏及关闭恢复、键盘选择、停止与 session 清理。
@@ -92,11 +94,12 @@ pi-toolkit/
 pi install npm:@maxiaochao/pi-toolkit
 ```
 
-完整工具包默认启用 cache-export、codex-edit、herdr-subagents、scheduler、background-tasks、worktree；要求 Pi 1.3.0 或更新版本。Claude Cage、Todo 和 OpenAI Account Pool 需单独安装。
+完整工具包默认启用 cache-export、codex-edit、herdr-subagents、scheduler、background-tasks、worktree；要求 Pi 1.3.0 或更新版本。ACP、Claude Cage、Todo 和 OpenAI Account Pool 需单独安装。
 
 按需单独安装：
 
 ```bash
+pi install npm:@maxiaochao/pi-acp
 pi install npm:@maxiaochao/pi-claude-cage
 pi install npm:@maxiaochao/pi-todo
 pi install npm:@maxiaochao/pi-cache-export
@@ -119,7 +122,7 @@ pi install npm:@maxiaochao/pi-worktree
 子包修改统一使用联动发布：
 
 ```bash
-./scripts/release-package.sh <claude-cage|todo|cache-export|codex-edit|herdr-subagents|openai-account-pool|scheduler|background-tasks|worktree> <initial|patch|minor|major> "<note>" [主包 patch|minor|major]
+./scripts/release-package.sh <acp|claude-cage|todo|cache-export|codex-edit|herdr-subagents|openai-account-pool|scheduler|background-tasks|worktree> <initial|patch|minor|major> "<note>" [主包 patch|minor|major]
 ```
 
 - 主包 tag 为 `vX.Y.Z`，是唯一发布触发器；`.github/workflows/publish.yml` 从同一 commit 解析可选子包并依次发布子包和主包。子包 tag `<slug>-vX.Y.Z` 只记录版本，不单独触发 workflow。
@@ -136,6 +139,7 @@ pi install npm:@maxiaochao/pi-worktree
 ```bash
 pi update --extensions                    # 更新所有已安装包
 pi update npm:@maxiaochao/pi-toolkit
+pi update npm:@maxiaochao/pi-acp
 pi update npm:@maxiaochao/pi-claude-cage
 pi update npm:@maxiaochao/pi-todo
 pi update npm:@maxiaochao/pi-cache-export

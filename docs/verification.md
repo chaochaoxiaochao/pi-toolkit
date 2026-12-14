@@ -1,5 +1,27 @@
 # Package split verification
 
+## Optional Pi ACP (unreleased)
+
+Pi 1.10.0, AGY 1.5.30, Linux. The live CLI continued a saved conversation across processes. In Herdr, Reviewer and Explorer concurrently identified a parity error without touching the fixture. Worker edited only the requested operator. All three submitted reports through MCP and their panes closed. This used explicit extension paths, not an installed npm package.
+
+The offline ACP fixture drove a real Pi terminal for live tool ordering, Ctrl+O and replay. `PYTHONPATH=/tmp/acp-screen node scripts/capture-package-media.mjs acp` regenerated only ACP media. Chrome decoded all 21 gallery images and played the existing Herdr WebM. The CLI fixture also verified session restoration and recovery from a missing native session.
+
+In a separate real Pi session, switching between the offline `demo/fixture` provider and live `agy/gemini-4-neon` twice returned the original code and then its replacement. A temporary installation of the ACP tarball also ran the offline fixture with Pi's package loader.
+
+The real Pi terminal with the offline fixture retained tool cards after `/reload`, `/fork` and `/resume`, showed a length-limit notice after a tool-only response and distinguished a live Ctrl+T redraw from interruption with Esc. BTW tests rejected both supported ACP API IDs before opening a side session.
+
+The provider always adds `--dangerously-skip-permissions`. The offline CLI fixture records the launch arguments under both Pi project trust settings. Test live writes only on disposable fixtures.
+
+With real AGY 1.5.30 and `gemini-4-neon-low`, one native tool call requested a single-choice beverage and a multi-select language answer. Pi showed the questions in order, returned Coffee plus TypeScript and Python through an internal continuation, received the tool's completed update and displayed `QUESTION_DONE` without an Interrupted card. The deterministic fixture repeats this through the real Pi terminal.
+
+Live cross-provider acceptance used a disposable project and the source ACP extension. AGY stored `RLY-7318`, Pudu read it and changed it to `RLY-9462`, and a restored AGY native session returned the new value. The same Codex attempt was not accepted: `openai-codex` failed before a model response with `Failed to extract accountId from token`. An authorized Claude Cage attempt also failed before a model response because the configured guest could not complete the request. In both failed attempts, a later AGY response could read the replacement value from the user's failed-provider prompt, so that response was not counted as provider handoff evidence.
+
+Live session branching also used real AGY. A Pi `--fork` retained `BR-ORIGINAL-184` in the original session while the fork retained `BR-FORK-729`. Interactive `/tree` navigation created a new `TREE-BRANCH-642` path; the JSONL retained both the prior `TREE-SECOND-995` / `ORIGINAL_SECOND_ACK` path and the new branch. No-summary navigation was used, so no auxiliary model request ran.
+
+Permission rejection is intentionally unavailable under the current package contract. Even with `pi --no-approve`, real AGY executed one isolated `printf` command and created `permission-proof.txt` without an approval request because every launch includes `--dangerously-skip-permissions`.
+
+Release checks still needed: installed Persona routing. Codex requires repaired local credentials, and Claude Cage requires a working configured guest before those two provider-specific handoffs can pass.
+
 ## Bordered user messages (2026-12-03, unreleased)
 
 - Added the root-owned `extensions/user-message-box` presentation extension. It wraps Pi's native user messages in a themed, full-width border with a `user` label, horizontal and vertical padding, Markdown-aware wrapping, and preserved terminal prompt zones. It does not change message persistence, model context, the input editor, tools, Thinking, or the footer.

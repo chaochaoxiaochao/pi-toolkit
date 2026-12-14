@@ -1,0 +1,102 @@
+"""Exercise real Pi TUI streaming and replay with an offline ACP child."""
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import monotonic
+
+import pexpect
+import pyte
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def capture(directory, resume):
+    env = dict(os.environ, TERM='xterm-256color', PI_CODING_AGENT_DIR=str(directory), PI_SKIP_VERSION_CHECK='1')
+    env.pop('PI_HERDR_SUBAGENTS_CHILD', None)
+    args = ['-ne', '-ns', '--no-mcp', '-e', str(ROOT / 'extensions/acp.ts')]
+    args += ['-c'] if resume else ['--model', 'agy/fixture', '--thinking', 'low']
+    pi = pexpect.spawn(env.get('PI_TEST_BINARY', 'pi'), args, env=env, cwd=str(directory),
+                       dimensions=(50, 94), encoding='utf-8', codec_errors='replace')
+    screen = pyte.Screen(94, 50)
+    terminal = pyte.Stream(screen)
+
+    def until(marker, count=1):
+        end = monotonic() + 15
+        while monotonic() < end:
+            try:
+                terminal.feed(pi.read_nonblocking(65536, timeout=0.25))
+            except pexpect.TIMEOUT:
+                continue
+            text = '\n'.join(row.rstrip() for row in screen.display)
+            if text.count(marker) >= count and 'Startup is still in progress' not in text:
+                return text
+        raise AssertionError((marker, [row.rstrip() for row in screen.display if row.strip()]))
+
+    try:
+        if not resume:
+            until('[Extensions]')
+            while True:
+                try:
+                    terminal.feed(pi.read_nonblocking(65536, timeout=0.35))
+                except pexpect.TIMEOUT:
+                    break
+            pi.send('Inspect the project and run the tests.\r')
+        final = 'All three checks passed.'
+        collapsed = until(final)
+        assert collapsed.index('Inspecting') < collapsed.index('package.json') < collapsed.index('test script') < collapsed.index('npm test') < collapsed.index(final), collapsed
+        assert 'node --test' not in collapsed
+        pi.sendcontrol('o')
+        expanded = until('Tool output: expanded')
+        assert 'node --test' in expanded and 'tests 3' in expanded and 'fail 0' in expanded, expanded
+        if resume:
+            pi.send('/reload\r')
+            restored = until('Reloaded keybindings')
+            assert 'npm test' in restored and 'node --test' in restored, restored
+            pi.sendcontrol('o')
+            assert 'node --test' not in until('Tool output: collapsed')
+            pi.send('ask\r')
+            until('1/2 · Drink?')
+            pi.send('\x1b[B\r')
+            until('2/2 · Languages?')
+            pi.send('\r')
+            until(' Python')
+            pi.send('\r')
+            answered = until('Recorded answers:')
+            ask_tail = answered.rsplit('Run ask_question', 1)[1]
+            assert 'Answer: Coffee' in ask_tail and 'TypeScript, Python' in ask_tail and 'Interrupted' not in ask_tail, answered
+            pi.send('truncate\r')
+            truncated = until('Response was truncated before completion.')
+            assert 'Interrupted' in truncated, truncated
+            pi.send('hold\r')
+            until('Searching fixture', 2)
+            pi.sendcontrol('t')
+            live = until('Thinking blocks:')
+            assert 'Interrupted' not in live.rsplit('Searching fixture', 1)[1], live
+            pi.send('\x1b')
+            until('Interrupted', 2)
+            pi.send('/fork\r')
+            until('Select a user message')
+            pi.send('\r')
+            forked = until('Forked to new session')
+            assert 'npm test' in forked and '[Run tests]' not in forked, forked
+            pi.sendcontrol('u')
+            pi.send('/resume\r')
+            until('Resume Session (Current Folder)')
+            until('› Inspect the project')
+            pi.send('\r')
+            until('Resumed session')
+        return [s[s.index('Inspecting'):s.index(final) + len(final)] for s in [collapsed, expanded]]
+    finally:
+        pi.close(force=True)
+
+
+with TemporaryDirectory(prefix='pi-acp-tui-') as tmp:
+    root = Path(tmp)
+    (root / 'acp.json').write_text(json.dumps({'agents': {'agy': {'command': str(ROOT / 'tests/fixture.mjs')}}}))
+    collapsed, expanded = capture(root, False)
+    replay, details = capture(root, True)
+    assert replay == collapsed and details == expanded
+    if dest := os.getenv('ACP_CAPTURE_MEDIA'):
+        Path(dest).write_text(json.dumps([collapsed.split('The test script')[0], collapsed, expanded]))
+    print('PASS real TUI timeline, ask_question dialogs, Ctrl+O, replay, /reload, truncation, live Ctrl+T, Esc, /fork and /resume')

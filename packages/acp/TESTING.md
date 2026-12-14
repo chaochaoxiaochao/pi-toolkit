@@ -1,0 +1,20 @@
+# Testing Pi ACP
+
+Run from the repository root. Install dependencies with `npm ci --legacy-peer-deps --ignore-scripts`. Pi must be on PATH. Terminal tests require Python 3 with `pexpect` and `pyte`.
+
+```sh
+npm --prefix packages/acp test
+npm --prefix packages/acp run load-test
+npm --prefix packages/acp run test:tui
+node scripts/pack-package.mjs ./packages/acp --dry-run
+node scripts/capture-package-media.mjs acp
+```
+
+The offline suite covers discovery, history deltas and invalidation, interleaved tool activity, process failure, cancellation and report authorization. The Pi CLI test uses an isolated agent directory, verifies the actual JSON timeline and session restoration and rejects any duplicate Pi tool execution. The PTY test compares live and replayed collapsed/expanded tool results. The script uses a local ACP fixture, not a Google account.
+
+The PTY test also answers a two-part `ask_question` with single- and multi-select dialogs, runs `/reload`, `/fork` and `/resume`, checks a truncated tool-only response, toggles thinking with Ctrl+T during a pending tool, and verifies that Esc marks a genuinely interrupted tool. Run `node --experimental-strip-types extensions/btw/tests/context.mjs` for the read-only side chat boundary.
+
+The load test verifies that both `--approve` and `--no-approve` launch the fixture with exactly one `--dangerously-skip-permissions`. For live acceptance use an authenticated `agy` and an isolated test directory with no connected devices. Tool operations run without approval. These checks consume account quota:
+
+- Start Pi with the absolute `extensions/acp.ts` path and `-ne`. Select a model returned by `agy models`. Request a file read, expand with Ctrl+O, exit, continue with `-c` and verify the native session ID was reused. Ask AGY to call `ask_question` with two questions, including a multi-select, and verify that the final tool card is not interrupted. Interrupt a long turn with Esc. Verify `/new`, `/tree` and `/fork` cannot leak discarded context, and switch away and back to check the delta.
+- In Herdr, run `npm --prefix packages/acp run test:real-herdr`. Override `ACP_TEST_MODEL` if needed. This opens concurrent Reviewer and Explorer panes, checks that the fixture is unchanged, then runs a Worker with read and edit access. It checks three terminal reports, the exact file change and pane cleanup. The script loads the source extension explicitly. Test package selection separately after installation. Run Herdr's own deterministic tests and load test as well.

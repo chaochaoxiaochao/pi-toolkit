@@ -1,0 +1,70 @@
+import { createAssistantMessageEventStream, type Api, type AssistantMessage, type Model, type StreamOptions } from '@earendil-works/pi-ai';
+import { generateDiffString } from '@earendil-works/pi-coding-agent';
+import type { PromptResponse, SessionUpdate } from '@agentclientprotocol/sdk/unstable';
+import { updateCard } from './timeline.ts';
+
+export function output(model: Model<Api>, options: StreamOptions) {
+  const stream = createAssistantMessageEventStream();
+  const message: AssistantMessage = {
+    role: 'assistant', api: model.api, model: model.id, provider: model.provider, responseId: crypto.randomUUID(),
+    timestamp: Date.now(), stopReason: 'pending', content: [],
+    usage: { input: 0, output: 0, totalTokens: 0, cacheRead: 0, cacheWrite: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+  };
+  let open: 'text' | 'thinking' | undefined;
+  function endBlock() {
+    if (!open) return;
+    const contentIndex = message.content.length - 1;
+    const block = message.content[contentIndex];
+    if (block.type === 'text' || block.type === 'thinking') stream.push({ type: `${open}_end`, contentIndex,
+      content: block.type === 'text' ? block.text : block.thinking, partial: message });
+    open = undefined;
+  }
+  return {
+    stream, message,
+    start() { stream.push({ type: 'start', partial: message }); },
+    async update(event: SessionUpdate) {
+      await options.onProviderStreamEvent?.(event, model);
+      if (event.sessionUpdate === 'tool_call' || event.sessionUpdate === 'tool_call_update') {
+        endBlock();
+        const { block, index: contentIndex, fresh } = updateCard(message, event, generateDiffString);
+        const frame = { contentIndex, partial: message };
+        stream.push({ type: 'text_start', ...frame });
+        stream.push({ type: 'text_delta', delta: fresh ? block.text : '', ...frame });
+        stream.push({ type: 'text_end', content: block.text, ...frame });
+        return;
+      }
+      if (event.sessionUpdate !== 'agent_message_chunk' && event.sessionUpdate !== 'agent_thought_chunk') return;
+      if (event.content.type !== 'text') return;
+      const kind = event.sessionUpdate === 'agent_message_chunk' ? 'text' : 'thinking';
+      if (kind !== open) {
+        endBlock();
+        open = kind;
+        message.content.push(kind === 'text' ? { type: kind, text: '' } : { type: kind, thinking: '' });
+        stream.push({ type: `${kind}_start`, contentIndex: message.content.length - 1, partial: message });
+      }
+      const contentIndex = message.content.length - 1;
+      const block = message.content[contentIndex];
+      const delta = event.content.text;
+      if (block.type === 'text') block.text += delta;
+      else if (block.type === 'thinking') block.thinking += delta;
+      stream.push({ type: `${kind}_delta`, contentIndex, delta, partial: message });
+    },
+    finish(response: PromptResponse) {
+      endBlock();
+      message.rawStopReason = response.stopReason;
+      const u = response.usage;
+      if (u) Object.assign(message.usage, { input: u.inputTokens, output: u.outputTokens, cacheRead: u.cachedReadTokens ?? 0,
+        cacheWrite: u.cachedWriteTokens ?? 0, totalTokens: u.totalTokens });
+      message.stopReason = response.stopReason === 'end_turn' ? 'stop' : 'length';
+      stream.push({ type: 'done', reason: message.stopReason, message });
+      stream.end();
+    },
+    fail(error: unknown) {
+      endBlock();
+      message.stopReason = options.signal?.aborted || (error instanceof Error && error.name === 'AbortError') ? 'aborted' : 'error';
+      message.errorMessage = error instanceof Error ? error.message : String(error);
+      stream.push({ type: 'error', reason: message.stopReason, error: message });
+      stream.end();
+    },
+  };
+}

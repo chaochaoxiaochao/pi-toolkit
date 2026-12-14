@@ -1,3 +1,7 @@
+## Unreleased
+
+- Expose the active child report sink to the optional Pi ACP extension. Validate MCP reports against the Herdr tool schema and reject submissions after an attempt change.
+
 ## 2026-12-11 - v0.14.5
 
 - Refresh the idle parent's prompt cache during background runs; scope explorer delegation; drop the global verify instruction

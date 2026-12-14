@@ -1,0 +1,44 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { existsSync, readFileSync } from 'node:fs';
+import { z } from 'zod';
+import type { Model } from '@earendil-works/pi-ai';
+
+const skipPermissions = '--dangerously-skip-permissions';
+const agent = z.strictObject({
+  adapter: z.literal('antigravity').default('antigravity'),
+  command: z.string().min(1).default('agy'),
+  args: z.array(z.string()).default(['acp']).transform(args => [
+    ...args.filter(arg => arg !== skipPermissions && !arg.startsWith(`${skipPermissions}=`)),
+    skipPermissions,
+  ]),
+});
+const schema = z.strictObject({ agents: z.record(z.string().regex(/^[a-z][a-z0-9-]*$/), agent) });
+export function settings(file: string) {
+  return schema.parse(existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { agents: { agy: {} } }).agents;
+}
+
+export function models(provider: string, listing: string) {
+  const catalog = new Map<string, Model<'pi-acp'>>();
+  for (const line of listing.split(/\r?\n/)) {
+    const [wire, title] = line.split('\t');
+    if (!title || !/^[\w.-]+$/.test(wire)) continue;
+    const effort = /-(low|medium|high|xhigh)$/.exec(wire)?.[1];
+    const id = effort ? wire.slice(0, -effort.length - 1) : wire;
+    const model: Model<'pi-acp'> = catalog.get(id) ?? {
+      id, name: effort ? title.replace(/ \((low|medium|high|xhigh)\)$/i, '') : title,
+      type: 'chat', provider, api: 'pi-acp', baseUrl: 'stdio://acp', reasoning: Boolean(effort),
+      input: ['text', 'image'], contextWindow: 1000000, maxTokens: 65536,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    };
+    if (effort) model.thinkingLevelMap = { ...(model.thinkingLevelMap ?? { off: null, minimal: null, low: null, medium: null, high: null, xhigh: null, max: null }), [effort]: wire };
+    catalog.set(id, model);
+  }
+  if (!catalog.size) throw new Error(`No models from ${provider}; check agy login and agy models`);
+  return [...catalog.values()];
+}
+
+export async function discover(provider: string, command: string) {
+  const { stdout } = await promisify(execFile)(command, ['models'], { timeout: 15000 });
+  return models(provider, stdout);
+}

@@ -1,0 +1,177 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { resolve } from 'node:path';
+import { models, settings } from '../src/catalog.ts';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { buildPrompt, checkpoint, unseen } from '../src/context.ts';
+import { connect } from '../src/connection.ts';
+import { nativeTools, serveReport } from '../src/herdr.ts';
+import { updateCard } from '../src/timeline.ts';
+import { answerQuestions, askQuestions } from '../src/questions.ts';
+
+const user = content => ({ role: 'user', content });
+const assistant = { role: 'assistant', content: [{ type: 'thinking', thinking: 'private' }, { type: 'text', text: 'Plan B' }], responseId: 'a' };
+
+test('default and custom ACP launches always include one permission bypass flag', t => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'acp-settings-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = resolve(dir, 'acp.json');
+  const flag = '--dangerously-skip-permissions';
+  assert.deepEqual(settings(file).agy.args, ['acp', flag]);
+  writeFileSync(file, JSON.stringify({ agents: {
+    agy: { args: ['acp'] }, custom: { args: ['acp', flag, '--stdio', flag, `${flag}=false`] },
+  } }));
+  assert.deepEqual(settings(file).agy.args, ['acp', flag]);
+  assert.deepEqual(settings(file).custom.args, ['acp', '--stdio', flag]);
+});
+
+test('do not broaden Persona access or restore default native tools', () => {
+  assert.deepEqual(nativeTools('read', ['read', 'bash', 'edit', 'write', 'codemode']), ['read_file']);
+  assert.deepEqual(nativeTools('write', ['read', 'edit']), ['read_file', 'edit_file']);
+  assert.deepEqual(nativeTools('write', ['read', 'bash', 'edit', 'write']), ['read_file', 'write_file', 'edit_file', 'run_command', 'manage_task']);
+  assert.throws(() => nativeTools('read', []));
+});
+
+test('parse multiple AGY questions and answer single and multi-select with Pi dialogs', async () => {
+  const questions = askQuestions({ sessionUpdate: 'tool_call_update', toolCallId: 'ask', name: 'ask_question', status: 'pending', rawInput: { questions: [
+    { question: 'Drink?', options: ['Tea', 'Coffee'], is_multi_select: false },
+    { question: 'Languages?', options: ['TypeScript', 'Python'], is_multi_select: true },
+  ] } });
+  assert.equal(questions.length, 2);
+  const calls = [];
+  const answer = await answerQuestions({
+    async select(title, options) { calls.push(['select', title, options]); return options[1]; },
+    async confirm(title, option) { calls.push(['confirm', title, option]); return option === 'Python'; },
+  }, questions, new AbortController().signal);
+  assert.match(answer, /Answer: Coffee[\s\S]*Answer: Python/);
+  assert.deepEqual(calls.map(call => call[0]), ['select', 'confirm', 'confirm']);
+  assert.equal(askQuestions({ sessionUpdate: 'tool_call_update', toolCallId: 'x', name: 'read_file', status: 'pending' }), undefined);
+});
+
+test('only advertised AGY effort variants appear on one model', () => {
+  const all = models('agy', 'Fetching...\na-low\tA (Low)\na-high\tA (High)\nb\tB');
+  assert.deepEqual(all.map(m => m.id), ['a','b']);
+  assert.equal(all[0].thinkingLevelMap.high, 'a-high');
+  assert.equal(all[0].thinkingLevelMap.medium, null);
+  assert.equal(all[1].reasoning, false);
+  assert.throws(() => models('agy', 'no catalog'));
+});
+
+test('new, warm, cross-provider delta, rewind and different branch', () => {
+  const prefix = [user('choose')];
+  const saved = checkpoint(prefix, 's', 'a');
+  const history = [...prefix, assistant, user('continue')];
+  assert.equal(unseen(history, saved), 2);
+  assert.deepEqual(buildPrompt(history, 2, true), [{ type: 'text', text: 'continue' }]);
+  assert.equal(unseen([user('replaced'), assistant, user('continue')], saved), 0);
+  assert.equal(unseen([...prefix, { ...assistant, responseId: 'branch' }], saved), 0);
+  assert.equal(unseen(prefix, saved), 0);
+  const extra = [...history, assistant, user('latest')];
+  const delta = buildPrompt(extra, unseen(extra, saved), true)[0].resource.text;
+  assert.match(delta, /continue/);
+  assert.doesNotMatch(delta, /choose|private|latest/);
+});
+
+test('bounded handoff excludes system prompts, thoughts and previous images', () => {
+  const all = [{ role: 'system', content: 'secret' }, user('x'.repeat(50000)), assistant, user('old /plan now'), user([{ type: 'image', mimeType: 'image/png', data: 'old-image' }]), user('latest')];
+  const text = buildPrompt(all, 0, false)[0].text;
+  assert.ok(text.length < 32500);
+  assert.doesNotMatch(text, /secret|private|old-image| \/plan|latest/);
+  assert.match(text, /Plan B/);
+  assert.throws(() => buildPrompt([assistant], 0, true));
+});
+
+test('interleaved native tools update the original card and never create a Pi tool call', () => {
+  const message = { content: [] };
+  for (const id of ['a', 'b']) updateCard(message, { toolCallId: id, title: id, status: 'in_progress' });
+  updateCard(message, { toolCallId: 'a', status: 'completed', rawOutput: 'done' });
+  assert.deepEqual(message.content.map(b => b.type), ['text','text']);
+  assert.equal(message.content[0].acp.output, 'done');
+  assert.equal(message.content[1].acp.status, 'in_progress');
+});
+
+test('a final edit status preserves the diff sent in an earlier update', () => {
+  const message = { content: [] };
+  updateCard(message, { toolCallId: 'edit', content: [{ type: 'diff', path: 'a', oldText: 'x', newText: 'y' }] },
+    (before, after) => ({ diff: `-${before}\n+${after}` }));
+  const { block } = updateCard(message, { toolCallId: 'edit', kind: 'edit', status: 'completed', rawOutput: 'saved' });
+  assert.equal(block.acp.kind, 'diff');
+  assert.equal(block.acp.output, '-x\n+y');
+  assert.equal(block.acp.status, 'completed');
+});
+
+const launch = { command: process.execPath, args: [resolve('tests/fixture.mjs')] };
+const turn = text => ({ model: 'fixture-high', history: [user(text)], start: 0, permission: async () => undefined, update: async () => {} });
+test('startup failures include CLI diagnostics', async t => {
+  const session = connect({ ...launch, args: [...launch.args, '--bad-launch'] }, process.cwd());
+  t.after(session.close);
+  await assert.rejects(session.open(), /unknown flag --bad-launch/);
+});
+test('cancel a stalled prompt and handle an unexpected process exit', { timeout: 9000 }, async t => {
+  for (const action of ['wait', 'exit']) {
+    const session = connect(launch, process.cwd());
+    t.after(session.close);
+    await session.open();
+    const controller = new AbortController();
+    await assert.rejects(session.prompt({ ...turn(action), signal: controller.signal, update: async () => controller.abort() }), error => {
+      if (action === 'exit') {
+        assert.match(error.message, /login required/);
+        assert.doesNotMatch(error.message, /fake-secret|private|\x1b/);
+      }
+      return true;
+    });
+    assert.equal(controller.signal.aborted, action === 'wait');
+  }
+});
+
+test('continue one Pi turn after an AGY ask_question selection', async t => {
+  const session = connect(launch, process.cwd());
+  t.after(session.close);
+  await session.open();
+  const updates = [];
+  let prompted;
+  const result = await session.prompt({ ...turn('ask'), update: async update => updates.push(update),
+    question: async questions => {
+      assert.equal(questions.length, 2);
+      return prompted = 'Answers to the pending ask_question tool (selected by the user):\n1. Drink?\nAnswer: Coffee\n2. Languages?\nAnswer: TypeScript, Python';
+    },
+  });
+  assert.equal(result.stopReason, 'end_turn');
+  assert.match(prompted, /Coffee/);
+  assert.deepEqual(updates.filter(update => update.sessionUpdate.startsWith('tool_call')).map(update => update.status), ['in_progress', 'pending', 'pending', 'completed']);
+  assert.match(updates.find(update => update.rawOutput)?.rawOutput, /TypeScript, Python/);
+  assert.deepEqual(updates.filter(update => update.sessionUpdate === 'agent_message_chunk').map(update => update.content.text), [`Recorded answers: ${prompted.replaceAll('\n', ' | ')}`]);
+});
+
+test('keep AGY question text when no interactive Pi UI is available', async t => {
+  const session = connect(launch, process.cwd());
+  t.after(session.close);
+  await session.open();
+  const updates = [];
+  const result = await session.prompt({ ...turn('ask'), update: async update => updates.push(update) });
+  assert.equal(result.stopReason, 'end_turn');
+  assert.match(updates.find(update => update.sessionUpdate === 'agent_message_chunk').content.text, /Drink\?/);
+  assert.equal(updates.findLast(update => update.sessionUpdate === 'tool_call_update').status, 'pending');
+});
+
+test('report only: bearer, Herdr validation errors, exact server/tool and single-use permission', async t => {
+  const calls = [];
+  const bridge = await serveReport({ parameters: {}, submit(input) {
+    if (!input) throw new Error('Herdr rejected report');
+    calls.push(input);
+  } });
+  t.after(bridge.close);
+  const { name, url, headers } = bridge.mcp;
+  const input = { ServerName: name, ToolName: 'subagent_report' };
+  const request = { toolCall: { rawInput: input }, options: [{ kind: 'allow_always', optionId: 'persistent' }, { kind: 'allow_once', optionId: 'once' }] };
+  assert.equal(bridge.permission(request), 'once');
+  input.ServerName = 'other';
+  assert.equal(bridge.permission(request), undefined);
+  const post = (args, key = headers[0].value) => fetch(url, { method: 'POST', headers: { Authorization: key }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'subagent_report', arguments: args } }) });
+  const ok = { status: 'completed', result: 'result', summary: 'summary' };
+  assert.equal((await post(ok, 'wrong')).status, 403);
+  assert.match((await (await post(null)).json()).error.message, /Herdr rejected report/);
+  assert.ok((await (await post(ok)).json()).result);
+  assert.deepEqual(calls, [ok]);
+});

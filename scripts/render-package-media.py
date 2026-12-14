@@ -25,6 +25,7 @@ def has_cjk(text):
                for character in text)
 
 PACKAGES = {
+    "acp": ("Pi ACP", "Real Pi terminal with offline ACP fixture · Ctrl+O expands tool output"),
     "claude-cage": ("Pi Claude Cage", "Real persistent stdio bridge; isolated model fixture"),
     "todo": ("Pi Todo", "Production state-machine output"),
     "scheduler": ("Pi Scheduler", "Production scheduler with deterministic time"),

@@ -1,0 +1,74 @@
+#!/usr/bin/env node
+import { createInterface } from 'node:readline';
+import { appendFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+
+if (process.argv[2] === 'models') {
+  console.log('fixture-low\tFixture (Low)\nfixture-high\tFixture (High)');
+  process.exit(0);
+}
+const send = value => console.log(JSON.stringify({ jsonrpc: '2.0', ...value }));
+if (process.env.ACP_ARGV_LOG) appendFileSync(process.env.ACP_ARGV_LOG, JSON.stringify(process.argv.slice(2)) + '\n');
+if (process.argv.includes('--bad-launch')) {
+  console.error('Error: unknown flag --bad-launch');
+  process.exit(2);
+}
+let sessionId;
+const update = update => send({ method: 'session/update', params: { sessionId, update } });
+for await (const line of createInterface({ input: process.stdin })) {
+  const { id, method, params } = JSON.parse(line);
+  if (process.env.ACP_LOG) appendFileSync(process.env.ACP_LOG, JSON.stringify({ method, params }) + '\n');
+  const reply = result => send({ id, result });
+  switch (method) {
+    case 'initialize': reply({ protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { embeddedContext: true } } }); break;
+    case 'session/new': sessionId = randomUUID(); reply({ sessionId }); break;
+    case 'session/load':
+      if (process.env.ACP_MISSING_SESSION) send({ id, error: { code: -32001, message: 'Session not found' } });
+      else { sessionId = params.sessionId; reply({}); }
+      break;
+    case 'session/set_model': reply({}); break;
+    case 'session/prompt': {
+      const prompt = params.prompt.at(-1).text;
+      const text = text => update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
+      if (prompt === 'ask') {
+        const questions = [
+          { is_multi_select: false, options: ['Tea', 'Coffee'], question: 'Drink?' },
+          { is_multi_select: true, options: ['TypeScript', 'Python'], question: 'Languages?' },
+        ];
+        update({ sessionUpdate: 'tool_call', toolCallId: 'ask1', name: 'ask_question', rawInput: { questions }, status: 'in_progress', kind: 'other', title: 'Run ask_question' });
+        update({ sessionUpdate: 'tool_call_update', toolCallId: 'ask1', name: 'ask_question', rawInput: { questions }, status: 'pending', kind: 'other', title: 'Run ask_question' });
+        text('Drink?\n- Tea\n- Coffee\nLanguages?\n- TypeScript\n- Python');
+        reply({ stopReason: 'end_turn' });
+        break;
+      }
+      if (prompt.startsWith('Answers to the pending ask_question tool')) {
+        update({ sessionUpdate: 'tool_call_update', toolCallId: 'ask1', name: 'ask_question', status: 'completed', kind: 'other', title: 'Run ask_question' });
+        text(`Recorded answers: ${prompt.replaceAll('\n', ' | ')}`);
+        reply({ stopReason: 'end_turn' });
+        break;
+      }
+      if (prompt === 'hold' || prompt === 'truncate') {
+        update({ sessionUpdate: 'tool_call', toolCallId: 'search', kind: 'search', title: 'Searching fixture', status: 'in_progress' });
+        if (prompt === 'truncate') reply({ stopReason: 'max_tokens' });
+        break;
+      }
+      if (prompt === 'exit') {
+        console.error('Error: Authorization: Bearer fake-secret\nLogin failed: https://example.invalid/?code=private');
+        console.error('\x1b[31mError: login required\x1b[0m');
+        process.exit(4);
+      }
+      if (prompt === 'wait') { update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'pending' } }); break; }
+      update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Checking the build settings.' } });
+      text('Inspecting the project configuration.');
+      update({ sessionUpdate: 'tool_call', toolCallId: 'read1', kind: 'read', title: 'Read package.json', status: 'in_progress', locations: [{ path: 'package.json' }] });
+      update({ sessionUpdate: 'tool_call_update', toolCallId: 'read1', status: 'completed', rawOutput: '{ "scripts": { "test": "node --test" } }' });
+      text('The test script uses Node.');
+      update({ sessionUpdate: 'tool_call', toolCallId: 'run1', kind: 'execute', title: 'Run tests', rawInput: { CommandLine: 'npm test' }, status: 'in_progress' });
+      update({ sessionUpdate: 'tool_call_update', toolCallId: 'run1', status: 'completed', rawOutput: 'tests 3\npass 3\nfail 0' });
+      text('All three checks passed.');
+      reply({ stopReason: 'end_turn' });
+      break;
+    }
+    default: if (id != null) send({ id, error: { code: -32601, message: 'not supported' } });
+  }
+}

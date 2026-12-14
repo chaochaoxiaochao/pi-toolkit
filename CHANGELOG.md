@@ -1,3 +1,10 @@
+## Unreleased
+
+- The optional Pi ACP provider always launches AGY with `--dangerously-skip-permissions`, including Herdr children.
+- Pi ACP renders AGY `ask_question` calls as Pi dialogs and continues the native turn with single- or multi-select answers.
+- Disable `/btw` on Pi ACP and legacy Antigravity ACP models to keep side chats read-only and separate from the active agent.
+- Add optional `@maxiaochao/pi-acp` for the official Antigravity CLI. Herdr child sessions can share their attempt-bound report tool with the ACP agent.
+
 ## 2026-12-11 - v0.17.15
 
 - claude-cage v0.4.2: Keep the real failure and guest stream activity in diagnostics

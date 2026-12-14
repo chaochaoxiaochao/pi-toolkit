@@ -5,6 +5,7 @@ import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type, type Static } from "typebox";
+import { Value } from "typebox/value";
 import { parseReport } from "../src/records.ts";
 import { resultPathForAttemptId } from "../src/result-path.ts";
 import { PARENT_PANE_ENV } from "../src/live-agent.ts";
@@ -35,9 +36,9 @@ const ReportParams = Type.Object({
 	documents: Type.Optional(Type.Array(Type.Object({
 		path: Type.String({ minLength: 1, description: "Path to a document produced or consulted by this task." }),
 		description: Type.String({ minLength: 1, description: "Short description of the document." }),
-	}))),
+	}, { additionalProperties: false }))),
 	error: Type.Optional(Type.String({ minLength: 1, description: "Failure detail when status is failed." })),
-});
+}, { additionalProperties: false });
 
 function writeAtomic(path: string, content: string): void {
 	mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -230,6 +231,29 @@ export default function (pi: ExtensionAPI) {
 		// Remove the legacy hint on reload without touching editor/plugin status.
 		ctx.ui.setStatus("herdr-subagents-parent", undefined);
 	});
+	function submit(taskDirectory: string, attemptId: string, params: Static<typeof ReportParams>) {
+		const report = saveReport(taskDirectory, attemptId, params);
+		waitingForInteraction = false;
+		providerDiagnostic = undefined;
+		writeAttemptState(taskDirectory, attemptId, "settled");
+		return report;
+	}
+	// A native agent can expose this one tool over MCP without running a second Pi tool loop.
+	pi.events.on("herdr:report-request", (request: { bind: (value: unknown) => void }) => {
+		const directory = process.env.PI_HERDR_SUBAGENTS_TASK_DIR?.trim();
+		const attempt = activeAttemptId;
+		if (!directory || !attempt || !request?.bind) return;
+		request.bind({
+			parameters: ReportParams,
+			submit(params: unknown) {
+				if (activeAttemptId !== attempt || currentAttemptId(directory) !== attempt) throw new Error("Stale Herdr attempt");
+				// MCP bypasses Pi's tool argument validation and requires failure details.
+				if (!Value.Check(ReportParams, params) || !params.summary.trim()) throw new Error("Invalid subagent_report arguments");
+				if (params.status === "failed" && !params.error?.trim()) throw new Error("A failed report needs an error");
+				return submit(directory, attempt, params);
+			},
+		});
+	});
 	pi.registerTool({
 		name: "subagent_report",
 		label: "Subagent Report",
@@ -252,10 +276,7 @@ export default function (pi: ExtensionAPI) {
 			const taskDirectory = process.env.PI_HERDR_SUBAGENTS_TASK_DIR?.trim();
 			if (!taskDirectory) throw new Error("PI_HERDR_SUBAGENTS_TASK_DIR is not set");
 			const attemptId = activeAttemptId ?? currentAttemptId(taskDirectory);
-			const report = saveReport(taskDirectory, attemptId, params);
-			waitingForInteraction = false;
-			providerDiagnostic = undefined;
-			writeAttemptState(taskDirectory, attemptId, "settled");
+			const report = submit(taskDirectory, attemptId, params);
 			return {
 				content: [{ type: "text" as const, text: `${params.status}: ${params.summary}` }],
 				details: report,

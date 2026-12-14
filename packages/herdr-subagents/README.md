@@ -74,6 +74,10 @@ Persona `tools` selects only Pi built-in tools. A selected extension controls it
 
 Cleanup belongs to the Pi session that created the run. Starting a new Pi session never scans historical runs or closes their recorded Herdr tabs. If Pi terminates before shutdown cleanup runs, any surviving Subagent tab remains visible for explicit inspection or cleanup.
 
+## Antigravity children
+
+With [Pi ACP](../acp/README.md#herdr-subagents) installed and enabled in the parent, select its package and an `agy/…` model on a Persona. The child alone exposes `subagent_report` over MCP. The original attempt, reminder, cancellation and terminal report rules still apply. `access: read` requests an AGY read-only tool list; it does not sandbox user-installed hooks or MCP servers.
+
 ## Result protocol
 
 When the task finishes or cannot be completed, the child must call `subagent_report` once instead of ending with a normal text reply. The terminal status is:

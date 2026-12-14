@@ -28,8 +28,12 @@ Restart Pi after updating. `pi update --extensions` has the same effect when upd
 
 ## Child packages
 
+**Pi ACP:** Every AGY session launched by this package includes `--dangerously-skip-permissions`, including Herdr children and sessions started with `pi --no-approve`. Commands can modify files and connected devices without confirmation. Use only in trusted environments.
+AGY `ask_question` calls use Pi dialogs, including ordered multiple questions and per-option multi-select confirmation, then continue within the same visible turn.
+
 | Package | Capability | Installed by `pi-toolkit` | Install | Update | Why |
 |---|---|---|---|---|---|
+| [pi-acp](packages/acp/README.md) | Local Antigravity CLI over ACP with Pi tool cards and Herdr reports (Pi 1.10+) | No | `pi install npm:@maxiaochao/pi-acp` | `pi update npm:@maxiaochao/pi-acp` | Use Antigravity’s own tools and instructions without leaving Pi |
 | [pi-claude-cage](packages/claude-cage/README.md) | Claude Code in a Linux Cage guest over one persistent stdio process per Pi runtime, with host tools and preemptible Pi cache warming | No | `pi install npm:@maxiaochao/pi-claude-cage` | `pi update npm:@maxiaochao/pi-claude-cage` | Reuse host build tools without a host Claude CLI |
 | [pi-cache-export](packages/cache-export/README.md) | Tau-aligned interactive cache dashboard for Pi sessions | Yes | `pi install npm:@maxiaochao/pi-cache-export` | `pi update npm:@maxiaochao/pi-cache-export` | Because I watched the cache video on @alejandro.ao YouTube, which has a Tau style page for viewing cache |
 | [pi-codex-edit](packages/codex-edit/README.md) | Codex-harness `apply_patch` routing for selected GPT models | Yes | `pi install npm:@maxiaochao/pi-codex-edit` | `pi update npm:@maxiaochao/pi-codex-edit` | The core lies in the fact that the Codex model is naturally good at apply_patch, and the model is trained on this during training. However, hash-based in-context patch schemes have high token costs and complexity |
@@ -57,7 +61,7 @@ Herdr Subagents accepts independently optional `tasks[].model` and `tasks[].thin
 
 Herdr Subagents tasks require an explicit `agent` Persona; no default `worker` is selected. Choose `reviewer` for independent reviews of proposals, designs, documents, implementations, or analysis; `explorer` for codebase investigation; and `worker` for file-changing work. Control `list` returns names and descriptions for selection, plus configuration diagnostics when present; use `/herdr-subagents agents` and `settings` for detailed configuration. Personas select exact resources already installed and enabled in the parent Pi through JSON `packages`, `extensions`, and `skills` lists. Children receive absolute local paths and never fetch or independently resolve package sources. Whole-package selection preserves enabled Extensions, Skills, prompt templates, and themes. Model Provider packages must be selected explicitly. See [parent resource loadouts](packages/herdr-subagents/README.md#parent-resource-loadouts) for naming, precedence, trust, and isolation.
 
-Multiple standalone children may be installed together. `pi-claude-cage` and `pi-openai-account-pool` may also be installed alongside the complete toolkit because neither is embedded. Every other child in the table above, including `pi-background-tasks`, is embedded, so a second install exposes the same resource twice.
+Multiple standalone children may be installed together. `pi-acp`, `pi-todo`, `pi-claude-cage` and `pi-openai-account-pool` may also be installed alongside the complete toolkit because none is embedded. Every other child in the table above, including `pi-background-tasks`, is embedded, so a second install exposes the same resource twice.
 
 Use `--local` with install or remove when the package declaration belongs to a project's `.pi/settings.json` rather than personal settings.
 
@@ -88,6 +92,8 @@ This extension sends no extra model request and adds nothing to the conversation
 If you previously created a personal copy, remove `~/.pi/agent/extensions/openai-cache-12h` after updating the toolkit. Loading both copies is unnecessary, although the payload transformation is idempotent.
 
 ### `/btw`
+
+`/btw` is disabled for Pi ACP and the legacy Antigravity ACP provider. Pi cannot enforce the side chat's read-only tools on an external agent. Switch models before opening BTW.
 
 `/btw` opens a separate side-chat session that shares the main conversation context without entering it. The side session has read-only tools (`read`, `grep`, `find`, `ls`) and cannot modify files or run commands; its prompt lives in `extensions/btw/prompt.md`. Main and restored side history are seeded through SessionManager; subsequent questions reuse the side session. The side session keeps the main session's leading system message and history as its prefix and adds only its read-only tool changes, so providers that match caches by content, such as Claude, reuse the main cache. OpenAI-style providers route caches by session ID, so the first side question usually misses there. Closing it can optionally inject a summary, which the side session writes itself. Use `Up` / `Down` for line scrolling and `PageUp` / `PageDown` for page scrolling.
 

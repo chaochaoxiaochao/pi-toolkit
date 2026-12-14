@@ -1,0 +1,45 @@
+{
+  "name": "@maxiaochao/pi-acp",
+  "version": "0.1.0",
+  "description": "Run the local Antigravity agent in Pi over ACP",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chaochaoxiaochao/pi-toolkit.git",
+    "directory": "packages/acp"
+  },
+  "publishConfig": { "access": "public" },
+  "keywords": [
+    "pi-package",
+    "pi-extension"
+  ],
+  "files": [
+    "extensions",
+    "src",
+    "docs",
+    "README.md",
+    "TESTING.md",
+    "CHANGELOG.md"
+  ],
+  "pi": {
+    "extensions": [
+      "./extensions/acp.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": ">=1.10.0",
+    "@earendil-works/pi-tui": "*"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.15.0",
+    "zod": "^4.6.7"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "load-test": "node tests/load.mjs",
+    "test:real-herdr": "node --experimental-strip-types --import ../herdr-subagents/tests/runtime.mjs tests/real-herdr.mjs",
+    "test:tui": "python3 tests/tui.py"
+  }
+}

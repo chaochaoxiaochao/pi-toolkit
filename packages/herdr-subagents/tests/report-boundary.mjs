@@ -20,7 +20,7 @@ function fixture() {
   registerReport({
     on: (name, handler) => handlers.set(name, handler),
     registerTool: (value) => { tool = value; },
-    registerCommand() {}, registerShortcut() {}, events: { on() {} },
+    registerCommand() {}, registerShortcut() {}, events: { on: (name, handler) => handlers.set(name, handler) },
   });
   return { handlers, tool };
 }
@@ -33,6 +33,21 @@ const boundary = (outcome = "completed") => ({ outcome, entries: [], continue: f
 try {
   const f = fixture();
   assert.equal(typeof f.handlers.get("agent_before_settle"), "function", "child must handle the real pre-settlement boundary");
+  const native = attempt();
+  await f.handlers.get("before_agent_start")();
+  let bridge;
+  f.handlers.get("herdr:report-request")({ bind(value) { bridge = value; } });
+  const submitted = { status: "completed", summary: "native", result: "Full review" };
+  assert.equal(bridge.parameters, f.tool.parameters);
+  for (const invalid of [{ status: "failed" }, { attemptId: "other" }, { summary: " " }, { documents: [{ path: "file" }] }]) {
+    assert.throws(() => bridge.submit({ ...submitted, ...invalid }), /Invalid|needs an error/);
+    assert.equal(existsSync(native.report), false);
+  }
+  bridge.submit(submitted);
+  assert.equal(JSON.parse(readFileSync(native.report)).summary, "native");
+  assert.equal(await f.handlers.get("agent_before_settle")(boundary(), ctx), undefined);
+  attempt();
+  assert.throws(() => bridge.submit(submitted), /Stale Herdr attempt/);
   for (const status of ["completed", "failed"]) {
     const a = attempt();
     await f.handlers.get("before_agent_start")();

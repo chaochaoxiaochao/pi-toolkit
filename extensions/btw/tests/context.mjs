@@ -69,6 +69,15 @@ async function dispose(session) {
   sessions.delete(session);
 }
 try {
+  let command;
+  btw({ registerCommand: (_, definition) => { command = definition; }, on() {} });
+  for (const api of ["pi-acp", "antigravity-acp"]) {
+    for (const args of ["", "question"]) {
+      const notices = [];
+      await command.handler(args, { model: { provider: "custom", api }, hasUI: true, ui: { notify: message => notices.push(message) } });
+      assert.match(notices[0], /disabled for ACP/);
+    }
+  }
   const manager = SessionManager.inMemory(root);
   const parent = await create(manager);
   await parent.prompt("MAIN_CONTEXT");

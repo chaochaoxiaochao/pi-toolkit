@@ -183,6 +183,12 @@ function buildSeedMessages(ctx: ExtensionContext, thread: BtwDetails[]): ReturnT
 	return seed;
 }
 
+function isAcp(ctx: ExtensionCommandContext): boolean {
+	return ctx.model?.api === "pi-acp" || ctx.model?.api === "antigravity-acp";
+}
+
+const ACP_DISABLED = "BTW is disabled for ACP agents because Pi cannot enforce read-only tools. Switch models first.";
+
 function notify(ctx: ExtensionContext | ExtensionCommandContext, message: string, level: "info" | "warning" | "error"): void {
 	if (ctx.hasUI) {
 		ctx.ui.notify(message, level);
@@ -694,6 +700,7 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	async function ensureSideSession(ctx: ExtensionCommandContext): Promise<SideSessionRuntime | null> {
+		if (isAcp(ctx)) throw new Error(ACP_DISABLED);
 		if (!ctx.model) {
 			return null;
 		}
@@ -963,6 +970,10 @@ export default function (pi: ExtensionAPI) {
 	pi.registerCommand("btw", {
 		description: "Open a simple BTW side-chat popover. `/btw <text>` asks immediately, `/btw` opens the side thread.",
 		handler: async (args, ctx) => {
+			if (isAcp(ctx)) {
+				notify(ctx, ACP_DISABLED, "warning");
+				return;
+			}
 			const question = args.trim();
 
 			if (!question) {

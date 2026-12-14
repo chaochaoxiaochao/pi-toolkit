@@ -1,5 +1,7 @@
 # Testing Herdr Subagents
 
+`report-boundary.mjs` verifies that external reports use the native tool schema and rejects malformed arguments and stale attempts before persistence. For the optional real Antigravity path run `npm --prefix packages/acp run test:real-herdr` from the repository in Herdr (uses AGY quota).
+
 Run the core suite:
 
 ```sh

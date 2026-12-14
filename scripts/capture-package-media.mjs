@@ -15,6 +15,12 @@ rmSync(captureDir, { recursive: true, force: true });
 mkdirSync(captureDir, { recursive: true });
 const pages = (name, values) => writeFileSync(join(captureDir, `${name}.json`), JSON.stringify(values, null, 2));
 
+if (wanted("acp")) {
+  execFileSync("python3", ["packages/acp/tests/tui.py"], {
+    cwd: root, stdio: "inherit", timeout: 90000, env: { ...process.env, ACP_CAPTURE_MEDIA: join(captureDir, "acp.json") },
+  });
+}
+
 // Capture schema, tool calls and replies from an isolated bridge session (mock model).
 if (wanted("claude-cage")) {
   execFileSync(process.execPath, ["--test", "--test-name-pattern=one Pi runtime keeps",
