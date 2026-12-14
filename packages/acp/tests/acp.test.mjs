@@ -125,6 +125,17 @@ test('cancel a stalled prompt and handle an unexpected process exit', { timeout:
   }
 });
 
+test('an idle session stays open between turns', { timeout: 9000 }, async t => {
+  const session = connect(launch, process.cwd());
+  t.after(session.close);
+  await session.open();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await session.prompt(turn('inspect'));
+  t.mock.timers.tick(24 * 3600 * 1000);
+  assert.equal(session.closed, false);
+  assert.equal((await session.prompt(turn('inspect'))).stopReason, 'end_turn');
+});
+
 test('continue one Pi turn after an AGY ask_question selection', async t => {
   const session = connect(launch, process.cwd());
   t.after(session.close);

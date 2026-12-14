@@ -11,7 +11,9 @@ import { output } from '../src/stream.ts';
 import { herdrChild } from '../src/herdr.ts';
 import { answerQuestions } from '../src/questions.ts';
 
-function runtime(pi: ExtensionAPI, provider: string, launch: Launch, catalog: Model<'pi-acp'>[]) {
+function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
+  let catalog: Model<'pi-acp'>[] = [];
+  let listing: Promise<Model<'pi-acp'>[]> | undefined;
   let ctx: ExtensionContext | undefined;
   let live: ReturnType<typeof connect> | undefined;
   let current: string | undefined;
@@ -104,12 +106,23 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch, catalog: Mo
     id: provider, name: 'Antigravity (ACP)', baseUrl: 'stdio://acp',
     auth: { apiKey: { name: source, async check() { return { type: 'api_key', source }; }, async resolve() { return { auth: {}, source }; } } },
     getModels: () => catalog, stream, streamSimple: stream,
+    // `agy models` takes seconds. Startup restores Pi's stored catalog; interactive Pi refreshes it in the
+    // background. Only a run without a stored catalog waits for the CLI.
+    async refreshModels(context) {
+      const stored = context.stored?.models.filter((m): m is Model<'pi-acp'> => m.provider === provider && 'api' in m && m.api === 'pi-acp');
+      if (stored?.length) {
+        if (!await context.publish({ update: () => { catalog = stored; } }) || !context.allowNetwork) return;
+      } else if (catalog.length && !context.allowNetwork) return;
+      const fresh = await (listing ??= discover(provider, launch.command).finally(() => { listing = undefined; }));
+      if (context.signal.aborted) return;
+      await context.publish({ persist: { models: fresh, checkedAt: Date.now() }, update: () => { catalog = fresh; } });
+    },
   };
   pi.registerProvider(adapter);
 }
 
-export default async function acp(pi: ExtensionAPI) {
+export default function acp(pi: ExtensionAPI) {
   const agents = settings(join(getAgentDir(), 'acp.json'));
   installRenderer(pi);
-  for (const [id, launch] of Object.entries(agents)) runtime(pi, id, launch, await discover(id, launch.command));
+  for (const [id, launch] of Object.entries(agents)) runtime(pi, id, launch);
 }

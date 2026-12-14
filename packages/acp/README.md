@@ -27,7 +27,7 @@ Use `/model` to select an `agy/` model advertised by your account. Shift+Tab sel
 
 ## Configuration
 
-No configuration is required. Pi ACP always adds `--dangerously-skip-permissions` to the AGY session command. Neither `pi --no-approve` nor custom `args` turns off automatic approval. Model discovery still runs `<command> models`.
+No configuration is required. Pi ACP always adds `--dangerously-skip-permissions` to the AGY session command. Neither `pi --no-approve` nor custom `args` turns off automatic approval. Model discovery still runs `<command> models`. The first start waits for it, about 3 seconds with AGY 1.5.30. Pi stores the catalog in `models-store.json`. Later starts use the stored catalog, and interactive Pi refreshes it in the background after the UI opens. A model added to your account shows up after that refresh. Print mode and `--list-models` use the stored catalog only.
 
 Optional configuration in `~/.pi/agent/acp.json` (or `$PI_CODING_AGENT_DIR/acp.json`):
 
@@ -45,7 +45,8 @@ Keys are provider IDs; use unique names. The command is an executable, not a she
 - On first use or after a branch change, Pi sends up to about 32,000 characters of recent visible history as untrusted context. Switching back to AGY sends just the missing turns. This can include prior tool results from other providers. No previous images, reasoning, running tasks or system messages are transferred. A handoff is not a full state migration.
 - Read and shell results use Pi's native renderers where the ACP event supplies the path or command. Other tools, including delegated work, use generic cards. Diff content uses Pi diff formatting. Output is capped per card. No second execution. The renderer depends on the Pi 1.10 assistant component and must be rechecked on Pi upgrades.
 - AGY 1.5.30 ends a native `ask_question` turn with the tool still pending, especially when permission bypass is enabled. Pi ACP detects its structured question payload, opens Pi selection dialogs, stores the selected answers in the tool card, and sends them back inside the same visible Pi turn. Multiple questions are shown in order. A multi-select question asks Yes/No for each option. Esc leaves the question tool interrupted. In headless mode, AGY's text question remains visible for the next user turn.
-- Pi compaction is disabled on this provider; AGY manages its own context. The context/output limits shown are catalog estimates, not a subscription quota. Usage is shown only when reported; cost is not calculated.
+- Pi compaction is disabled on this provider; AGY manages its own context. The context/output limits shown are catalog estimates, not a subscription quota. Usage is shown only when reported; cost is not calculated. One Pi turn can contain many AGY model calls. Input, output and cache counts are totals for the turn. The context percentage uses AGY's last reported context size (`usage_update.used`), not the turn total.
+- Each Pi runtime keeps one AGY process across turns, including idle time. It closes on `/reload`, `/new`, `/resume`, fork, exit, a failed turn, or after each Herdr child turn. A new process continues the saved AGY session with `session/load`.
 
 ## Herdr Subagents
 

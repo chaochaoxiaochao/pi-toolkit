@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 
 const cwd = mkdtempSync(join(tmpdir(), 'pi-acp-load-'));
 const log = join(cwd, 'fixture.log');
-const env = { ...process.env, PI_CODING_AGENT_DIR: cwd, ACP_LOG: log, ACP_ARGV_LOG: join(cwd, 'argv.log') };
+const env = { ...process.env, PI_CODING_AGENT_DIR: cwd, ACP_LOG: log, ACP_ARGV_LOG: join(cwd, 'argv.log'), ACP_MODELS_LOG: join(cwd, 'models.log') };
 delete env.PI_HERDR_SUBAGENTS_CHILD;
 const run = args => execFileSync(process.env.PI_TEST_BINARY || 'pi', ['-ne', '-ns', '--no-mcp', '-e', resolve('extensions/acp.ts'), ...args], { cwd, env, encoding: 'utf8', timeout: 25000 });
 try {
@@ -19,6 +19,9 @@ try {
   assert.deepEqual(message.content.map(block => block.acp?.kind ?? block.type), ['thinking', 'text', 'read', 'text', 'execute', 'text']);
   assert.ok(!events.some(event => event.type === 'tool_execution_start'));
   assert.match(run(['--approve', '-c', '-p', 'next']), /All three checks passed/);
+  // The first run lists models once; later runs start from Pi's stored catalog.
+  assert.equal(readFileSync(env.ACP_MODELS_LOG, 'utf8'), 'models\n');
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd, 'models-store.json'), 'utf8')).agy.models.map(m => m.id), ['fixture']);
   const requests = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line));
   assert.equal(requests.filter(r => r.method === 'session/new').length, 1);
   assert.equal(requests.filter(r => r.method === 'session/load').length, 1);
@@ -32,7 +35,13 @@ try {
   assert.match(blocks[0].resource.text, /inspect/);
   assert.equal(blocks.at(-1).text, 'recover');
   run(['--no-approve', '--no-session', '--model', 'agy/fixture', '-p', 'untrusted']);
+  const usage = () => run(['--approve', '--no-session', '--model', 'agy/fixture', '--mode', 'json', '-p', 'usage']).trim().split('\n')
+    .map(line => JSON.parse(line)).find(event => event.type === 'message_end' && event.message.role === 'assistant').message.usage;
+  const counted = usage();
+  assert.deepEqual([counted.input, counted.output, counted.cacheRead, counted.totalTokens], [38342, 783, 119961, 32350]);
+  env.ACP_NO_USAGE_UPDATE = '1';
+  assert.equal(usage().totalTokens, 159086);
   const argv = readFileSync(env.ACP_ARGV_LOG, 'utf8').trim().split('\n').map(line => JSON.parse(line));
-  assert.deepEqual(argv, Array(4).fill(['acp', '--dangerously-skip-permissions']));
-  console.log('PASS Pi discovery, tool projection, no tool replay, no Pi system injection, restore and missing-session recovery');
+  assert.deepEqual(argv, Array(6).fill(['acp', '--dangerously-skip-permissions']));
+  console.log('PASS Pi discovery, tool projection, no tool replay, no Pi system injection, restore, missing-session recovery, cached model catalog and context usage');
 } finally { rmSync(cwd, { recursive: true, force: true }); }

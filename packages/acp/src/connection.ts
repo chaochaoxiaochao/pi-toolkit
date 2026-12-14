@@ -165,7 +165,7 @@ export function connect(launch: Launch, cwd: string) {
       } finally {
         active = undefined;
         turn.signal?.removeEventListener('abort', cancel);
-        if (!stopped.signal.aborted) deadline(300000);
+        clearTimeout(timer);
       }
     },
   };

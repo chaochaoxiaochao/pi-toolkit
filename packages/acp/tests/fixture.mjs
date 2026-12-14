@@ -4,6 +4,7 @@ import { appendFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 
 if (process.argv[2] === 'models') {
+  if (process.env.ACP_MODELS_LOG) appendFileSync(process.env.ACP_MODELS_LOG, 'models\n');
   console.log('fixture-low\tFixture (Low)\nfixture-high\tFixture (High)');
   process.exit(0);
 }
@@ -56,6 +57,16 @@ for await (const line of createInterface({ input: process.stdin })) {
         console.error('Error: Authorization: Bearer fake-secret\nLogin failed: https://example.invalid/?code=private');
         console.error('\x1b[31mError: login required\x1b[0m');
         process.exit(4);
+      }
+      if (prompt === 'usage') {
+        const turn = { inputTokens: 38342, outputTokens: 783, cachedReadTokens: 119961, cachedWriteTokens: 0, totalTokens: 159086 };
+        if (!process.env.ACP_NO_USAGE_UPDATE) {
+          update({ sessionUpdate: 'usage_update', used: 10201, size: 1048576 });
+          update({ sessionUpdate: 'usage_update', used: 32350, size: 1048576, _meta: { antigravity: { turnUsage: turn } } });
+        }
+        text('Counted.');
+        reply({ stopReason: 'end_turn', usage: turn });
+        break;
       }
       if (prompt === 'wait') { update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'pending' } }); break; }
       update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Checking the build settings.' } });

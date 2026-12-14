@@ -11,6 +11,7 @@ export function output(model: Model<Api>, options: StreamOptions) {
     usage: { input: 0, output: 0, totalTokens: 0, cacheRead: 0, cacheWrite: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
   };
   let open: 'text' | 'thinking' | undefined;
+  let context: number | undefined;
   function endBlock() {
     if (!open) return;
     const contentIndex = message.content.length - 1;
@@ -24,6 +25,10 @@ export function output(model: Model<Api>, options: StreamOptions) {
     start() { stream.push({ type: 'start', partial: message }); },
     async update(event: SessionUpdate) {
       await options.onProviderStreamEvent?.(event, model);
+      if (event.sessionUpdate === 'usage_update') {
+        context = event.used;
+        return;
+      }
       if (event.sessionUpdate === 'tool_call' || event.sessionUpdate === 'tool_call_update') {
         endBlock();
         const { block, index: contentIndex, fresh } = updateCard(message, event, generateDiffString);
@@ -53,8 +58,9 @@ export function output(model: Model<Api>, options: StreamOptions) {
       endBlock();
       message.rawStopReason = response.stopReason;
       const u = response.usage;
+      // AGY sums usage over every model call in the turn; Pi reads totalTokens as context size.
       if (u) Object.assign(message.usage, { input: u.inputTokens, output: u.outputTokens, cacheRead: u.cachedReadTokens ?? 0,
-        cacheWrite: u.cachedWriteTokens ?? 0, totalTokens: u.totalTokens });
+        cacheWrite: u.cachedWriteTokens ?? 0, totalTokens: context ?? u.totalTokens });
       message.stopReason = response.stopReason === 'end_turn' ? 'stop' : 'length';
       stream.push({ type: 'done', reason: message.stopReason, message });
       stream.end();
