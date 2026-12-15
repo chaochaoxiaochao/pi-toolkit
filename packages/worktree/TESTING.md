@@ -15,6 +15,7 @@
 - `/worktree start` 把历史 fork 到 cwd 正确的新 session，再调用 `switchSession`。
 - `already-active`（含子目录）不终止 Agent、不 fork、不排队切换，保持原 session。
 - `enter_worktree` 串行创建或复用目标，在 `agent_settled` 后触发内部命令，并 fork 当前 session 后调用 `switchSession`。
+- `worktree:acp-request` 交出同一个工具定义：调用时转发 `--base`、通知 Pi ACP 已排队切换、与进行中的切换互斥，之后由同一流程完成切换；`already-active` 不通知、不排队。
 - Agent 轮被中止时不触发切换；用户取消 session replacement 时删除派生 session。
 - 自定义 session 目录在 fork 后保持不变。
 - 已删除的 CLI `start` 和 `prepare` 会显式失败。

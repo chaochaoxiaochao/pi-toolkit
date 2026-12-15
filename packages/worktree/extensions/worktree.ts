@@ -1,11 +1,30 @@
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { unlinkSync } from "node:fs";
-import { SessionManager, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { SessionManager, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
 const CLI_PATH = fileURLToPath(new URL("../bin/pi-worktree", import.meta.url));
 const PENDING_SWITCH_ARGUMENT = "__enter_worktree_pending__";
+const ACP_REQUEST_EVENT = "worktree:acp-request";
+const TOOL_NAME = "enter_worktree";
+const TOOL_DESCRIPTION =
+  "Create or reuse an isolated git worktree from the current checkout. Call this tool alone. If a switch is scheduled, stop repository work until the conversation moves there automatically; if already active, continue in the current session.";
+const TOOL_PARAMETERS = Type.Object({
+  name: Type.String({ description: "Single-segment worktree and branch name" }),
+  base: Type.Optional(Type.String({ description: "Optional git ref used only when creating a new branch" })),
+});
+
+/** Request emitted by Pi ACP on `pi.events`; see packages/acp/src/bridges.ts. */
+interface AcpWorktreeRequest {
+  onScheduled?: () => void;
+  bind(tool: {
+    name: string;
+    description: string;
+    parameters: typeof TOOL_PARAMETERS;
+    call(params: { name: string; base?: string }, ctx: ExtensionContext): Promise<string>;
+  }): void;
+}
 
 export interface WorktreeCreateResult {
   status: "created" | "attached" | "reused" | "already-active";
@@ -192,54 +211,68 @@ export default function worktreeExtension(pi: ExtensionAPI) {
     },
   });
 
+  // Shared by the Pi tool and the ACP bridge: create or reuse the target, then schedule the switch.
+  async function enter(ctx: ExtensionContext, params: { name: string; base?: string }, signal?: AbortSignal): Promise<EnterWorktreeResult> {
+    if (!ctx.sessionManager.getSessionFile()) {
+      throw new Error("当前是临时会话，无法续接到 worktree");
+    }
+    if (transitionReserved) {
+      const target = pendingSwitch ? `：${pendingSwitch.path}` : "";
+      throw new Error(`已有 worktree 切换正在处理${target}`);
+    }
+    transitionReserved = true;
+
+    let created: WorktreeCreateResult;
+    try {
+      created = await createWorktree(pi, ctx.cwd, params.name, params.base, signal);
+      if (signal?.aborted) throw new Error("worktree 创建已取消");
+    } catch (error) {
+      transitionReserved = false;
+      throw error;
+    }
+    const alreadyActive = created.status === "already-active" || resolve(ctx.cwd) === resolve(created.path);
+    if (alreadyActive) transitionReserved = false;
+    else pendingSwitch = created;
+    return { switch: alreadyActive ? "already-active" : "scheduled", ...created };
+  }
+
+  function describe(result: EnterWorktreeResult) {
+    const dirtyNote = result.dirty ? " 目标 worktree 已有未提交改动。" : "";
+    return result.switch === "already-active"
+      ? `已经位于 worktree：${result.path}.${dirtyNote} 无需切换，请在当前 session 继续任务。`
+      : `Worktree ${result.status}: ${result.path}.${dirtyNote} 当前 Agent run 结束后会自动切换到该目录；不要继续调用仓库工具。`;
+  }
+
+  // Pi ACP asks for this before each AGY turn; replying exposes the tool to AGY over a loopback MCP bridge.
+  // `onScheduled` lets ACP end the AGY turn so the switch can run after agent_settled.
+  pi.events.on(ACP_REQUEST_EVENT, (request: AcpWorktreeRequest) => {
+    request.bind({
+      name: TOOL_NAME,
+      description: TOOL_DESCRIPTION,
+      parameters: TOOL_PARAMETERS,
+      async call(params, ctx) {
+        const result = await enter(ctx, params);
+        if (result.switch === "scheduled") request.onScheduled?.();
+        return describe(result);
+      },
+    });
+  });
+
   pi.registerTool({
-    name: "enter_worktree",
+    name: TOOL_NAME,
     label: "Enter Worktree",
     exposure: "model-only",
     executionMode: "sequential",
-    description:
-      "Create or reuse an isolated git worktree from the current checkout. Call this tool alone. If a switch is scheduled, stop repository work until the conversation moves there automatically; if already active, continue in the current session.",
-    parameters: Type.Object({
-      name: Type.String({ description: "Single-segment worktree and branch name" }),
-      base: Type.Optional(Type.String({ description: "Optional git ref used only when creating a new branch" })),
-    }),
+    description: TOOL_DESCRIPTION,
+    parameters: TOOL_PARAMETERS,
     outputSchema: EnterWorktreeResultSchema,
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-      if (!ctx.sessionManager.getSessionFile()) {
-        throw new Error("当前是临时会话，无法续接到 worktree");
-      }
-      if (transitionReserved) {
-        const target = pendingSwitch ? `：${pendingSwitch.path}` : "";
-        throw new Error(`已有 worktree 切换正在处理${target}`);
-      }
-      transitionReserved = true;
-
-      let created: WorktreeCreateResult;
-      try {
-        created = await createWorktree(pi, ctx.cwd, params.name, params.base, signal);
-        if (signal.aborted) throw new Error("worktree 创建已取消");
-      } catch (error) {
-        transitionReserved = false;
-        throw error;
-      }
-      const alreadyActive = created.status === "already-active" || resolve(ctx.cwd) === resolve(created.path);
-      const result: EnterWorktreeResult = {
-        switch: alreadyActive ? "already-active" : "scheduled",
-        ...created,
-      };
-      if (alreadyActive) transitionReserved = false;
-      else pendingSwitch = created;
-      const dirtyNote = created.dirty ? " 目标 worktree 已有未提交改动。" : "";
+      const result = await enter(ctx, params, signal);
       return {
-        content: [{
-          type: "text",
-          text: alreadyActive
-            ? `已经位于 worktree：${created.path}.${dirtyNote} 无需切换，请在当前 session 继续任务。`
-            : `Worktree ${created.status}: ${created.path}.${dirtyNote} 当前 Agent run 结束后会自动切换到该目录；不要继续调用仓库工具。`,
-        }],
+        content: [{ type: "text", text: describe(result) }],
         details: result,
         structuredContent: result,
-        terminate: !alreadyActive,
+        terminate: result.switch === "scheduled",
       };
     },
   });

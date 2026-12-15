@@ -33,6 +33,7 @@ pi update npm:@maxiaochao/pi-worktree
 
 - **用户命令：** `/worktree start <name> [--base <ref>]` 将当前持久化会话派生到 `<repo>/.worktrees/<name>` 并立即切换，原会话文件保持不变。
 - **Agent 工具（`enter_worktree`）：** 复用 `pi-worktree create --json`，在当前回合结束后自动切换；已在目标 worktree 中时（`already-active`）直接继续不中断。详见 [`skills/pi-worktree/SKILL.md`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/worktree/skills/pi-worktree/SKILL.md)。
+- **Antigravity（Pi ACP）：** 响应 Pi ACP 的 `worktree:acp-request`，交出同一个 `enter_worktree`，让 AGY 像其他模型一样切换 Pi 会话。创建、复用和切换走同一段代码。
 
 ## CLI 命令
 

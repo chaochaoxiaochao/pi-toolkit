@@ -37,7 +37,12 @@ async function fixture({ cancelled = false, switchError, customSessionDir = true
   let releaseExec;
   let markExecStarted;
   const execStarted = new Promise(resolve => { markExecStarted = resolve; });
+  const listeners = {};
   const pi = {
+    events: {
+      on(event, handler) { (listeners[event] ??= []).push(handler); },
+      emit(event, data) { for (const handler of listeners[event] ?? []) handler(data); },
+    },
     on(event, handler) { handlers[event] = handler; },
     registerCommand(name, command) { handlers[`command:${name}`] = command.handler; },
     registerTool(tool) { handlers.tool = tool; },
@@ -81,7 +86,7 @@ async function fixture({ cancelled = false, switchError, customSessionDir = true
   };
 
   return {
-    root, cwd, worktree, sessions, handlers, sent, sessionMessages, notifications, execCalls, ctx,
+    root, cwd, worktree, sessions, handlers, sent, sessionMessages, notifications, execCalls, ctx, pi,
     execStarted,
     releaseExec: () => releaseExec(),
     switchedTo: () => switchedTo,
@@ -133,6 +138,42 @@ test("enter_worktree defers, forks the current session, and switches automatical
       },
       options: { triggerTurn: true, deliverAs: "followUp" },
     }]);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("the ACP bridge shares the Agent tool: schedules the same switch and reports it", async () => {
+  const f = await fixture();
+  try {
+    let bound;
+    let scheduled = 0;
+    f.pi.events.emit("worktree:acp-request", { bind: tool => { bound = tool; }, onScheduled: () => { scheduled += 1; } });
+    assert.equal(bound.name, "enter_worktree");
+    assert.equal(bound.parameters, f.handlers.tool.parameters);
+    const text = await bound.call({ name: "feature", base: "main" }, f.ctx);
+    assert.match(text, /当前 Agent run 结束后会自动切换/);
+    assert.equal(scheduled, 1);
+    assert.deepEqual(f.execCalls[0].args, ["create", "--json", "--base", "main", "feature"]);
+    await assert.rejects(bound.call({ name: "feature" }, f.ctx), /已有 worktree 切换正在处理/);
+    await f.handlers.agent_settled({ aborted: false });
+    await f.handlers["command:worktree"](f.sent[0].message.slice("/worktree ".length), f.ctx);
+    assert.equal(JSON.parse(readFileSync(f.switchedTo(), "utf8").split("\n")[0]).cwd, f.worktree);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("the ACP bridge does not schedule anything when already active", async () => {
+  const f = await fixture({ alreadyActive: true });
+  try {
+    let bound;
+    let scheduled = 0;
+    f.pi.events.emit("worktree:acp-request", { bind: tool => { bound = tool; }, onScheduled: () => { scheduled += 1; } });
+    assert.match(await bound.call({ name: "feature" }, f.ctx), /无需切换/);
+    assert.equal(scheduled, 0);
+    await f.handlers.agent_settled({ aborted: false });
+    assert.deepEqual(f.sent, []);
   } finally {
     f.cleanup();
   }
