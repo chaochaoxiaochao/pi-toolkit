@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-15 - v0.2.2
 
+- polish pi.dev metadata, bilingual README, and annotated model-switch HiDPI demo
 - Accept uniquely matched, non-overlapping replacement chunks when one `Update File` emits them out of source order.
 - Keep ordered cursor matching as the primary path, and reject ambiguous, overlapping, insertion-only, or genuinely stale fallback matches.
 

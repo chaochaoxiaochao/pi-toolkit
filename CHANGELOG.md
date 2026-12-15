@@ -1,3 +1,7 @@
+## 2026-12-15 - v0.17.24
+
+- codex-edit v0.2.2: polish pi.dev metadata, bilingual README, and annotated model-switch HiDPI demo
+
 ## 2026-12-15 - v0.17.23
 
 - claude-cage v0.4.3: polish pi.dev metadata, bilingual README, architecture diagram, and HiDPI demo
