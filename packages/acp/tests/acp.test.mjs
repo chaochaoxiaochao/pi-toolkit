@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { buildPrompt, checkpoint, unseen } from '../src/context.ts';
 import { connect } from '../src/connection.ts';
-import { nativeTools, serveReport } from '../src/herdr.ts';
+import { nativeTools, serveReport, worktreeBridge } from '../src/bridges.ts';
 import { updateCard } from '../src/timeline.ts';
 import { answerQuestions, askQuestions } from '../src/questions.ts';
 
@@ -204,4 +204,29 @@ test('report only: bearer, Herdr validation errors, exact server/tool and single
   assert.match((await (await post(null)).json()).error.message, /Herdr rejected report/);
   assert.ok((await (await post(ok)).json()).result);
   assert.deepEqual(calls, [ok]);
+});
+
+test('worktree bridge: absent without the extension, exact tool, Pi context and schedule signal when present', async t => {
+  const listeners = {};
+  const pi = { events: { on: (event, fn) => (listeners[event] ??= []).push(fn), emit: (event, data) => listeners[event]?.forEach(fn => fn(data)) } };
+  const ctx = { cwd: '/repo' };
+  let scheduled = 0;
+  assert.equal(await worktreeBridge(pi, ctx, () => scheduled++), undefined);
+  const calls = [];
+  pi.events.on('worktree:acp-request', request => request.bind({ name: 'enter_worktree', description: 'd', parameters: { type: 'object' },
+    async call(params, context) { calls.push([params, context]); request.onScheduled(); return 'switch scheduled'; } }));
+  const bridge = await worktreeBridge(pi, ctx, () => scheduled++);
+  t.after(bridge.close);
+  const { name, url, headers } = bridge.mcp;
+  assert.match(name, /^pi_worktree_/);
+  const request = { toolCall: { rawInput: { ServerName: name, ToolName: 'enter_worktree' } }, options: [{ kind: 'allow_once', optionId: 'once' }] };
+  assert.equal(bridge.permission(request), 'once');
+  assert.equal(bridge.permission({ ...request, toolCall: { rawInput: { ServerName: name, ToolName: 'other' } } }), undefined);
+  const rpc = (method, params, key = headers[0].value) => fetch(url, { method: 'POST', headers: { Authorization: key }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+  assert.equal((await rpc('tools/list', {}, 'wrong')).status, 403);
+  assert.deepEqual((await (await rpc('tools/list', {})).json()).result.tools.map(tool => tool.name), ['enter_worktree']);
+  const reply = await (await rpc('tools/call', { name: 'enter_worktree', arguments: { name: 'feature' } })).json();
+  assert.equal(reply.result.content[0].text, 'switch scheduled');
+  assert.deepEqual(calls, [[{ name: 'feature' }, ctx]]);
+  assert.equal(scheduled, 1);
 });

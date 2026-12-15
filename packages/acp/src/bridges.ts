@@ -4,16 +4,17 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
-import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
+import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import type { McpServer, RequestPermissionRequest } from '@agentclientprotocol/sdk/unstable';
 
 type Binding = { parameters: object; submit(value: unknown): void };
+type BridgeTool = { name: string; description: string; inputSchema: object; call(args: unknown): Promise<string> | string };
 
-// Stateless, attempt-scoped MCP endpoint. No discovery of other Pi tools.
-export async function serveReport(binding: Binding) {
-  const name = 'herdr_' + crypto.randomUUID().replaceAll('-', '');
+// Stateless loopback MCP endpoint for exactly one Pi tool. No discovery of other Pi tools.
+export async function serveTool(prefix: string, tool: BridgeTool) {
+  const name = prefix + crypto.randomUUID().replaceAll('-', '');
   const secret = `Bearer ${crypto.randomUUID()}`;
-  const tool = { name: 'subagent_report', description: 'Submit the complete final task result exactly once.', inputSchema: binding.parameters };
+  const listed = { name: tool.name, description: tool.description, inputSchema: tool.inputSchema };
   const server = createServer(async (req, res) => {
     if (req.headers.authorization !== secret || req.headers.origin) { res.writeHead(403).end(); return; }
     if (req.method !== 'POST') { res.writeHead(405).end(); return; }
@@ -23,7 +24,7 @@ export async function serveReport(binding: Binding) {
       const chunks = [];
       let size = 0;
       for await (const chunk of req) {
-        if ((size += chunk.length) > 2_000_000) throw new Error('Report too large');
+        if ((size += chunk.length) > 2_000_000) throw new Error('Request too large');
         chunks.push(chunk);
       }
       const rpc = JSON.parse(Buffer.concat(chunks).toString());
@@ -32,10 +33,9 @@ export async function serveReport(binding: Binding) {
       id = rpc.id;
       let result;
       if (rpc.method === 'initialize') result = { protocolVersion: rpc.params.protocolVersion, serverInfo: { name, version: '1' }, capabilities: { tools: {} } };
-      else if (rpc.method === 'tools/list') result = { tools: [tool] };
+      else if (rpc.method === 'tools/list') result = { tools: [listed] };
       else if (rpc.method === 'tools/call' && rpc.params.name === tool.name) {
-        binding.submit(rpc.params.arguments);
-        result = { content: [{ type: 'text', text: 'Report saved. End the turn now.' }] };
+        result = { content: [{ type: 'text', text: await tool.call(rpc.params.arguments) }] };
       } else if (rpc.method === 'ping') result = {};
       else throw new Error('Unsupported MCP request');
       res.end(JSON.stringify({ jsonrpc: '2.0', id, result }));
@@ -56,6 +56,11 @@ export async function serveReport(binding: Binding) {
     },
     close() { server.close(); server.closeAllConnections(); },
   };
+}
+
+export function serveReport(binding: Binding) {
+  return serveTool('herdr_', { name: 'subagent_report', description: 'Submit the complete final task result exactly once.',
+    inputSchema: binding.parameters, call(args) { binding.submit(args); return 'Report saved. End the turn now.'; } });
 }
 
 export async function herdrChild(pi: ExtensionAPI, directory: string) {
@@ -88,4 +93,22 @@ export function nativeTools(access: 'read' | 'write', selected: string[]) {
     if (selected.includes('bash')) tools.push('run_command', 'manage_task');
   }
   return tools;
+}
+
+type WorktreeTool = {
+  name: string; description: string; parameters: object;
+  call(params: { name: string; base?: string }, ctx: ExtensionContext): Promise<string>;
+};
+
+/**
+ * Expose the worktree extension's enter_worktree to AGY when that extension answers on `pi.events`.
+ * Without it AGY keeps its native git tools and Pi does not switch sessions.
+ */
+export async function worktreeBridge(pi: ExtensionAPI, ctx: ExtensionContext, onScheduled: () => void) {
+  let tool: WorktreeTool | undefined;
+  pi.events.emit('worktree:acp-request', { onScheduled, bind(value: WorktreeTool) { tool = value; } });
+  if (!tool) return;
+  const bound = tool;
+  return serveTool('pi_worktree_', { name: bound.name, description: bound.description, inputSchema: bound.parameters,
+    call: args => bound.call(args as { name: string; base?: string }, ctx) });
 }

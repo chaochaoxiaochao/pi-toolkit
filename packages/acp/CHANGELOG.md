@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Expose the worktree extension's `enter_worktree` to AGY in the main conversation, so AGY moves the Pi session into the worktree like other models instead of running `git worktree add` while Pi stays in the main checkout. Requires the worktree extension; without it nothing changes.
 - Stop false "Auto-compaction cancelled" notices. AGY's per-turn input and cache-read totals sum many model calls and could exceed the 1M window, so Pi started overflow compaction that Pi ACP then cancelled. Usage input now carries AGY's last context size and cache counts are zero; the turn totals move to `acpTurnUsage`. Pi no longer shows AGY's cache hit rate.
 - Record a truncated AGY turn (`max_tokens`) as a normal stop for Pi, so Pi does not try to compact and retry it. The TUI still shows the truncation notice.
 - Deliver steering messages during long AGY turns. A queued steer used to wait for the whole AGY turn. It now cancels the turn after the running native tools finish, and AGY continues in the same session with the earlier work kept.

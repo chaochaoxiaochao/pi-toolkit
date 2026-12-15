@@ -8,7 +8,7 @@ import { checkpoint, unseen, type Checkpoint } from '../src/context.ts';
 import { connect, type Launch } from '../src/connection.ts';
 import { installRenderer } from '../src/render.ts';
 import { output } from '../src/stream.ts';
-import { herdrChild } from '../src/herdr.ts';
+import { herdrChild, worktreeBridge } from '../src/bridges.ts';
 import { answerQuestions } from '../src/questions.ts';
 
 function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
@@ -19,9 +19,15 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
   let current: string | undefined;
   let memory: Checkpoint | undefined;
   let child: Awaited<ReturnType<typeof herdrChild>> | undefined;
+  let worktree: Awaited<ReturnType<typeof worktreeBridge>>;
+  // Set when AGY schedules a worktree switch: end the AGY turn so Pi can switch after agent_settled.
+  let switching = false;
   let busy = false;
   let steering: (() => boolean) | undefined;
-  const reset = () => { live?.close(); live = undefined; current = undefined; child?.close(); child = undefined; };
+  const reset = () => {
+    live?.close(); live = undefined; current = undefined;
+    child?.close(); child = undefined; worktree?.close(); worktree = undefined;
+  };
   pi.on('session_start', (_, context) => { ctx = context; });
   pi.on('session_shutdown', () => { reset(); ctx = undefined; memory = undefined; });
   pi.on('input', (event, context) => {
@@ -60,8 +66,10 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
             if (launch.args.some(arg => arg.startsWith('--agent'))) throw new Error('Herdr selects its own ACP agent');
             child = await herdrChild(pi, dir);
           }
+          else worktree = await worktreeBridge(pi, host, () => { switching = true; live?.steer(() => true); });
           live = connect(child ? { ...launch, args: [...launch.args, '--agent', child.name] } : launch, host.cwd);
-          current = await live.open(start && !child ? saved?.sessionId : undefined, child ? [child.mcp] : [], options.signal);
+          const servers = child ? [child.mcp] : worktree ? [worktree.mcp] : [];
+          current = await live.open(start && !child ? saved?.sessionId : undefined, servers, options.signal);
           if (current !== saved?.sessionId) start = 0;
         }
         const variants = model.thinkingLevelMap;
@@ -80,7 +88,7 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
             return answerQuestions(host.ui, questions, signal);
           },
           async permission(request, signal) {
-            const approved = child?.permission(request);
+            const approved = child?.permission(request) ?? worktree?.permission(request);
             if (approved || child?.readOnly) return approved;
             if (!host.hasUI) return;
             const labels = request.options.map((o, i) => `${i + 1}. ${o.name}`);
@@ -104,7 +112,11 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
       } catch (error) {
         reset();
         throw error;
-      } finally { if (child) reset(); busy = false; steering = undefined; }
+      } finally {
+        // A switch moves Pi to a new session and cwd; the next AGY process starts there.
+        if (child || switching) reset();
+        busy = false; steering = undefined; switching = false;
+      }
     }
     void run().catch(writer.fail);
     return writer.stream;

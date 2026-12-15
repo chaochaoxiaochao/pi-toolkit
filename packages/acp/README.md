@@ -59,6 +59,7 @@ Works zero-config out of the box (caches `agy models` in `models-store.json` and
 
 - **Steering:** ACP cannot add a message to a running AGY turn. A steering message (Enter while AGY works) waits for AGY's running tools, then cancels the rest of the turn and goes to the same AGY session, which keeps the work done so far. Follow-ups (Alt+Enter) wait for the whole turn. Herdr children are not interrupted.
 - **Usage:** Pi reads input plus cache reads as the context size and would start overflow compaction above the window. AGY's turn totals sum many model calls, so Pi ACP reports AGY's last context size as input, with zero cache counts; Pi therefore shows no AGY cache hit rate. The turn totals stay on the message as `acpTurnUsage`. A truncated AGY turn (`max_tokens`) keeps Pi's truncation notice but is not compacted and retried.
+- **Worktrees:** With the worktree extension loaded (complete toolkit, or `@maxiaochao/pi-worktree` 0.5.2 or later), the main conversation gives AGY one bridged tool, `enter_worktree`, over a loopback MCP server. After the call, Pi ACP ends the AGY turn and Pi switches to a forked session in the worktree, as with other models. The next turn starts a new AGY session there with a bounded history handoff: an AGY session cannot change directory, so the first turn after a switch sends AGY's system prompt and the handoff uncached once. Without the extension AGY sees no such tool. Herdr children never get it.
 
 ## Testing
 

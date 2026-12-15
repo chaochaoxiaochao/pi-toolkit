@@ -78,7 +78,7 @@ pi-toolkit/
 - 修改 Herdr Subagents 的 Persona 资源装载时，验证父 Pi 资源目录、嵌套包归属、三类选择器优先级、历史续跑和整包附带资源；契约见子包 README 的 Parent resource loadouts。
 - Herdr Subagents 必须运行全部确定性测试、加载 `packages/herdr-subagents/extensions/herdr-subagents.ts`，并在真实 Herdr 中验证只读并发批次和 tab 清理；媒体必须通过 `HERDR_MEDIA_WINDOW_ID=<window-id> node scripts/capture-package-media.mjs` 录制父 Pi 对话、逐一聚焦三个真实 Agent pane 和最终父会话结果，同时保留截图和完整 WebM 视频。
 - OpenAI Account Pool 必须运行全部确定性测试，并通过 `npm --prefix packages/openai-account-pool run load-test` 加载 `packages/openai-account-pool/extensions/openai-account-pool.ts`（该子包不在主包默认 loadout 和根 load-test 中），并验证：只有结构化 `usage_limit_reached` 或明确授权失效才切账号、向外输出后不重放、auth.json 仍是凭据权威来源且主条目只存非秘密引用。测试夹具凭据只限隔离临时目录，仓库、媒体和 tarball 不得包含真实令牌或授权 callback URL。
-- ACP 验收见 `packages/acp/TESTING.md`。原生工具只渲染，不交给 Pi 再执行。只有 Herdr 子会话可注册专用 `subagent_report` 桥。
+- ACP 验收见 `packages/acp/TESTING.md`。原生工具只渲染，不交给 Pi 再执行。只允许两座单工具桥：Herdr 子会话的 `subagent_report`；主会话在 worktree Extension 通过 `worktree:acp-request` 响应时的 `enter_worktree`。不转发其他 Pi 工具；未响应时不挂桥、不报错。
 - Claude Cage 验收见 `packages/claude-cage/TESTING.md`：临时安装与真实 Wired 验收均使用模拟模型，连接真实 Claude 账户需要另行确认。
 - Scheduler 必须运行确定性 fake-clock 与 extension 集成测试、加载 `packages/scheduler/extensions/scheduler.ts`，并验证定时/手动触发统一使用 followUp、同一 schedule 最多积压一次、取消与 session shutdown 清理 timer；媒体展示真实核心状态机输出。
 - Background Tasks 验收见 `packages/background-tasks/TESTING.md`：覆盖原生 Bash 双层输出对照、超时/进程树清理与真实 Pi TUI；主包默认内嵌并启用，根 load-test 验证完整组合包只注册一次；等待策略只放在 `background_task` 自身的 `promptGuidelines`，不写入 `global/AGENTS.md`，并验证 `list`/`output` 仅按当前决策需要调用。展示使用 Pi 内嵌 shell 计数、列表与详情，不注册 `/bg` 或调用 Herdr；修改 UI 时验证最底部状态行的计数点击（有/无 editor 状态）、面板打开时整块底栏隐藏及关闭恢复、键盘选择、停止与 session 清理。
