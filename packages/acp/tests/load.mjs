@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -43,5 +44,29 @@ try {
   assert.equal(usage().totalTokens, 159086);
   const argv = readFileSync(env.ACP_ARGV_LOG, 'utf8').trim().split('\n').map(line => JSON.parse(line));
   assert.deepEqual(argv, Array(6).fill(['acp', '--dangerously-skip-permissions']));
-  console.log('PASS Pi discovery, tool projection, no tool replay, no Pi system injection, restore, missing-session recovery, cached model catalog and context usage');
+  // A steer sent during a long AGY turn ends it after the running tool and continues the same ACP session.
+  const pi = spawn(process.env.PI_TEST_BINARY || 'pi', ['-ne', '--no-session', '--no-mcp', '-e', resolve('extensions/acp.ts'), '--model', 'agy/fixture', '--mode', 'rpc'],
+    { cwd, env, stdio: ['pipe', 'pipe', 'inherit'] });
+  const timer = setTimeout(() => pi.kill(), 20000);
+  const send = command => pi.stdin.write(JSON.stringify(command) + '\n');
+  const ended = [];
+  let sent = false;
+  send({ type: 'prompt', message: 'steer' });
+  for await (const line of createInterface({ input: pi.stdout })) {
+    const event = JSON.parse(line);
+    if (event.type === 'message_update' && !sent && JSON.stringify(event).includes('Run slow step')) {
+      sent = true;
+      send({ type: 'steer', message: 'after steer' });
+    }
+    if (event.type === 'message_end' && event.message.role !== 'system') ended.push([event.message.role, event.message.stopReason]);
+    if (event.type === 'agent_settled') break;
+  }
+  clearTimeout(timer);
+  pi.kill();
+  assert.deepEqual(ended, [['user', undefined], ['assistant', 'stop'], ['user', undefined], ['assistant', 'stop']]);
+  const steered = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)).slice(-4);
+  assert.deepEqual(steered.map(r => r.method), ['session/prompt', 'session/cancel', 'session/set_model', 'session/prompt']);
+  assert.equal(new Set(steered.map(r => r.params.sessionId)).size, 1);
+  assert.equal(steered.at(-1).params.prompt.at(-1).text, 'after steer');
+  console.log('PASS Pi discovery, tool projection, no tool replay, no Pi system injection, restore, missing-session recovery, cached model catalog, context usage and steering');
 } finally { rmSync(cwd, { recursive: true, force: true }); }

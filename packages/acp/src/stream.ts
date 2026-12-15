@@ -54,14 +54,15 @@ export function output(model: Model<Api>, options: StreamOptions) {
       else if (block.type === 'thinking') block.thinking += delta;
       stream.push({ type: `${kind}_delta`, contentIndex, delta, partial: message });
     },
-    finish(response: PromptResponse) {
+    finish(response: PromptResponse & { steered?: boolean }) {
       endBlock();
       message.rawStopReason = response.stopReason;
       const u = response.usage;
       // AGY sums usage over every model call in the turn; Pi reads totalTokens as context size.
       if (u) Object.assign(message.usage, { input: u.inputTokens, output: u.outputTokens, cacheRead: u.cachedReadTokens ?? 0,
         cacheWrite: u.cachedWriteTokens ?? 0, totalTokens: context ?? u.totalTokens });
-      message.stopReason = response.stopReason === 'end_turn' ? 'stop' : 'length';
+      // A steered turn ends early on purpose; Pi then delivers the queued steering message.
+      message.stopReason = response.stopReason === 'end_turn' || response.steered ? 'stop' : 'length';
       stream.push({ type: 'done', reason: message.stopReason, message });
       stream.end();
     },

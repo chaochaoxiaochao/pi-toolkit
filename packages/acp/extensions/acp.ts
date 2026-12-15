@@ -20,9 +20,16 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
   let memory: Checkpoint | undefined;
   let child: Awaited<ReturnType<typeof herdrChild>> | undefined;
   let busy = false;
+  let steering: (() => boolean) | undefined;
   const reset = () => { live?.close(); live = undefined; current = undefined; child?.close(); child = undefined; };
   pi.on('session_start', (_, context) => { ctx = context; });
   pi.on('session_shutdown', () => { reset(); ctx = undefined; memory = undefined; });
+  pi.on('input', (event, context) => {
+    if (event.streamingBehavior !== 'steer' || !busy || child || context.model?.provider !== provider) return;
+    // Pi queues the message after input handlers return, so check the queue afterwards.
+    steering = () => context.hasPendingMessages();
+    setTimeout(() => steering && live?.steer(steering), 50);
+  });
   pi.on('session_before_compact', (_, context) => {
     if (context.model?.provider === provider) return { cancel: true };
   });
@@ -65,6 +72,7 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
         memory = undefined;
         await options.onResponse?.({ status: 200, headers: {} }, model);
         writer.start();
+        if (steering) live.steer(steering);
         const result = await live.prompt({ history, start, model: wire, signal: options.signal, update: writer.update,
           payload: async blocks => options.onPayload?.(blocks, model),
           async question(questions, signal) {
@@ -83,7 +91,7 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
             if (choice) return request.options[labels.indexOf(choice)]?.optionId;
           },
         });
-        if (result.stopReason === 'cancelled') throw new DOMException('Cancelled', 'AbortError');
+        if (result.stopReason === 'cancelled' && !result.steered) throw new DOMException('Cancelled', 'AbortError');
         if (result.stopReason === 'refusal') throw new Error('Antigravity refused this request');
         const next = checkpoint(history, current!, writer.message.responseId!);
         if (persist) {
@@ -96,7 +104,7 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
       } catch (error) {
         reset();
         throw error;
-      } finally { if (child) reset(); busy = false; }
+      } finally { if (child) reset(); busy = false; steering = undefined; }
     }
     void run().catch(writer.fail);
     return writer.stream;

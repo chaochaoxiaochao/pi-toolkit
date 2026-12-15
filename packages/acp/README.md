@@ -57,6 +57,8 @@ Works zero-config out of the box (caches `agy models` in `models-store.json` and
 - **Boundaries:** `/btw` and Pi compaction are disabled on ACP models (AGY owns context via `usage_update.used`). One persistent `agy acp` process closes on `/reload`, `/new`, `/resume`, fork, exit, or turn failure.
 - **Herdr Subagents:** Add `"packages": ["@maxiaochao/pi-acp"]` to a Persona in `~/.pi/agent/herdr-subagents.json`. Child sessions expose an attempt-scoped `subagent_report` loopback MCP bridge (read roles get `read_file` only; workers get edit/command tools).
 
+- **Steering:** ACP cannot add a message to a running AGY turn. A steering message (Enter while AGY works) waits for AGY's running tools, then cancels the rest of the turn and goes to the same AGY session, which keeps the work done so far. Follow-ups (Alt+Enter) wait for the whole turn. Herdr children are not interrupted.
+
 ## Testing
 
 See [TESTING.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/TESTING.md).

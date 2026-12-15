@@ -1,3 +1,7 @@
+## Unreleased
+
+- Deliver steering messages during long AGY turns. A queued steer used to wait for the whole AGY turn. It now cancels the turn after the running native tools finish, and AGY continues in the same session with the earlier work kept.
+
 ## 2026-12-15 - v0.1.2
 
 - polish pi.dev metadata, bilingual README, architecture diagram, and HiDPI demo

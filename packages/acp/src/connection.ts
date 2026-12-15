@@ -40,6 +40,20 @@ export function connect(launch: Launch, cwd: string) {
   let followup: string | undefined;
   let suppressQuestionText = false;
   const handledQuestions = new Set<string>();
+  // ACP cannot inject a message into a running prompt. A steer cancels the prompt once no native tool runs,
+  // matching Pi, which delivers steering after the current tool calls finish.
+  const running = new Set<string>();
+  let steer: (() => boolean) | undefined;
+  let steered = false;
+  let interrupt = () => {};
+  function steerIfIdle() {
+    if (!steer || running.size || !active) return;
+    // Pi may queue the message after this check; keep the request and re-check on later updates.
+    if (!steer()) return;
+    steer = undefined;
+    steered = true;
+    interrupt();
+  }
   function deadline(ms: number) {
     clearTimeout(timer);
     timer = setTimeout(() => close(new Error('ACP timed out without progress')), ms);
@@ -65,6 +79,11 @@ export function connect(launch: Launch, cwd: string) {
       const turn = active;
       if (!turn || turn.signal?.aborted || params.sessionId !== id) return;
       deadline(params.update.sessionUpdate.startsWith('tool_call') ? 3600000 : 600000);
+      if (params.update.sessionUpdate === 'tool_call' || params.update.sessionUpdate === 'tool_call_update') {
+        const { toolCallId, status } = params.update;
+        if (status === 'completed' || status === 'failed') running.delete(toolCallId);
+        else if (status || params.update.sessionUpdate === 'tool_call') running.add(toolCallId);
+      }
       const questions = askQuestions(params.update);
       const question = turn.question;
       const toolId = params.update.sessionUpdate === 'tool_call' || params.update.sessionUpdate === 'tool_call_update'
@@ -82,6 +101,7 @@ export function connect(launch: Launch, cwd: string) {
       } else if (!(suppressQuestionText && params.update.sessionUpdate === 'agent_message_chunk')) {
         callbacks = callbacks.then(() => turn.update(params.update)).catch(close);
       }
+      steerIfIdle();
       return callbacks;
     })
     .onRequest(methods.client.session.requestPermission, async ({ params }) => {
@@ -100,6 +120,12 @@ export function connect(launch: Launch, cwd: string) {
   return {
     close,
     get closed() { return stopped.signal.aborted; },
+    /** Cancel the running prompt after native tools finish, if `pending()` still holds then. */
+    steer(pending: () => boolean) {
+      if (stopped.signal.aborted || steered) return;
+      steer = pending;
+      steerIfIdle();
+    },
     async open(resume?: string, mcpServers: McpServer[] = [], signal?: AbortSignal) {
       const abort = () => close(signal?.reason);
       signal?.throwIfAborted();
@@ -130,12 +156,14 @@ export function connect(launch: Launch, cwd: string) {
       if (!id || active) throw new Error('ACP session is not ready');
       handledQuestions.clear();
       suppressQuestionText = false;
+      steered = false;
       const sessionId = id;
       stderr = '';
       const cancel = () => {
         void agent.notify(session.cancel, { sessionId }).catch(close);
         deadline(1500);
       };
+      interrupt = cancel;
       turn.signal?.throwIfAborted();
       turn.signal?.addEventListener('abort', cancel, { once: true });
       try {
@@ -149,9 +177,12 @@ export function connect(launch: Launch, cwd: string) {
         let result;
         for (let questions = 0; ; questions++) {
           followup = undefined;
-          result = await agent.request(session.prompt, { sessionId, prompt: prompt as typeof blocks });
+          running.clear();
+          const reply = agent.request(session.prompt, { sessionId, prompt: prompt as typeof blocks });
+          steerIfIdle();
+          result = await reply;
           await callbacks;
-          if (!followup) break;
+          if (!followup || steered) break;
           if (questions >= 19) throw new Error('ACP asked too many consecutive questions');
           suppressQuestionText = false;
           prompt = [{ type: 'text', text: followup }];
@@ -159,11 +190,13 @@ export function connect(launch: Launch, cwd: string) {
         }
         stopped.signal.throwIfAborted();
         turn.signal?.throwIfAborted();
-        return result;
+        return { ...result, steered };
       } catch (error) {
         throw diagnostic(error);
       } finally {
         active = undefined;
+        steer = undefined;
+        interrupt = () => {};
         turn.signal?.removeEventListener('abort', cancel);
         clearTimeout(timer);
       }

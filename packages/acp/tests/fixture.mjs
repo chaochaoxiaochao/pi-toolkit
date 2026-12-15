@@ -15,6 +15,7 @@ if (process.argv.includes('--bad-launch')) {
   process.exit(2);
 }
 let sessionId;
+let pending;
 const update = update => send({ method: 'session/update', params: { sessionId, update } });
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params } = JSON.parse(line);
@@ -68,6 +69,16 @@ for await (const line of createInterface({ input: process.stdin })) {
         reply({ stopReason: 'end_turn', usage: turn });
         break;
       }
+      if (prompt === 'steer') {
+        // A long native tool finishes, then the agent keeps working until Pi cancels it.
+        update({ sessionUpdate: 'tool_call', toolCallId: 'slow', kind: 'execute', title: 'Run slow step', status: 'in_progress' });
+        setTimeout(() => {
+          update({ sessionUpdate: 'tool_call_update', toolCallId: 'slow', status: 'completed', rawOutput: 'slow done' });
+          text('Moving on.');
+        }, 300);
+        pending = () => reply({ stopReason: 'cancelled' });
+        break;
+      }
       if (prompt === 'wait') { update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'pending' } }); break; }
       update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Checking the build settings.' } });
       text('Inspecting the project configuration.');
@@ -80,6 +91,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       reply({ stopReason: 'end_turn' });
       break;
     }
+    case 'session/cancel': pending?.(); pending = undefined; break;
     default: if (id != null) send({ id, error: { code: -32601, message: 'not supported' } });
   }
 }

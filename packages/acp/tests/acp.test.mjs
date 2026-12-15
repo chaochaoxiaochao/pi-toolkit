@@ -125,6 +125,25 @@ test('cancel a stalled prompt and handle an unexpected process exit', { timeout:
   }
 });
 
+test('a steer waits for running native tools, then ends the turn without an error', { timeout: 9000 }, async t => {
+  const session = connect(launch, process.cwd());
+  t.after(session.close);
+  await session.open();
+  const seen = [];
+  let queued = false;
+  const result = await session.prompt({ ...turn('steer'), update: async update => {
+    seen.push(update.status ?? update.sessionUpdate);
+    if (update.status === 'in_progress') { session.steer(() => queued); queued = true; }
+  } });
+  assert.equal(result.stopReason, 'cancelled');
+  assert.equal(result.steered, true);
+  assert.deepEqual(seen.slice(0, 2), ['in_progress', 'completed']);
+  assert.equal(session.closed, false);
+  assert.equal((await session.prompt(turn('inspect'))).steered, false);
+  const unrelated = await session.prompt({ ...turn('inspect'), update: async () => session.steer(() => false) });
+  assert.equal(unrelated.steered, false);
+});
+
 test('an idle session stays open between turns', { timeout: 9000 }, async t => {
   const session = connect(launch, process.cwd());
   t.after(session.close);
