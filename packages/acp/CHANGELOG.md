@@ -1,3 +1,7 @@
+## 2026-12-15 - v0.1.2
+
+- polish pi.dev metadata, bilingual README, architecture diagram, and HiDPI demo
+
 ## 2026-12-14 - v0.1.1
 
 - Report the real context size, keep the idle AGY process open, and start Pi from the cached model catalog. Root postinstall registers the global AGENTS.md as an AGY rule.

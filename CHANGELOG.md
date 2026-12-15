@@ -1,3 +1,7 @@
+## 2026-12-15 - v0.17.20
+
+- acp v0.1.2: polish pi.dev metadata, bilingual README, architecture diagram, and HiDPI demo
+
 ## 2026-12-15 - v0.17.19
 
 - herdr-subagents v0.14.7: polish pi.dev metadata, bilingual README, and clean HiDPI demo video
