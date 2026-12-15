@@ -1,3 +1,7 @@
+## 2026-12-15 - v0.4.3
+
+- polish pi.dev metadata, bilingual README, architecture diagram, and HiDPI demo
+
 ## 2026-12-11 - v0.4.2
 
 - Keep the real failure and guest stream activity in diagnostics
