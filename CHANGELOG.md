@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-15 - v0.17.31
 
+- worktree v0.5.3: Retry provider availability once when Pi falls back during a worktree switch
 - Worktree: prevent automatic follow-ups on a fallback model after a session switch.
 
 ## 2026-12-15 - v0.17.30
