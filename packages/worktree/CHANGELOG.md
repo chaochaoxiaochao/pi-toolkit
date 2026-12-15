@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2026-12-15 - v0.5.2
 
+- Expose enter_worktree to Pi ACP so Antigravity sessions switch into worktrees
 - Answer Pi ACP's `worktree:acp-request` with the same `enter_worktree` tool, so Antigravity sessions switch into the worktree like other models.
 
 ## 2026-12-15 - v0.5.1

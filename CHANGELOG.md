@@ -1,3 +1,7 @@
+## 2026-12-15 - v0.17.29
+
+- worktree v0.5.2: Expose enter_worktree to Pi ACP so Antigravity sessions switch into worktrees
+
 ## 2026-12-15 - v0.17.28
 
 - polish root README with first-run setup, quick start, and configuration
