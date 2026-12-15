@@ -1,7 +1,7 @@
 {
   "name": "@maxiaochao/pi-acp",
   "version": "0.1.1",
-  "description": "Run the local Antigravity agent in Pi over ACP",
+  "description": "Run the local Antigravity CLI (AGY) inside Pi over ACP with native tool cards, interactive dialogs, and Herdr subagent reporting.",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -14,17 +14,26 @@
   },
   "keywords": [
     "pi-package",
-    "pi-extension"
+    "pi-extension",
+    "pi-coding-agent",
+    "acp",
+    "agent-client-protocol",
+    "antigravity",
+    "agy",
+    "provider"
   ],
   "files": [
     "extensions",
     "src",
     "docs",
     "README.md",
+    "README.zh-CN.md",
     "TESTING.md",
     "CHANGELOG.md"
   ],
   "pi": {
+    "image": "https://raw.githubusercontent.com/chaochaoxiaochao/pi-toolkit/main/packages/acp/docs/architecture.png",
+    "video": "https://github.com/chaochaoxiaochao/pi-toolkit/raw/refs/heads/main/packages/acp/docs/demo.mp4",
     "extensions": [
       "./extensions/acp.ts"
     ]
@@ -43,5 +52,6 @@
     "load-test": "node tests/load.mjs",
     "test:real-herdr": "node --experimental-strip-types --import ../herdr-subagents/tests/runtime.mjs tests/real-herdr.mjs",
     "test:tui": "python3 tests/tui.py"
-  }
+  },
+  "homepage": "https://github.com/chaochaoxiaochao/pi-toolkit/tree/main/packages/acp#readme"
 }

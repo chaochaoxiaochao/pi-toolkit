@@ -1,19 +1,25 @@
 {
   "name": "@maxiaochao/pi-cache-export",
   "version": "0.1.2",
-  "description": "Interactive cache usage dashboard export for Pi sessions.",
+  "description": "Export any Pi session into a self-contained Tau-style HTML dashboard to inspect prompt-cache hit rates, misses, and token usage.",
   "type": "module",
   "keywords": [
     "pi-package",
     "pi-extension",
+    "pi-coding-agent",
+    "prompt-cache",
     "cache",
-    "dashboard"
+    "dashboard",
+    "diagnostics",
+    "analytics",
+    "tau"
   ],
   "files": [
     "extensions",
     "src",
     "docs",
     "README.md",
+    "README.zh-CN.md",
     "TESTING.md",
     "CHANGELOG.md"
   ],
@@ -23,6 +29,8 @@
     "directory": "packages/cache-export"
   },
   "pi": {
+    "image": "https://raw.githubusercontent.com/chaochaoxiaochao/pi-toolkit/main/packages/cache-export/docs/cover.png",
+    "video": "https://github.com/chaochaoxiaochao/pi-toolkit/raw/refs/heads/main/packages/cache-export/docs/demo.mp4",
     "extensions": [
       "./extensions/cache-export.ts"
     ]
@@ -36,5 +44,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "homepage": "https://github.com/chaochaoxiaochao/pi-toolkit/tree/main/packages/cache-export#readme"
 }

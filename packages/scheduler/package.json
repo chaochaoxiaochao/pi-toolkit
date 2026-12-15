@@ -1,18 +1,25 @@
 {
   "name": "@maxiaochao/pi-scheduler",
   "version": "0.2.0",
-  "description": "Session-scoped interval prompts for Pi agents.",
+  "description": "Schedule session-scoped recurring follow-up prompts in Pi via /schedule commands or the agent tool, with live TUI status.",
   "type": "module",
   "keywords": [
     "pi-package",
     "pi-extension",
-    "scheduler"
+    "pi-coding-agent",
+    "scheduler",
+    "cron",
+    "interval",
+    "timer",
+    "automation",
+    "follow-up"
   ],
   "files": [
     "extensions",
     "src",
     "docs",
     "README.md",
+    "README.zh-CN.md",
     "TESTING.md",
     "CHANGELOG.md"
   ],
@@ -22,6 +29,8 @@
     "directory": "packages/scheduler"
   },
   "pi": {
+    "image": "https://raw.githubusercontent.com/chaochaoxiaochao/pi-toolkit/main/packages/scheduler/docs/screenshot.png",
+    "video": "https://github.com/chaochaoxiaochao/pi-toolkit/raw/refs/heads/main/packages/scheduler/docs/demo.mp4",
     "extensions": [
       "./extensions/scheduler.ts"
     ]
@@ -38,5 +47,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "homepage": "https://github.com/chaochaoxiaochao/pi-toolkit/tree/main/packages/scheduler#readme"
 }

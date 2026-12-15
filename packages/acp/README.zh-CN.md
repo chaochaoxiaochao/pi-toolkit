@@ -1,0 +1,62 @@
+# Pi ACP
+
+[English](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/README.md) | **简体中文**
+
+[![npm version](https://img.shields.io/npm/v/@maxiaochao/pi-acp)](https://www.npmjs.com/package/@maxiaochao/pi-acp)
+[![Pi compatibility](https://img.shields.io/badge/Pi-%3E%3D1.10.0-blue)](https://pi.dev)
+[![Standalone](https://img.shields.io/badge/pi--toolkit-optional%20companion-teal)](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/README.zh-CN.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/package.json)
+
+将官方 [Antigravity CLI（`agy`）](https://antigravity.google/docs/cli/acp/) 通过 ACP stdio 接入 Pi，原样投影原生工具卡片、支持回合内 `ask_question` 弹窗与 Herdr 子任务上报。
+
+**为什么做：** 参考 T3 Code 的 ACP 适配器思路，把 `agy` 当作完整 Agent 而非模型代理接入——Pi 保留终端 UI、编辑器与会话树，AGY 保留原生推理、工具、Rules/Skills/MCP。
+
+![Pi ACP 架构图：参考 T3 Code ACP 适配器接入 AGY 完整 Agent](docs/architecture.png)
+
+> **安全提示：** 每次启动均固定传递 `--dangerously-skip-permissions`（`pi --no-approve` 不会关闭），请仅在受信任工作区使用。
+
+## 安装与更新
+
+要求 **Pi 1.10.0+**、**Node.js 22.19+** 及已登录的 `agy`。未内嵌在 `@maxiaochao/pi-toolkit` 中，可与主包共存。
+
+```bash
+pi install npm:@maxiaochao/pi-acp
+pi update npm:@maxiaochao/pi-acp
+```
+
+## 演示与快速开始
+
+![ACP 事件投影的 Pi 原生工具卡片](docs/screenshot.png)
+
+<details>
+<summary>查看交互演示动图（GIF）</summary>
+
+![Pi ACP 工具卡片、Ctrl+O 与 ask_question 交互](docs/demo.gif)
+
+</details>
+
+1. 运行 `/model` 选择 `agy/...` 模型（`Shift+Tab` 切换推理强度）。
+2. 按 `Ctrl+O` 展开原生 Pi 工具卡片（只渲染、不二次执行）。
+3. 遇到 AGY `ask_question` 时直接在当前回合用 Pi 弹窗选择并继续。
+
+## 配置
+
+默认零配置可用（首次缓存 `agy models` 到 `models-store.json` 并后台刷新）。可选覆盖 `~/.pi/agent/acp.json`：
+
+```json
+{
+  "agents": {
+    "agy": { "adapter": "antigravity", "command": "agy", "args": ["acp"] }
+  }
+}
+```
+
+## 核心机制与 Herdr 集成
+
+- **会话续跑与交接：** 匹配会话调用 `session/load`；首次接入或切换分支时交接最近约 32k 字符可见历史（借鉴 `pi-antigravity-acp-provider`）。`acp-sessions/` 仅保存会话 ID 与指纹。
+- **边界：** ACP 模型上禁用 `/btw` 与 Pi 压缩（上下文由 AGY 的 `usage_update.used` 维护）。单个常驻 `agy acp` 进程在 `/reload`、`/new`、`/resume`、fork、退出或回合失败时关闭。
+- **Herdr Subagents：** 在 `~/.pi/agent/herdr-subagents.json` 的 Persona 中配置 `"packages": ["@maxiaochao/pi-acp"]`，子会话通过回环 MCP 暴露 `subagent_report`（只读角色仅开放 `read_file`，worker 开放读写与命令）。
+
+## 测试
+
+详见 [TESTING.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/TESTING.md)。

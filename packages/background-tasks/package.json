@@ -1,12 +1,17 @@
 {
   "name": "@maxiaochao/pi-background-tasks",
   "version": "0.5.5",
-  "description": "Session-scoped background shell tasks with completion notifications for Pi.",
+  "description": "Claude Code–style background shells for Pi: clickable footer counter, Alt+J inspector, native Bash output parity, process-tree cleanup, and idle cache warming.",
   "type": "module",
   "keywords": [
     "pi-package",
     "pi-extension",
-    "background-tasks"
+    "pi-coding-agent",
+    "background-tasks",
+    "shell",
+    "async",
+    "process-manager",
+    "prompt-cache"
   ],
   "files": [
     "extensions",
@@ -14,6 +19,7 @@
     "tests",
     "docs",
     "README.md",
+    "README.zh-CN.md",
     "TESTING.md",
     "CHANGELOG.md"
   ],
@@ -23,6 +29,8 @@
     "directory": "packages/background-tasks"
   },
   "pi": {
+    "image": "https://raw.githubusercontent.com/chaochaoxiaochao/pi-toolkit/main/packages/background-tasks/docs/screenshot.png",
+    "video": "https://github.com/chaochaoxiaochao/pi-toolkit/raw/refs/heads/main/packages/background-tasks/docs/demo.mp4",
     "extensions": [
       "./extensions/background-tasks.ts"
     ]
@@ -45,5 +53,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "homepage": "https://github.com/chaochaoxiaochao/pi-toolkit/tree/main/packages/background-tasks#readme"
 }

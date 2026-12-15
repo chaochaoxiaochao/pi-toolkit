@@ -15,7 +15,7 @@ const fs = require('node:fs');
 const response = JSON.parse(fs.readFileSync(${JSON.stringify(settings)}, 'utf8'));
 fs.writeFileSync(${JSON.stringify(join(f.root, "args.json"))}, JSON.stringify(process.argv.slice(2)));
 if (response.hold) {
- const watcher = fs.watch(${JSON.stringify(f.root)}, () => {});
+ setInterval(() => {}, 60_000);
  fs.writeFileSync(${JSON.stringify(join(f.root, "ready"))}, 'ready');
 } else if (response.error) {
  process.stderr.write(JSON.stringify({error:response.error})); process.exitCode=1;

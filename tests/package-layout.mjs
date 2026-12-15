@@ -8,7 +8,6 @@ const root = JSON.parse(readFileSync("package.json", "utf8"));
 const children = [
   ["acp", "@maxiaochao/pi-acp", "extensions/acp.ts", false],
   ["claude-cage", "@maxiaochao/pi-claude-cage", "extensions/claude-cage.ts", false],
-  ["todo", "@maxiaochao/pi-todo", "extensions/todo.ts", false],
   ["cache-export", "@maxiaochao/pi-cache-export", "extensions/cache-export.ts", true],
   ["codex-edit", "@maxiaochao/pi-codex-edit", "extensions/codex-edit.ts", true],
   ["herdr-subagents", "@maxiaochao/pi-herdr-subagents", "extensions/herdr-subagents.ts", true],
@@ -43,12 +42,37 @@ for (const manifestPath of ["package.json", "packages/background-tasks/package.j
   assert.equal(manifest.dependencies["@maxiaochao/pi-toolkit-core"], core.version, `${manifestPath} core dependency mismatch`);
   assert.equal(manifest.bundledDependencies.includes("@maxiaochao/pi-toolkit-core"), true, `${manifestPath} must bundle core`);
 }
+const rawMainPrefix = "https://raw.githubusercontent.com/chaochaoxiaochao/pi-toolkit/main/";
+const rawVideoPrefix = "https://github.com/chaochaoxiaochao/pi-toolkit/raw/refs/heads/main/";
+function assertShowcaseMetadata(directory, manifest) {
+  assert.equal(existsSync(join(directory, "README.md")), true, `${directory} missing README.md`);
+  assert.equal(existsSync(join(directory, "README.zh-CN.md")), true, `${directory} missing README.zh-CN.md`);
+  assert.equal(manifest.files.includes("README.zh-CN.md"), true, `${directory} must package README.zh-CN.md`);
+  assert.match(manifest.homepage ?? "", /^https:\/\/github\.com\/chaochaoxiaochao\/pi-toolkit/, `${directory} missing GitHub homepage`);
+  assert.match(manifest.pi?.image ?? "", /^https:\/\/raw\.githubusercontent\.com\/chaochaoxiaochao\/pi-toolkit\/main\/.+\.(png|jpg|jpeg|webp|gif)$/, `${directory} pi.image must be an absolute raw GitHub HTTPS URL`);
+  const localImage = manifest.pi.image.slice(rawMainPrefix.length);
+  assert.equal(existsSync(localImage), true, `${directory} pi.image target missing: ${localImage}`);
+  assert.match(manifest.pi?.video ?? "", /^https:\/\/github\.com\/chaochaoxiaochao\/pi-toolkit\/raw\/refs\/heads\/main\/.+\.mp4$/, `${directory} pi.video must be an absolute raw GitHub MP4 URL`);
+  const localVideo = manifest.pi.video.slice(rawVideoPrefix.length);
+  assert.equal(existsSync(localVideo), true, `${directory} pi.video target missing: ${localVideo}`);
+  const readme = readFileSync(join(directory, "README.md"), "utf8");
+  assert.doesNotMatch(readme, /\]\((?!https?:\/\/|#)[^)]+\.md(?:#[^)]+)?\)/, `${directory}/README.md must not use relative .md links that break or open raw text on pi.dev`);
+}
+
+assertShowcaseMetadata(".", root);
+assert.equal(root.files.includes("docs/screenshot.png"), true, "root must publish docs/screenshot.png");
+assert.equal(root.files.includes("docs/demo.mp4"), true, "root must publish docs/demo.mp4");
+assert.equal(root.files.includes("docs/demo.gif"), true, "root must publish docs/demo.gif");
+
 for (const [slug, name, extension, bundled] of children) {
   const directory = join("packages", slug);
-  for (const file of ["package.json", "README.md", "TESTING.md", "CHANGELOG.md"]) {
+  for (const file of ["package.json", "README.md", "README.zh-CN.md", "TESTING.md", "CHANGELOG.md"]) {
     assert.equal(existsSync(join(directory, file)), true, `${slug} missing ${file}`);
   }
-  const media = slug === "herdr-subagents" ? ["docs/screenshot.png", "docs/demo.webm"] : ["docs/screenshot.png", "docs/demo.gif"];
+  const media = slug === "herdr-subagents"
+    ? ["docs/screenshot.png", "docs/demo.webm", "docs/demo.mp4"]
+    : ["docs/screenshot.png", "docs/demo.gif", "docs/demo.mp4"];
+  if (slug === "acp" || slug === "claude-cage") media.push("docs/architecture.png");
   for (const file of media) {
     assert.equal(existsSync(join(directory, file)), true, `${slug} missing ${file}`);
   }
@@ -61,6 +85,7 @@ for (const [slug, name, extension, bundled] of children) {
     assert.doesNotMatch(readme, /docs\/demo\.gif/);
   } else assert.match(readme, /docs\/demo\.gif/);
   const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"));
+  assertShowcaseMetadata(directory, manifest);
   assert.equal(manifest.name, name);
   assert.equal(manifest.repository.directory, directory);
   assert.equal(manifest.scripts?.test !== undefined, true, `${slug} missing test script`);

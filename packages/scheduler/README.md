@@ -1,62 +1,51 @@
 # Pi Scheduler
 
-Session-scoped interval prompts for Pi. Scheduler does one thing: at a fixed interval, queue a prompt for the current main agent at a safe turn boundary.
+**English** | [简体中文](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/scheduler/README.zh-CN.md)
 
-![Scheduler status and commands](docs/screenshot.png)
+[![npm version](https://img.shields.io/npm/v/@maxiaochao/pi-scheduler)](https://www.npmjs.com/package/@maxiaochao/pi-scheduler)
+[![Pi compatibility](https://img.shields.io/badge/Pi-%3E%3D1.3.0-blue)](https://pi.dev)
+[![Bundled](https://img.shields.io/badge/pi--toolkit-included-purple)](https://github.com/chaochaoxiaochao/pi-toolkit#bundled-packages-enabled-by-default)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/scheduler/package.json)
 
-![Scheduler demo](docs/demo.gif)
+Session-scoped recurring prompts (`/schedule`) with a live widget above the editor and safe turn-boundary `followUp` delivery.
 
-## Why
+**Why:** Polling CI or deployments manually wastes attention, while naive timers interrupt active turns. Session-scoped schedules follow up safely between turns and clean up automatically on exit.
 
-Use Scheduler when the agent should periodically re-check CI, logs, a review, or another changing condition. It is not Cron, a background process manager, or a durable workflow engine.
+![Live multi-schedule widget and /schedule list](docs/screenshot.png)
 
-## Install
+## Install & Update
+
+Already **bundled and enabled** in `@maxiaochao/pi-toolkit`—install one or the other, not both:
 
 ```bash
 pi install npm:@maxiaochao/pi-scheduler
+pi update npm:@maxiaochao/pi-scheduler
 ```
 
-Update it with `pi update npm:@maxiaochao/pi-scheduler`.
+## Usage & Demo
 
-## Agent tool
+<details>
+<summary>Watch /schedule add / list / cancel walkthrough (GIF)</summary>
+
+![Scheduler interactive walkthrough](docs/demo.gif)
+
+</details>
 
 ```text
-schedule({ action: "add", every: "5m", prompt: "Check CI; report completion or failure." })
-schedule({ action: "list" })
-schedule({ action: "cancel" })
-schedule({ action: "cancel", id: "schedule-1" })
-schedule({ action: "clear" })
+/schedule Check CI; report completion or failure.        # every 20s default
+/schedule add 5m Check deployment health.                # custom interval (1s–7d)
+/schedule list                                           # list active schedules
+/schedule cancel [schedule-id]                           # omit ID if only one active
+/schedule clear                                          # cancel all
 ```
 
-## User command
+Agent tool: `schedule({ action: "add" | "list" | "cancel" | "clear", every?, prompt?, id? })` (`every` is required on `add`).
 
-```text
-/schedule Check CI; report completion or failure.
-/schedule add 5m Check CI; report completion or failure.
-/schedule list
-/schedule cancel
-/schedule cancel schedule-1
-/schedule clear
-```
+## Semantics
 
-`/schedule <prompt>` creates a schedule with a **20-second** interval. Use `/schedule add <interval> <prompt>` for a different interval. The words `add`, `list`, `cancel`, and `clear` are reserved for commands. The retired `trigger` command is rejected so old command text cannot become a repeating prompt. To schedule a prompt that starts with a reserved word, use the explicit form, for example `/schedule add 20s list all checks`. An empty `/schedule` lists active schedules. The Agent tool still requires an explicit `every` value.
+- **Safe delivery:** Queues via `followUp` (waits for active turns); at most **1** pending prompt per schedule (missed ticks coalesce).
+- **Session-scoped:** All timers clear on `/new`, `/resume`, `/fork`, `/reload`, or exit.
 
-`cancel` may omit the ID when exactly one schedule is active. With multiple schedules, provide the ID shown by `list`. Tab completion suggests the four subcommands and active IDs after `cancel `. A multi-line widget above the editor shows one row per active schedule with its ID, interval, next trigger, pending state, and prompt. Herdr Fleet remains below the editor, so the two live displays do not compete for the same area or overwrite each other.
+## Testing
 
-## Semantics and limits
-
-- Intervals accept `s`, `m`, `h`, and `d`, from 1 second through 7 days.
-- Prompts use Pi `followUp`: an active agent turn finishes before the scheduled prompt runs.
-- At most one prompt per schedule remains pending; missed intervals coalesce instead of flooding the queue.
-- Schedules live only in the current session and are cleared on new/resume/fork/reload/quit.
-- Cancel stops one schedule; clear stops all active schedules. Pi cannot selectively withdraw a prompt already in its follow-up queue.
-- Timing is best-effort, not real-time. Recursive `setTimeout` uses absolute target times to avoid cumulative drift.
-- Calendar expressions, time zones, persistence, process monitoring, and script notifications are intentionally out of scope.
-
-## Remove
-
-```bash
-pi remove npm:@maxiaochao/pi-scheduler
-```
-
-Do not install both the standalone package and a toolkit release that already bundles Scheduler, or the tool and command will be registered twice.
+See [TESTING.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/scheduler/TESTING.md).

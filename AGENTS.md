@@ -15,7 +15,6 @@ pi-toolkit/
 │   └── user-message-box/        # 主包独有用户消息边框显示
 ├── packages/
 │   ├── acp/                     # 可选 Antigravity ACP Provider
-│   ├── todo/                    # @maxiaochao/pi-todo 权威源码
 │   ├── claude-cage/             # 可选宿主 provider 与客机后台服务
 │   ├── cache-export/            # @maxiaochao/pi-cache-export 权威源码
 │   ├── codex-edit/              # @maxiaochao/pi-codex-edit 权威源码
@@ -39,11 +38,33 @@ pi-toolkit/
 
 - `packages/*` 是子包功能实现的单一源码；根 manifest 直接加载默认启用子包的路径，不设置 wrapper。`extensions/` 只放主包独有功能，例如 BTW、用户消息框与 OpenAI 12 小时缓存策略。
 - `common/toolkit-core` 只放至少有两个真实调用方的稳定运行时机制。它不是 Pi package，不注册 Extension/Tool，不独立发布；公开包通过精确依赖和 `bundledDependencies` 内嵌，打包统一使用 `node scripts/pack-package.mjs`。
-- 主包 tarball 直接包含默认启用子包的运行源码，不依赖 npm 上的子包版本，因此主包与子包可以独立发版。默认启用 cache-export、codex-edit、herdr-subagents、scheduler、background-tasks、worktree，并加载主包独有的 BTW、用户消息框与 OpenAI 12 小时缓存策略；ACP、Claude Cage、Todo 与 OpenAI Account Pool 不在根 tarball 或默认 loadout 中。
-- 用户在完整工具包和已内嵌的独立子包之间二选一；同时安装可能重复注册 extension、skill 或 bin。ACP、Claude Cage、Todo 与 OpenAI Account Pool 是例外，四者都不内嵌，可以与完整工具包一起安装。
+- 主包 tarball 直接包含默认启用子包的运行源码，不依赖 npm 上的子包版本，因此主包与子包可以独立发版。默认启用 cache-export、codex-edit、herdr-subagents、scheduler、background-tasks、worktree，并加载主包独有的 BTW、用户消息框与 OpenAI 12 小时缓存策略；ACP、Claude Cage 与 OpenAI Account Pool 不在根 tarball 或默认 loadout 中。
+- 用户在完整工具包和已内嵌的独立子包之间二选一；同时安装可能重复注册 extension、skill 或 bin。ACP、Claude Cage 与 OpenAI Account Pool 是例外，三者都不内嵌，可以与完整工具包一起安装。
 - BTW、用户消息框与 OpenAI 12 小时缓存策略保留在主包，不发布子包。
-- 每个子包必须包含 `package.json`、`README.md`、`TESTING.md`、`CHANGELOG.md`、确定性测试，以及适合该包的加载或集成检查。
-- 每个子包 README 必须说明功能、来源/设计动机、安装与更新、可复制示例，并引用真实实现生成的媒体。除 Herdr Subagents 外，每个子包包含 `docs/screenshot.png` 和 `docs/demo.gif`；Herdr Subagents 包含 `docs/screenshot.png` 和完整的 `docs/demo.webm`，README 通过 GitHub attachment URL 直接显示视频，不保留 GIF。执行 `node scripts/capture-package-media.mjs` 统一重生成媒体并进入 tarball。
+- 每个子包必须包含 `package.json`、`README.md`、`README.zh-CN.md`、`TESTING.md`、`CHANGELOG.md`、确定性测试，以及适合该包的加载或集成检查。
+- 主包与每个子包 `package.json` 必须声明绝对 HTTPS 的 `homepage`、`pi.image` 与 `pi.video`（指向 `docs/demo.mp4`），README 不使用会在 `pi.dev` 404 或打开纯文本的相对 `.md` 链接。除 Herdr Subagents 外，每个子包包含真实 Pi TUI 或真实浏览器录制的 2x HiDPI `docs/screenshot.png`、High-Profile H.264 `docs/demo.mp4` 和 `docs/demo.gif`；Herdr Subagents 包含裁剪脱敏后的 `docs/screenshot.png`、`docs/demo.mp4` 和完整的 `docs/demo.webm`，README 通过 GitHub attachment URL 直接显示视频，不保留 GIF。执行 `node scripts/capture-package-media.mjs` 统一重生成媒体并进入 tarball。
+
+## 子包新增、更新与下线规范
+
+### 新增子包
+
+1. **目录与清单**：在 `packages/<slug>/` 下提供 `package.json`、`README.md`、`README.zh-CN.md`、`TESTING.md`、`CHANGELOG.md`、确定性测试与 load-test。`package.json` 须配置精炼的 `description`、`keywords`（含 `pi-package`）、绝对 HTTPS 的 `homepage`、`pi.image`（`https://raw.githubusercontent.com/chaochaoxiaochao/pi-toolkit/main/...`）与 `pi.video`（`https://github.com/chaochaoxiaochao/pi-toolkit/raw/refs/heads/main/.../demo.mp4`），并在 `files` 中包含 `README.zh-CN.md` 与 `docs`。
+2. **归属与注册**：明确归属为“主包默认内嵌”或“独立可选扩展”。内嵌包同步加入根 `package.json`（`files`、`pi.extensions`/`skills`/`bin`、`load-test`）；可选包不得进入根 tarball 或根 loadout。所有子包均须登记到根 `package.json` 的 `scripts.test`、`tests/package-layout.mjs`、本文件（目录、安装/更新/发布清单）及根 `README.md`/`README.zh-CN.md`。
+3. **精炼双语文档**：`README.md` 与 `README.zh-CN.md` 顶部提供中英切换，开篇必须写清一句话 **Summary（做什么）** 与一两句话 **Why（为什么做）**；删除重复铺垫和啰嗦说明，所有 `.md` 链接必须用绝对 GitHub URL。偏架构或协议桥接的包（如 ACP、Claude Cage）须在 `scripts/media/diagrams.mjs` 绘制 `docs/architecture.png`，设为 `pi.image` 并作为视频开篇。
+4. **高清真实媒体与画廊**：在 `scripts/media/scenarios.mjs` 注册真实 Pi PTY / Chrome 录制场景（2x HiDPI 截屏 + 1080p/HiDPI High-Profile H.264 `.mp4` + `.gif`，禁止手绘假卡片，禁止泄露凭据或私有工作区路径）；执行 `node scripts/capture-package-media.mjs <slug>`（影响主包概览时同时刷新 `toolkit`），并在 `docs/package-media-gallery.html` 新增对应卡片（含 Summary、Why、图片与视频）。
+5. **验收**：执行 `node tests/package-layout.mjs`、`npm --prefix packages/<slug> test`、对应 load-test、`node scripts/pack-package.mjs ./packages/<slug> --dry-run`；涉及根清单或总览时同时跑根 `npm test`、`npm run load-test` 与根 `pack-package.mjs . --dry-run`。
+
+### 更新现有子包
+
+- **仅内部实现/缺陷修复（无可见交互、命令或架构变化）**：运行子包测试、load-test、受影响共享测试及 `node scripts/pack-package.mjs ./packages/<slug> --dry-run`，通过 `./scripts/release-package.sh` 联动发版。
+- **涉及可见 UI、命令、配置、定位或架构变化**：
+  1. 同步更新该包 `README.md`、`README.zh-CN.md`（保持精炼无啰嗦）、`package.json`（如 `description` 变化）、`docs/package-media-gallery.html`（Summary/Why）与根双语 README。
+  2. 若 TUI、浏览器页面或架构有变，先更新 `scripts/media/scenarios.mjs`（架构图同步改 `scripts/media/diagrams.mjs`），运行 `node scripts/capture-package-media.mjs <slug>`（若根总览视频引用其截图再执行 `node scripts/media/scenarios.mjs toolkit`），打开 `docs/package-media-gallery.html` 目视确认清晰度与脱敏无误。
+  3. 跑完子包与根包全量测试、load-test 及 `pack-package.mjs --dry-run` 后再提交与发布。
+
+### 下线/删除子包
+
+- 删除 `packages/<slug>/` 并清理 `package-lock.json`、根 `package.json`、本文件、根双语 README、`tests/package-layout.mjs`、`scripts/media/scenarios.mjs`、`scripts/capture-package-media.mjs` 及 `docs/package-media-gallery.html` 中的全部活动引用（历史 `CHANGELOG.md`、`docs/verification.md` 与历史 ADR 除外），再运行全量测试与所有剩余包的 `pack-package.mjs --dry-run`。
 
 ## 开发与验证
 
@@ -94,14 +115,13 @@ pi-toolkit/
 pi install npm:@maxiaochao/pi-toolkit
 ```
 
-完整工具包默认启用 cache-export、codex-edit、herdr-subagents、scheduler、background-tasks、worktree；要求 Pi 1.3.0 或更新版本。ACP、Claude Cage、Todo 和 OpenAI Account Pool 需单独安装。
+完整工具包默认启用 cache-export、codex-edit、herdr-subagents、scheduler、background-tasks、worktree；要求 Pi 1.3.0 或更新版本。ACP、Claude Cage 和 OpenAI Account Pool 需单独安装。
 
 按需单独安装：
 
 ```bash
 pi install npm:@maxiaochao/pi-acp
 pi install npm:@maxiaochao/pi-claude-cage
-pi install npm:@maxiaochao/pi-todo
 pi install npm:@maxiaochao/pi-cache-export
 pi install npm:@maxiaochao/pi-codex-edit
 pi install npm:@maxiaochao/pi-herdr-subagents
@@ -122,7 +142,7 @@ pi install npm:@maxiaochao/pi-worktree
 子包修改统一使用联动发布：
 
 ```bash
-./scripts/release-package.sh <acp|claude-cage|todo|cache-export|codex-edit|herdr-subagents|openai-account-pool|scheduler|background-tasks|worktree> <initial|patch|minor|major> "<note>" [主包 patch|minor|major]
+./scripts/release-package.sh <acp|claude-cage|cache-export|codex-edit|herdr-subagents|openai-account-pool|scheduler|background-tasks|worktree> <initial|patch|minor|major> "<note>" [主包 patch|minor|major]
 ```
 
 - 主包 tag 为 `vX.Y.Z`，是唯一发布触发器；`.github/workflows/publish.yml` 从同一 commit 解析可选子包并依次发布子包和主包。子包 tag `<slug>-vX.Y.Z` 只记录版本，不单独触发 workflow。
@@ -141,7 +161,6 @@ pi update --extensions                    # 更新所有已安装包
 pi update npm:@maxiaochao/pi-toolkit
 pi update npm:@maxiaochao/pi-acp
 pi update npm:@maxiaochao/pi-claude-cage
-pi update npm:@maxiaochao/pi-todo
 pi update npm:@maxiaochao/pi-cache-export
 pi update npm:@maxiaochao/pi-codex-edit
 pi update npm:@maxiaochao/pi-herdr-subagents

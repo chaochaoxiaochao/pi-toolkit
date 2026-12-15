@@ -1,7 +1,7 @@
 {
   "name": "@maxiaochao/pi-claude-cage",
   "version": "0.4.2",
-  "description": "Use a guest-local Claude Code provider through Claude Cage with host tools and preemptible Pi cache warming.",
+  "description": "Host-equivalent Claude Code inside Pi via Linux Cage VM + pi-claude-code: credentials stay in the VM while all host tools and 1h cache warming run natively.",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -11,7 +11,14 @@
   },
   "keywords": [
     "pi-package",
-    "claude-cage"
+    "pi-extension",
+    "pi-coding-agent",
+    "claude-cage",
+    "claude-code",
+    "anthropic",
+    "provider",
+    "sandbox",
+    "prompt-cache"
   ],
   "files": [
     "extensions",
@@ -20,10 +27,13 @@
     "tests",
     "docs",
     "README.md",
+    "README.zh-CN.md",
     "TESTING.md",
     "CHANGELOG.md"
   ],
   "pi": {
+    "image": "https://raw.githubusercontent.com/chaochaoxiaochao/pi-toolkit/main/packages/claude-cage/docs/architecture.png",
+    "video": "https://github.com/chaochaoxiaochao/pi-toolkit/raw/refs/heads/main/packages/claude-cage/docs/demo.mp4",
     "extensions": [
       "./extensions/claude-cage.ts"
     ]
@@ -43,5 +53,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "homepage": "https://github.com/chaochaoxiaochao/pi-toolkit/tree/main/packages/claude-cage#readme"
 }
