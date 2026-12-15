@@ -1,3 +1,7 @@
+## 2026-12-15 - v0.17.19
+
+- herdr-subagents v0.14.7: polish pi.dev metadata, bilingual README, and clean HiDPI demo video
+
 ## 2026-12-14 - v0.17.18
 
 - acp v0.1.1: Report the real context size, keep the idle AGY process open, and start Pi from the cached model catalog. Root postinstall registers the global AGENTS.md as an AGY rule.

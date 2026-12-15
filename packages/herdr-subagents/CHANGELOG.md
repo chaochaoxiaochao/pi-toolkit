@@ -1,3 +1,7 @@
+## 2026-12-15 - v0.14.7
+
+- polish pi.dev metadata, bilingual README, and clean HiDPI demo video
+
 ## 2026-12-14 - v0.14.6
 
 - support attempt-scoped ACP report bridge
