@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-15 - v0.5.1
+
+- polish pi.dev metadata, bilingual README, and HiDPI demo
+
 ## 2026-11-03 - v0.5.0
 
 - Support sibling creation, preserve active sessions and safely resolve force removal by Git registration
