@@ -1,6 +1,6 @@
 {
   "name": "@maxiaochao/pi-toolkit",
-  "version": "0.17.29",
+  "version": "0.17.30",
   "description": "Batteries-included Pi coding agent toolkit: visible Herdr subagents, background shells, apply_patch, cache diagnostics, /btw side chat, worktrees, Night Owl theme, and 7 skills.",
   "type": "module",
   "workspaces": [

@@ -1,3 +1,7 @@
+## 2026-12-15 - v0.17.30
+
+- acp v0.1.3: Deliver steering mid-turn, stop false overflow compaction, and switch Pi sessions into worktrees via enter_worktree
+
 ## 2026-12-15 - v0.17.29
 
 - worktree v0.5.2: Expose enter_worktree to Pi ACP so Antigravity sessions switch into worktrees
