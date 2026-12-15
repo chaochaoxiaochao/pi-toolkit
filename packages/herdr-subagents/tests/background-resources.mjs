@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { registerHerdrSubagents } from "../extensions/herdr-subagents.ts";
 import { findRunDirectory } from "../src/run-locator.ts";
@@ -38,12 +38,28 @@ const catalog = {
 	}],
 	packageSkills: [], prompts: [], themes: [], installFailures: [],
 };
+const providerExtensionPath = join(fixture.root, "provider-instructions.ts");
+const providerExtensionSymlink = join(fixture.root, "provider-instructions-link.ts");
+writeFileSync(providerExtensionPath, "export default function () {}\n");
+symlinkSync(providerExtensionPath, providerExtensionSymlink);
 const pi = {
 	on(name, handler) {
 		const list = handlers.get(name) ?? [];
 		list.push(handler);
 		handlers.set(name, list);
 		return () => {};
+	},
+	events: {
+		emit(name, payload) {
+			if (name === "provider-instructions:extension-request") {
+				payload.add("");
+				payload.add("   ");
+				payload.add(null);
+				payload.add(providerExtensionPath);
+				payload.add(providerExtensionPath);
+				payload.add(providerExtensionSymlink);
+			}
+		},
 	},
 	registerTool(tool) { tools.set(tool.name, tool); },
 	registerCommand() {},
@@ -105,6 +121,16 @@ try {
 	const startAgent = fixture.calls.find(([method]) => method === "startAgent");
 	assert.ok(startAgent[1].args.includes("--no-approve"));
 	assert.ok(startAgent[1].args.includes(skillDirectory));
+	const extensionPairs = startAgent[1].args.reduce((acc, arg, index, list) => {
+		if (arg === "--extension" && index + 1 < list.length) acc.push(list[index + 1]);
+		return acc;
+	}, []);
+	assert.equal(
+		extensionPairs.filter((value) => value === providerExtensionPath || value === providerExtensionSymlink).length,
+		1,
+		"provider-instructions extension must be forwarded once with --extension even when emitted via duplicate or symlink paths",
+	);
+	assert.equal(extensionPairs.includes(""), false, "blank extension paths must be ignored");
 	await waitFor(() => JSON.parse(readFileSync(join(recordDirectory, "run.json"), "utf8")).status === "completed", "background run completion");
 	const completion = await emit("turn_end", { outcome: "completed", entries: [] });
 	assert.equal(completion.entries[0].customType, "herdr-subagents-run");

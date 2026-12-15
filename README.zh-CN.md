@@ -8,7 +8,7 @@
 
 [pi.dev 商店页](https://pi.dev/packages/@maxiaochao/pi-toolkit) · [npm](https://www.npmjs.com/package/@maxiaochao/pi-toolkit) · [更新日志](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/CHANGELOG.md)
 
-开箱即用的 [Pi](https://pi.dev) 编码 Agent 发行版：一次安装默认启用 6 个核心子包、`/btw` 侧聊、OpenAI 12h 缓存、Night Owl 主题、消息边框、全局 `AGENTS.md` 与 7 个常用技能。
+开箱即用的 [Pi](https://pi.dev) 编码 Agent 发行版：一次安装默认启用 6 个核心子包、`/btw` 侧聊、OpenAI 12h 缓存、按模型家族补充指南、Night Owl 主题、消息边框、全局 `AGENTS.md` 与 7 个常用技能。
 
 Pi 默认设计极简；`pi-toolkit` 把可见多 Agent 分屏、Claude Code 风格后台 Shell、Codex `apply_patch`、缓存诊断、实时 Git Worktree 与日常技能打包为一个统一测试的发行版。
 
@@ -38,7 +38,8 @@ pi update npm:@maxiaochao/pi-toolkit   # 更新后重启 Pi
 
 | 目标路径 | 自动初始化内容 |
 |---|---|
-| `~/.pi/agent/AGENTS.md` | 同步内置全局行为准则（`global/AGENTS.md`） |
+| `~/.pi/agent/AGENTS.md` | 同步内置全局行为准则（`global/AGENTS.md`，更新时强制覆盖同步） |
+| `~/.pi/agent/providers/*.md` | 同步按模型家族划分的补充指南（`openai.md`、`anthropic.md`、`google.md`），按单次请求注入（更新时强制覆盖同步） |
 | `~/.pi/agent/settings.json` | 仅在尚未设置主题时写入 `"theme": "nightowl"` |
 | `~/.local/bin/pi-worktree` | 安装 `pi-worktree` CLI 及 bash 自动补全 |
 | `~/.gemini/config/rules.json` | 若存在 `~/.gemini/config`，自动将 `~/.pi/agent/AGENTS.md` 登记为 AGY 全局规则 |
@@ -105,7 +106,7 @@ pi update npm:@maxiaochao/pi-toolkit   # 更新后重启 Pi
     }
   }
   ```
-- **主包独有内置项：** `/btw` 只读侧聊（`read`/`grep`/`find`/`ls`，外部 ACP Agent 禁用）、Night Owl 主题（`themes/nightowl.json`）、用户消息边框与全局 `AGENTS.md`。
+- **主包独有内置项：** `/btw` 只读侧聊（`read`/`grep`/`find`/`ls`，外部 ACP Agent 禁用）、按模型家族请求期指令（`extensions/provider-instructions`，与 `/btw` 及 Herdr 子 Agent 共享）、Night Owl 主题（`themes/nightowl.json`）、用户消息边框与全局 `AGENTS.md`。
 - **可选扩展配置入口：** `pi-claude-cage` 使用 `~/.pi/agent/claude-cage.json`（见[配置文档](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/claude-cage/README.zh-CN.md)）；`pi-openai-account-pool` 通过 `/codex_pool` 管理账号池（见[使用文档](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/openai-account-pool/README.zh-CN.md)）；`pi-acp` 可选 `~/.pi/agent/acp.json`（见[配置文档](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/README.zh-CN.md)）。
 
 ## 内置技能（7 个）

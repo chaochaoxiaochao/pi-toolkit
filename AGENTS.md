@@ -12,6 +12,7 @@ pi-toolkit/
 ├── extensions/
 │   ├── btw/                     # 主包独有侧聊实现与测试
 │   ├── openai-cache-12h/        # 主包独有 OpenAI 12 小时缓存策略
+│   ├── provider-instructions/   # 主包独有按模型家族请求期附加指令
 │   └── user-message-box/        # 主包独有用户消息边框显示
 ├── packages/
 │   ├── acp/                     # 可选 Antigravity ACP Provider
@@ -27,7 +28,9 @@ pi-toolkit/
 │   └── toolkit-core/            # 私有共享源码包；随根包/子包 tarball 内嵌，不独立发布
 ├── skills/                      # 主包独有的通用 skills
 ├── themes/nightowl.json
-├── global/AGENTS.md             # 安装到 ~/.pi/agent/AGENTS.md 的权威源
+├── global/
+│   ├── AGENTS.md                # 安装到 ~/.pi/agent/AGENTS.md 的权威源
+│   └── providers/               # 安装到 ~/.pi/agent/providers/ 的分家族模型指南
 ├── scripts/release.sh           # 主包发布
 ├── scripts/release-package.sh   # 子包 + 主包同 commit 联动发布器
 └── .github/workflows/
@@ -36,11 +39,11 @@ pi-toolkit/
 
 ## 组织原则
 
-- `packages/*` 是子包功能实现的单一源码；根 manifest 直接加载默认启用子包的路径，不设置 wrapper。`extensions/` 只放主包独有功能，例如 BTW、用户消息框与 OpenAI 12 小时缓存策略。
+- `packages/*` 是子包功能实现的单一源码；根 manifest 直接加载默认启用子包的路径，不设置 wrapper。`extensions/` 只放主包独有功能，例如 BTW、用户消息框、按模型家族指令与 OpenAI 12 小时缓存策略。
 - `common/toolkit-core` 只放至少有两个真实调用方的稳定运行时机制。它不是 Pi package，不注册 Extension/Tool，不独立发布；公开包通过精确依赖和 `bundledDependencies` 内嵌，打包统一使用 `node scripts/pack-package.mjs`。
-- 主包 tarball 直接包含默认启用子包的运行源码，不依赖 npm 上的子包版本，因此主包与子包可以独立发版。默认启用 cache-export、codex-edit、herdr-subagents、scheduler、background-tasks、worktree，并加载主包独有的 BTW、用户消息框与 OpenAI 12 小时缓存策略；ACP、Claude Cage 与 OpenAI Account Pool 不在根 tarball 或默认 loadout 中。
+- 主包 tarball 直接包含默认启用子包的运行源码，不依赖 npm 上的子包版本，因此主包与子包可以独立发版。默认启用 cache-export、codex-edit、herdr-subagents、scheduler、background-tasks、worktree，并加载主包独有的 BTW、用户消息框、按模型家族指令与 OpenAI 12 小时缓存策略；ACP、Claude Cage 与 OpenAI Account Pool 不在根 tarball 或默认 loadout 中。
 - 用户在完整工具包和已内嵌的独立子包之间二选一；同时安装可能重复注册 extension、skill 或 bin。ACP、Claude Cage 与 OpenAI Account Pool 是例外，三者都不内嵌，可以与完整工具包一起安装。
-- BTW、用户消息框与 OpenAI 12 小时缓存策略保留在主包，不发布子包。
+- BTW、用户消息框、按模型家族指令与 OpenAI 12 小时缓存策略保留在主包，不发布子包。
 - 每个子包必须包含 `package.json`、`README.md`、`README.zh-CN.md`、`TESTING.md`、`CHANGELOG.md`、确定性测试，以及适合该包的加载或集成检查。
 - 主包与每个子包 `package.json` 必须声明绝对 HTTPS 的 `homepage`、`pi.image` 与 `pi.video`（指向 `docs/demo.mp4`），README 不使用会在 `pi.dev` 404 或打开纯文本的相对 `.md` 链接。除 Herdr Subagents 外，每个子包包含真实 Pi TUI 或真实浏览器录制的 2x HiDPI `docs/screenshot.png`、High-Profile H.264 `docs/demo.mp4` 和 `docs/demo.gif`；Herdr Subagents 包含裁剪脱敏后的 `docs/screenshot.png`、`docs/demo.mp4` 和完整的 `docs/demo.webm`，README 通过 GitHub attachment URL 直接显示视频，不保留 GIF。执行 `node scripts/capture-package-media.mjs` 统一重生成媒体并进入 tarball。
 
@@ -98,14 +101,15 @@ pi-toolkit/
 - `skills/tapd/` 由本仓库独立维护，不使用 `tapd skill init` 的生成结果覆盖；主文件保留工作流与跨版本契约，附件等分支细节放在 `references/`，主文件内嵌常用读写命令，低频功能、写操作参数和版本差异查运行时 `tapd --help` 及逐层子命令帮助。
 - `web-browser` 改动后检查全部 `scripts/*.js` 语法、实际启动隔离浏览器并完成导航/求值，再检查 tarball。
 
-## 两层 AGENTS
+## 全局与项目指令
 
 | 文件 | 范围 | 安装方式 |
 |---|---|---|
-| `global/AGENTS.md` | 所有项目的个人行为准则 | 主包 postinstall 复制到 `~/.pi/agent/AGENTS.md`；存在 `~/.gemini/config` 时登记到 AGY 的 `rules.json` |
+| `global/AGENTS.md` | 所有项目的个人行为准则 | 主包 postinstall 强制同步覆盖到 `~/.pi/agent/AGENTS.md`（尊重 `PI_CODING_AGENT_DIR`）；存在 `~/.gemini/config` 时登记到 AGY 的 `rules.json` |
+| `global/providers/*.md` | 按模型家族（OpenAI / Anthropic / Google）请求期附加的补充指南 | 主包 postinstall 强制同步覆盖到 `~/.pi/agent/providers/`（尊重 `PI_CODING_AGENT_DIR`）；由 `provider-instructions` 按实际模型注入，不登记到 AGY |
 | 根 `AGENTS.md` | 本仓库开发与发布 | Pi 在仓库中自动发现 |
 
-修改 `global/AGENTS.md` 后可运行 `bash scripts/install.sh` 同步本机。
+修改 `global/AGENTS.md` 或 `global/providers/*.md` 后可运行 `bash scripts/install.sh` 同步本机。
 
 ## 安装模型
 

@@ -8,7 +8,7 @@
 
 [pi.dev package](https://pi.dev/packages/@maxiaochao/pi-toolkit) · [npm](https://www.npmjs.com/package/@maxiaochao/pi-toolkit) · [Changelog](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/CHANGELOG.md)
 
-Batteries-included [Pi](https://pi.dev) coding-agent distribution: one install enables 6 core packages, `/btw` side chat, OpenAI 12h prompt cache, Night Owl theme, bordered user prompts, global `AGENTS.md`, and 7 workflow skills.
+Batteries-included [Pi](https://pi.dev) coding-agent distribution: one install enables 6 core packages, `/btw` side chat, OpenAI 12h prompt cache, per-family provider guidance, Night Owl theme, bordered user prompts, global `AGENTS.md`, and 7 workflow skills.
 
 Pi ships minimal by design. `pi-toolkit` assembles visible multi-agent panes, Claude Code–style background shells, Codex `apply_patch`, cache diagnostics, live Git worktrees, and everyday skills into one tested package.
 
@@ -34,11 +34,12 @@ pi update npm:@maxiaochao/pi-toolkit   # restart Pi after updating
 
 ### What happens on first install
 
-`postinstall` configures four host defaults automatically without overwriting your existing theme:
+`postinstall` configures these host defaults automatically without overwriting your existing theme:
 
 | Target | What `pi-toolkit` sets up |
 |---|---|
-| `~/.pi/agent/AGENTS.md` | Syncs the bundled global agent instructions (`global/AGENTS.md`) |
+| `~/.pi/agent/AGENTS.md` | Syncs the bundled global agent instructions (`global/AGENTS.md`; overwritten on update) |
+| `~/.pi/agent/providers/*.md` | Syncs per-family model guidance (`openai.md`, `anthropic.md`, `google.md`) applied per request (overwritten on update) |
 | `~/.pi/agent/settings.json` | Sets `"theme": "nightowl"` only if no theme is configured yet |
 | `~/.local/bin/pi-worktree` | Installs the `pi-worktree` CLI and bash completion |
 | `~/.gemini/config/rules.json` | Registers `~/.pi/agent/AGENTS.md` for AGY if `~/.gemini/config` exists |
@@ -107,7 +108,7 @@ Everything works with zero setup; customize only what you need:
     }
   }
   ```
-- **Toolkit-only built-ins:** `/btw` read-only overlay (`read`/`grep`/`find`/`ls`, disabled on external ACP agents), Night Owl theme (`themes/nightowl.json`), bordered user prompt box, and global `AGENTS.md`.
+- **Toolkit-only built-ins:** `/btw` read-only overlay (`read`/`grep`/`find`/`ls`, disabled on external ACP agents), per-family provider instructions (`extensions/provider-instructions`, applied per request and shared with `/btw` and Herdr children), Night Owl theme (`themes/nightowl.json`), bordered user prompt box, and global `AGENTS.md`.
 - **Optional companion configs:** `~/.pi/agent/claude-cage.json` for `pi-claude-cage` ([setup guide](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/claude-cage/README.md)); `/codex_pool` for `pi-openai-account-pool` ([pool guide](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/openai-account-pool/README.md)); optional `~/.pi/agent/acp.json` for `pi-acp` ([ACP guide](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/README.md)).
 
 ## Bundled Skills

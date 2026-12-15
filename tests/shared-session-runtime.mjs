@@ -33,6 +33,7 @@ const pi = {
 	},
 	registerCommand() {},
 	registerShortcut() {},
+	events: { emit() {} },
 	sendMessage(message, options) { messages.push({ message, options }); },
 };
 const herdr = {

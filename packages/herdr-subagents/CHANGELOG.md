@@ -1,3 +1,7 @@
+## Unreleased
+
+- Forward parent extensions answering `provider-instructions:extension-request` on `pi.events` into child Pi launches so subagents share per-provider request instructions without hardcoding the extension.
+
 ## 2026-12-15 - v0.14.7
 
 - polish pi.dev metadata, bilingual README, and clean HiDPI demo video

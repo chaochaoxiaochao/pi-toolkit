@@ -71,7 +71,7 @@ The parent Pi installation is the sole resource authority—children receive abs
 - `extensions`: individual enabled units (`<package-name>:<extension-id>` or bare standalone ID).
 - `skills`: effective parent skill names (e.g., `web-browser`).
 
-Selectors reject `npm:`, `git:`, URLs, versions, and filesystem paths; disabled or ambiguous selectors fail before creating a pane. Children inherit parent trust (`--approve` / `--no-approve`). Inspect resolved loadouts with `/herdr-subagents agents`.
+Selectors reject `npm:`, `git:`, URLs, versions, and filesystem paths; disabled or ambiguous selectors fail before creating a pane. Inspect configured Persona loadouts with `/herdr-subagents agents`. Children also inherit parent trust (`--approve` / `--no-approve`) and any parent extension that answers `provider-instructions:extension-request` on `pi.events`.
 
 ## Testing & Architecture
 

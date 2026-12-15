@@ -27,6 +27,16 @@ function liveSkillReferences(pi: ExtensionAPI): Array<{ name: string; path: stri
 	return skills;
 }
 
+function childDefaultExtensions(pi: ExtensionAPI): string[] {
+	const paths = new Set<string>();
+	pi.events.emit("provider-instructions:extension-request", {
+		add: (path: unknown) => {
+			if (typeof path === "string" && path.trim()) paths.add(path.trim());
+		},
+	});
+	return [...paths];
+}
+
 function statusVisual(status: string): { color: "success" | "warning" | "error" | "accent"; glyph: string } {
 	if (status === "completed") return { color: "success", glyph: "✓" };
 	if (status === "blocked") return { color: "warning", glyph: "?" };
@@ -365,6 +375,7 @@ export function registerHerdrSubagents(pi: ExtensionAPI, dependencies: HerdrSuba
 							runId,
 							discoverParentResources: dependencies.discoverParentResources,
 							getLiveSkills: () => liveSkillReferences(pi),
+							defaultExtensions: childDefaultExtensions(pi),
 						});
 						fleet.sync(result.details);
 						completed = true;

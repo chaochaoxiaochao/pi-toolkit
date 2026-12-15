@@ -76,7 +76,7 @@ The former monolithic legacy suite encoded removed contracts: background queues,
 
 Current coverage is in focused suites:
 
-- `background-resources.mjs`: registered background execution with parent live Skills, untrusted project propagation, durable loadout records, and cancellation during asynchronous resource discovery before any run is accepted or persisted.
+- `background-resources.mjs`: registered background execution with parent live Skills, untrusted project propagation, durable loadout records, `provider-instructions:extension-request` forwarding and symlink/duplicate deduplication, and cancellation during asynchronous resource discovery before any run is accepted or persisted.
 - `core-state-machine.mjs`: required Personas, serial/read-only parallel work, transport recovery, report/exit completion, cancellation, immutable terminal tasks, tool exposure and startup isolation.
 - `live-agent.mjs`: a live silent child that accepted the prompt keeps waiting after prompt acknowledgement failure; a delivery failure without an accepted attempt fails with the Herdr cause instead of waiting forever; a final Provider error surfaces `waiting_interaction` and returns to `working` after child steering; an explicit report completes it, explicit process exit without a report fails it, and explicit cancellation ends the wait. Event gates advance these cases without fixed sleeps.
 - `fleet.mjs`: retained Fleet keyboard selection, usage accounting, elapsed-time compatibility, widths/colours, watcher cleanup and stale-update regressions from the old monolith.

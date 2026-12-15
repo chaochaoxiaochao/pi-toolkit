@@ -1,3 +1,8 @@
+## Unreleased
+
+- Add `provider-instructions` root extension and `global/providers/{openai,anthropic,google}.md` guidance, injecting model-family instructions per request without persisting them to session history, shared with `/btw` and Herdr Subagents children.
+- Refine `global/AGENTS.md` guidance for safe next steps, evidence-based revisiting of established facts, and explicit reporting of unrun verification checks.
+
 ## 2026-12-15 - v0.17.31
 
 - worktree v0.5.3: Retry provider availability once when Pi falls back during a worktree switch

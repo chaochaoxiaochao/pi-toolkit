@@ -70,7 +70,7 @@ console.log("PASS durable run cancellation respects selected run and parent owne
 		isIdle: () => true,
 		ui: { setWidget() {}, notify() {} },
 	};
-	registerHerdrSubagents({ on: (name, handler) => addHandler(events, name, handler), registerTool: (tool) => tools.set(tool.name, tool), registerCommand() {}, sendMessage() {} }, {
+	registerHerdrSubagents({ on: (name, handler) => addHandler(events, name, handler), events: { emit() {} }, registerTool: (tool) => tools.set(tool.name, tool), registerCommand() {}, sendMessage() {} }, {
 		herdr: f.herdr, isEditor: () => false, configurationCwd: f.root,
 		configurationPaths: { globalConfig: join(f.root, "absent-global.json"), projectConfig: join(f.root, "absent-project.json"), globalAgents: join(f.root, "absent-global-agents"), projectAgents: join(f.root, "absent-project-agents") },
 	});

@@ -2,8 +2,11 @@ import {
 	buildSessionContext,
 	createAgentSession,
 	createExtensionRuntime,
+	DefaultResourceLoader,
+	getAgentDir,
 	getMarkdownTheme,
 	SessionManager,
+	SettingsManager,
 	type AgentSession,
 	type AgentSessionEvent,
 	type ExtensionAPI,
@@ -83,8 +86,23 @@ type ToolCallInfo = {
 // the side prompt against the parent's leading system message and appends only the
 // changed sections, so the shared prefix stays cacheable and the parent prompt is not
 // sent a second time.
-function createBtwResourceLoader(ctx: ExtensionCommandContext): ResourceLoader {
-	const extensionsResult = { extensions: [], errors: [], runtime: createExtensionRuntime() };
+async function createBtwResourceLoader(pi: ExtensionAPI, ctx: ExtensionCommandContext): Promise<ResourceLoader> {
+	const paths = new Set<string>();
+	pi.events.emit("provider-instructions:extension-request", {
+		add: (path: unknown) => {
+			if (typeof path === "string" && path.trim()) paths.add(path.trim());
+		},
+	});
+	let extensionsResult: ReturnType<ResourceLoader["getExtensions"]> = { extensions: [], errors: [], runtime: createExtensionRuntime() };
+	if (paths.size) {
+		const loader = new DefaultResourceLoader({
+			cwd: ctx.cwd, agentDir: getAgentDir(), settingsManager: SettingsManager.inMemory(), additionalExtensionPaths: [...paths],
+			noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
+		});
+		await loader.reload();
+		extensionsResult = loader.getExtensions();
+		if (extensionsResult.errors.length) throw new Error(`Could not load BTW provider instructions: ${extensionsResult.errors[0].error}`);
+	}
 	const options = ctx.getSystemPromptOptions();
 	const appendSystemPrompt = [options.appendSystemPrompt, BTW_SYSTEM_PROMPT].filter((text): text is string => !!text);
 
@@ -637,7 +655,7 @@ export default function (pi: ExtensionAPI) {
 			modelRuntime: getParentModelRuntime(ctx),
 			thinkingLevel: pi.getThinkingLevel() as SessionThinkingLevel,
 			tools: BTW_TOOLS,
-			resourceLoader: createBtwResourceLoader(ctx),
+			resourceLoader: await createBtwResourceLoader(pi, ctx),
 		});
 
 		const unsubscribe = session.subscribe((event: AgentSessionEvent) => {
@@ -882,12 +900,12 @@ export default function (pi: ExtensionAPI) {
 		}
 	}
 
-	async function runBtwPrompt(ctx: ExtensionCommandContext, question: string): Promise<void> {
+	async function runBtwPrompt(ctx: ExtensionCommandContext, question: string): Promise<boolean> {
 		const model = ctx.model;
 		if (!model) {
 			setOverlayStatus("No active model selected.");
 			notify(ctx, "No active model selected.", "error");
-			return;
+			return false;
 		}
 
 		const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
@@ -895,19 +913,27 @@ export default function (pi: ExtensionAPI) {
 			const message = auth.error;
 			setOverlayStatus(message);
 			notify(ctx, message, "error");
-			return;
+			return false;
 		}
 
 		if (sideBusy) {
 			notify(ctx, "BTW is still processing the previous message.", "warning");
-			return;
+			return false;
 		}
 
 		overlayRuntime?.scrollToEnd?.();
-		const side = await ensureSideSession(ctx);
+		let side: SideSessionRuntime | null;
+		try {
+			side = await ensureSideSession(ctx);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			setOverlayStatus("BTW request failed.");
+			notify(ctx, message, "error");
+			return false;
+		}
 		if (!side) {
 			notify(ctx, "Unable to create BTW side session.", "error");
-			return;
+			return false;
 		}
 
 		sideBusy = true;
@@ -954,6 +980,7 @@ export default function (pi: ExtensionAPI) {
 			sideBusy = false;
 			syncOverlay();
 		}
+		return true;
 	}
 
 	async function submitFromOverlay(ctx: ExtensionCommandContext, rawValue: string): Promise<void> {
@@ -964,7 +991,10 @@ export default function (pi: ExtensionAPI) {
 		}
 
 		setOverlayDraft("");
-		await runBtwPrompt(ctx, question);
+		const started = await runBtwPrompt(ctx, question);
+		if (!started && !overlayDraft) {
+			setOverlayDraft(rawValue);
+		}
 	}
 
 	pi.registerCommand("btw", {

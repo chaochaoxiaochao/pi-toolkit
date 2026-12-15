@@ -100,6 +100,7 @@ for (const [slug, name, extension, bundled] of children) {
 
 assert.deepEqual(root.pi.extensions, [
   "./extensions/openai-cache-12h/index.ts",
+  "./extensions/provider-instructions/index.ts",
   "./packages/cache-export/extensions/cache-export.ts",
   "./extensions/btw/index.ts",
   "./extensions/user-message-box/index.ts",
@@ -111,11 +112,19 @@ assert.deepEqual(root.pi.extensions, [
 ]);
 assert.equal(existsSync("extensions/openai-cache-12h/index.ts"), true);
 assert.equal(existsSync("extensions/openai-cache-12h/tests/cache-policy.mjs"), true);
+assert.equal(existsSync("extensions/provider-instructions/index.ts"), true);
+assert.equal(existsSync("extensions/provider-instructions/tests/provider-instructions.mjs"), true);
+assert.equal(root.files.includes("global/providers"), true);
+for (const family of ["openai", "anthropic", "google"]) {
+  assert.equal(existsSync(`global/providers/${family}.md`), true);
+}
 assert.equal(existsSync("extensions/user-message-box/index.ts"), true);
 assert.equal(existsSync("extensions/user-message-box/tests/user-message-box.mjs"), true);
 for (const script of ["test", "test:root", "load-test", "load-test:root"]) {
   assert.match(root.scripts[script], /extensions\/openai-cache-12h/);
+  assert.match(root.scripts[script], /extensions\/provider-instructions/);
 }
+execFileSync("bash", ["-n", "scripts/install.sh"]);
 assert.equal(root.scripts["load-test"].includes("./packages/background-tasks/extensions/background-tasks.ts"), true);
 assert.equal(root.peerDependencies["@earendil-works/pi-coding-agent"], ">=1.3.0");
 assert.equal(root.pi.skills.includes("./packages/worktree/skills"), true);

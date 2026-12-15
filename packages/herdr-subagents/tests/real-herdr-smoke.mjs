@@ -234,6 +234,7 @@ async function runBackgroundCase() {
 		},
 		registerTool(tool) { tools.set(tool.name, tool); },
 		registerCommand() {},
+		events: { emit() {} },
 		getCommands() { return []; },
 		sendMessage(message, options) { messages.push({ message, options }); },
 	};

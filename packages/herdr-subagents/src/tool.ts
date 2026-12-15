@@ -1,3 +1,5 @@
+import { realpathSync } from "node:fs";
+import { resolve } from "node:path";
 import { CliHerdrAutomation, type HerdrAutomation } from "./herdr.ts";
 import { loadSubagentConfiguration, type ConfigurationPaths, type EffectivePersona, type SubagentConfiguration } from "./config.ts";
 import { runHerdrSubagentsBatch, type BatchResult, type BatchTask } from "./batch-runner.ts";
@@ -66,6 +68,7 @@ export interface HerdrSubagentsToolDependencies {
 	}>;
 	discoverParentResources?: (options: DiscoverParentResourcesOptions) => Promise<ParentResourceCatalog>;
 	getLiveSkills?: () => LiveSkillReference[];
+	defaultExtensions?: string[];
 }
 
 export type HerdrSubagentsBatchDetails = BatchResult & { prompts: string[] };
@@ -172,6 +175,23 @@ const actionHandlers = {
 	},
 } satisfies Record<keyof typeof HERDR_ACTIONS, ActionHandler>;
 
+function uniquePaths(paths: string[]): string[] {
+	const seen = new Set<string>();
+	const result: string[] = [];
+	for (const path of paths) {
+		let key: string;
+		try {
+			key = realpathSync(path);
+		} catch {
+			key = resolve(path);
+		}
+		if (seen.has(key)) continue;
+		seen.add(key);
+		result.push(path);
+	}
+	return result;
+}
+
 async function executeBatch({ params, signal, onUpdate, ctx, dependencies, discovery }: ToolExecutionContext): Promise<ToolResponse> {
 	const tasks = params.tasks as HerdrSubagentsTaskParams[];
 	const projectTrusted = ctx.isProjectTrusted?.() ?? true;
@@ -225,7 +245,7 @@ async function executeBatch({ params, signal, onUpdate, ctx, dependencies, disco
 			thinking: task.thinking?.trim() ?? persona.thinking ?? (persona.modelSource === "parent session" && !task.model ? ctx.thinkingLevel : undefined),
 			tools: persona.tools,
 			skills: loadout.skills.map((resource) => resource.path),
-			extensions: loadout.extensions.map((resource) => resource.path),
+			extensions: uniquePaths([...loadout.extensions.map((resource) => resource.path), ...(dependencies.defaultExtensions ?? [])]),
 			promptTemplates: loadout.prompts.map((resource) => resource.path),
 			themes: loadout.themes.map((resource) => resource.path),
 			loadout,

@@ -71,7 +71,7 @@ pi update npm:@maxiaochao/pi-herdr-subagents
 - `extensions`：单个已启用扩展（`<package-name>:<extension-id>` 或独立 ID）。
 - `skills`：父 Pi 已生效的技能名（如 `web-browser`）。
 
-选择器拒绝 `npm:`、`git:`、URL、版本号与文件路径；禁用或歧义选择器在创建分屏前失败。子 Agent 继承父级信任决策（`--approve` / `--no-approve`），可通过 `/herdr-subagents agents` 查看最终装载清单。
+选择器拒绝 `npm:`、`git:`、URL、版本号与文件路径；禁用或歧义选择器在创建分屏前失败。可通过 `/herdr-subagents agents` 查看已配置的 Persona 装载清单。子 Agent 还会继承父级信任决策（`--approve` / `--no-approve`），并自动附带响应 `pi.events` 上 `provider-instructions:extension-request` 的父级扩展。
 
 ## 测试与架构
 

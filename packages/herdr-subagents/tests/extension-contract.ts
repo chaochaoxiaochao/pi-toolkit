@@ -53,6 +53,7 @@ function harness(execute: (...args: any[]) => Promise<any>, executeControl?: (..
 			if (definition.name === "herdr_subagents_control") controlTool = definition;
 		},
 		registerCommand(name: string) { commands.push(name); },
+		events: { emit() {} },
 		sendMessage(message: unknown) { messages.push(message); },
 	} as never, {
 		herdr: { async focusPane(paneId: string) { focused.resolve(paneId); } } as never,

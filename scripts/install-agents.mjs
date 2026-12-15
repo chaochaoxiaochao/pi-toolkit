@@ -1,6 +1,6 @@
-// postinstall hook: sync the bundled global AGENTS.md and seed the default theme
-// without overriding a theme the user has already selected.
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+// postinstall hook: sync the bundled global AGENTS.md, per-provider guidance,
+// and seed the default theme without overriding a theme the user has already selected.
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,15 +9,56 @@ import { registerAgyRules } from "./agy-rules.mjs";
 
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-const agentDir = join(homedir(), ".pi", "agent");
-const bundled = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "global", "AGENTS.md"), "utf8");
+function resolveAgentDir() {
+  const configured = process.env.PI_CODING_AGENT_DIR?.trim();
+  if (!configured) return join(homedir(), ".pi", "agent");
+  if (configured === "~") return homedir();
+  if (configured.startsWith("~/")) return join(homedir(), configured.slice(2));
+  return configured;
+}
+
+function syncManagedFile(target, content, label) {
+  let stat = null;
+  try {
+    stat = lstatSync(target);
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+  if (stat?.isSymbolicLink()) {
+    unlinkSync(target);
+  } else if (stat && readFileSync(target, "utf8") === content) {
+    return false;
+  }
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, content, "utf8");
+  console.log(`[pi-toolkit] ${label} synced ->`, target);
+  return true;
+}
+
+const agentDir = resolveAgentDir();
+const bundled = readFileSync(join(packageRoot, "global", "AGENTS.md"), "utf8");
 const agentsTarget = join(agentDir, "AGENTS.md");
 const settingsTarget = join(agentDir, "settings.json");
 
-if (!existsSync(agentsTarget) || readFileSync(agentsTarget, "utf8") !== bundled) {
-  mkdirSync(dirname(agentsTarget), { recursive: true });
-  writeFileSync(agentsTarget, bundled, "utf8");
-  console.log("[pi-toolkit] global AGENTS.md synced ->", agentsTarget);
+try {
+  syncManagedFile(agentsTarget, bundled, "global AGENTS.md");
+} catch (error) {
+  console.warn("[pi-toolkit] could not sync global AGENTS.md:", error instanceof Error ? error.message : String(error));
+}
+
+try {
+  const providersSource = join(packageRoot, "global", "providers");
+  const files = readdirSync(providersSource, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+    .map((entry) => entry.name)
+    .sort();
+  for (const file of files) {
+    const content = readFileSync(join(providersSource, file), "utf8");
+    const target = join(agentDir, "providers", file);
+    syncManagedFile(target, content, "provider instructions");
+  }
+} catch (error) {
+  console.warn("[pi-toolkit] could not sync provider instructions:", error instanceof Error ? error.message : String(error));
 }
 
 function writeSettings(settings) {
