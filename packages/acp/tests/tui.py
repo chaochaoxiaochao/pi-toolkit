@@ -1,6 +1,7 @@
 """Exercise real Pi TUI streaming and replay with an offline ACP child."""
 import json
 import os
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
@@ -9,6 +10,14 @@ import pexpect
 import pyte
 
 ROOT = Path(__file__).resolve().parents[1]
+# Pi 1.10 can resolve the model before an extension provider's catalog and auth are published, at startup
+# and again after /reload re-registers the provider (earendil-works/pi#8810). Retry a run once only for that
+# failure; every other failure still fails.
+STARTUP_RACE = re.compile(r'Model "[^"]+" not found|No models available|No API key found for the selected model')
+
+
+class StartupRace(Exception):
+    pass
 
 
 def capture(directory, resume):
@@ -28,14 +37,26 @@ def capture(directory, resume):
                 terminal.feed(pi.read_nonblocking(65536, timeout=0.25))
             except pexpect.TIMEOUT:
                 continue
+            except pexpect.EOF:
+                text = ' '.join('\n'.join(screen.display).split())
+                if STARTUP_RACE.search(text):
+                    raise StartupRace(text[-300:])
+                raise
             text = '\n'.join(row.rstrip() for row in screen.display)
             if text.count(marker) >= count and 'Startup is still in progress' not in text:
                 return text
+        text = ' '.join('\n'.join(screen.display).split())
+        if STARTUP_RACE.search(text):
+            raise StartupRace(text[-300:])
         raise AssertionError((marker, [row.rstrip() for row in screen.display if row.strip()]))
 
     try:
         if not resume:
             until('[Extensions]')
+        startup = '\n'.join(screen.display)
+        if STARTUP_RACE.search(' '.join(startup.split())) and 'Inspecting' not in startup:
+            raise StartupRace(' '.join(startup.split())[-300:])
+        if not resume:
             while True:
                 try:
                     terminal.feed(pi.read_nonblocking(65536, timeout=0.35))
@@ -94,8 +115,15 @@ def capture(directory, resume):
 with TemporaryDirectory(prefix='pi-acp-tui-') as tmp:
     root = Path(tmp)
     (root / 'acp.json').write_text(json.dumps({'agents': {'agy': {'command': str(ROOT / 'tests/fixture.mjs')}}}))
-    collapsed, expanded = capture(root, False)
-    replay, details = capture(root, True)
+    def attempt(resume):
+        try:
+            return capture(root, resume)
+        except StartupRace as race:
+            print(f'retried after Pi startup race (earendil-works/pi#8810): {race}')
+            return capture(root, resume)
+
+    collapsed, expanded = attempt(False)
+    replay, details = attempt(True)
     assert replay == collapsed and details == expanded
     if dest := os.getenv('ACP_CAPTURE_MEDIA'):
         Path(dest).write_text(json.dumps([collapsed.split('The test script')[0], collapsed, expanded]))
