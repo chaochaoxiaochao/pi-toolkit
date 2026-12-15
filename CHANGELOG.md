@@ -1,3 +1,7 @@
+## 2026-12-15 - v0.17.28
+
+- polish root README with first-run setup, quick start, and configuration
+
 ## 2026-12-15 - v0.17.27
 
 - worktree v0.5.1: polish pi.dev metadata, bilingual README, and HiDPI demo
