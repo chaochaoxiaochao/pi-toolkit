@@ -13,6 +13,7 @@
 - `create` 从主 checkout、linked worktree 或子目录的当前 HEAD 创建主 checkout 下的 `.worktrees/<name>` 并记录 base；覆盖显式 --base、detached HEAD、原目录脏文件不迁移。
 - `create --json` 覆盖 created、reused、already-active、dirty 和非法名称安全失败。
 - `/worktree start` 把历史 fork 到 cwd 正确的新 session，再调用 `switchSession`。
+- 切换后仅在原服务商和模型均匹配时自动续跑。回退时由新会话刷新原服务商一次并恢复模型；模型缺失、刷新失败、选择失败或用户另选模型时停止续跑并提示 `/model`。
 - `already-active`（含子目录）不终止 Agent、不 fork、不排队切换，保持原 session。
 - `enter_worktree` 串行创建或复用目标，在 `agent_settled` 后触发内部命令，并 fork 当前 session 后调用 `switchSession`。
 - `worktree:acp-request` 交出同一个工具定义：调用时转发 `--base`、通知 Pi ACP 已排队切换、与进行中的切换互斥，之后由同一流程完成切换；`already-active` 不通知、不排队。

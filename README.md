@@ -49,7 +49,7 @@ Try these right after installing (no extra config required):
 
 ```text
 /btw What does this function return?       # Read-only side chat sharing the main prompt cache
-/worktree start feat/login                 # Fork & switch the live session into a Git worktree
+/worktree start feat-login                 # Switch worktrees; auto-continue only on the original model
 /cache_export --open                       # Export & open the offline HTML prompt-cache dashboard
 /schedule add 5m Check CI status           # Session-scoped recurring prompt (clears on exit)
 /herdr-subagents active                    # Inspect live subagent panes (Alt+P returns to parent)

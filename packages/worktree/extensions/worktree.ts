@@ -8,6 +8,36 @@ const CLI_PATH = fileURLToPath(new URL("../bin/pi-worktree", import.meta.url));
 const PENDING_SWITCH_ARGUMENT = "__enter_worktree_pending__";
 const ACP_REQUEST_EVENT = "worktree:acp-request";
 const TOOL_NAME = "enter_worktree";
+// Pi reloads extensions on switch. Only the replacement's API can set its model;
+// withSession exposes the new session manager and registry, but not setModel.
+const settersKey = Symbol.for("@maxiaochao/pi-worktree.modelSetters");
+type ModelSetters = WeakMap<ExtensionContext["sessionManager"], ExtensionAPI["setModel"]>;
+const modelSetters: ModelSetters = (globalThis as typeof globalThis & {
+  [settersKey]?: ModelSetters;
+})[settersKey] ??= new WeakMap();
+
+function matchesModel(ctx: ExtensionContext, expected: ExtensionContext["model"]) {
+  return ctx.model?.provider === expected?.provider && ctx.model?.id === expected?.id;
+}
+
+async function restoreModel(ctx: ExtensionContext, expected: NonNullable<ExtensionContext["model"]>) {
+  const setModel = modelSetters.get(ctx.sessionManager);
+  if (!setModel) return false;
+  const initial = ctx.model;
+  try {
+    // Pi #8810: resume can see a stale auth snapshot even with a populated catalog.
+    const { aborted, errors } = await ctx.modelRegistry.refresh({
+      providers: [expected.provider], allowNetwork: false, signal: AbortSignal.timeout(10_000),
+    });
+    if (matchesModel(ctx, expected)) return true;
+    if (aborted || errors.has(expected.provider) || !matchesModel(ctx, initial)) return false;
+    const model = ctx.modelRegistry.find(expected.provider, expected.id);
+    return !!model && await setModel(model) && matchesModel(ctx, expected);
+  } catch {
+    return false;
+  }
+}
+
 const TOOL_DESCRIPTION =
   "Create or reuse an isolated git worktree from the current checkout. Call this tool alone. If a switch is scheduled, stop repository work until the conversation moves there automatically; if already active, continue in the current session.";
 const TOOL_PARAMETERS = Type.Object({
@@ -102,6 +132,10 @@ async function createWorktree(
 }
 
 export default function worktreeExtension(pi: ExtensionAPI) {
+  pi.on("session_start", (_event, ctx) => {
+    modelSetters.set(ctx.sessionManager, model => pi.setModel(model));
+  });
+
   let pendingSwitch: WorktreeCreateResult | undefined;
   let pendingDispatchScheduled = false;
   let transitionReserved = false;
@@ -178,9 +212,18 @@ export default function worktreeExtension(pi: ExtensionAPI) {
       // Do not catch replacement errors here: switchSession may already have
       // invalidated this command context, so Pi must report such failures.
       let switched: { cancelled: boolean };
+      const expected = ctx.model;
       try {
         switched = await ctx.switchSession(targetSessionFile, {
           withSession: async (next) => {
+            if (!expected || !matchesModel(next, expected)) {
+              const name = expected ? `${expected.provider}/${expected.id}` : "原模型";
+              if (!expected || !await restoreModel(next, expected)) {
+                next.ui.notify(`已进入 worktree：${created.path}。无法恢复 ${name}，已暂停自动续跑。请用 /model 选择模型后继续。`, "warning");
+                return;
+              }
+              next.ui.notify(`已恢复原模型：${name}`, "info");
+            }
             const dirtyNote = created.dirty ? "（已有未提交改动）" : "";
             await next.sendMessage({
               customType: "worktree-switch",

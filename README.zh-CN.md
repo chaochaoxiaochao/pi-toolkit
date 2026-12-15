@@ -49,7 +49,7 @@ pi update npm:@maxiaochao/pi-toolkit   # 更新后重启 Pi
 
 ```text
 /btw 这个函数在什么条件下返回 null？       # 复用主会话 Prompt Cache 的只读侧聊
-/worktree start feat/login                 # 保留当前会话上下文，直接切换至隔离 Git Worktree
+/worktree start feat-login                 # 保留上下文切换 worktree，仅用原模型自动续跑
 /cache_export --open                       # 导出并打开离线 HTML 缓存命中率看板
 /schedule add 5m 检查 CI 构建状态           # 会话级定时跟进（退出自动清理）
 /herdr-subagents active                    # 查看并发子 Agent 分屏（子 pane 按 Alt+P 返回父会话）

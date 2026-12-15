@@ -64,8 +64,16 @@ async function fixture({ cancelled = false, switchError, customSessionDir = true
   extension(pi);
 
   let switchedTo;
+  const model = { provider: "agy", id: "gemini-4-neon" };
+  const next = {
+    model: { ...model },
+    sessionManager: {},
+    async sendMessage(message, options) { sessionMessages.push({ message, options }); },
+  };
+  const replacement = { ...pi, async setModel(model) { next.model = model; return true; } };
   const ctx = {
     cwd,
+    model,
     sessionManager: {
       getSessionFile: () => source,
       usesDefaultSessionDir: () => !customSessionDir,
@@ -77,16 +85,17 @@ async function fixture({ cancelled = false, switchError, customSessionDir = true
       switchedTo = path;
       if (cancelled) return { cancelled: true };
       if (switchError) throw switchError;
-      await options.withSession({
-        ui: ctx.ui,
-        async sendMessage(message, options) { sessionMessages.push({ message, options }); },
-      });
+      next.ui = ctx.ui;
+      const reload = (await import(`${extensionUrl}?replacement=${Math.random()}`)).default;
+      reload(replacement);
+      await handlers.session_start({ reason: "resume" }, next);
+      await options.withSession(next);
       return { cancelled: false };
     },
   };
 
   return {
-    root, cwd, worktree, sessions, handlers, sent, sessionMessages, notifications, execCalls, ctx, pi,
+    root, cwd, worktree, sessions, handlers, sent, sessionMessages, notifications, execCalls, ctx, pi, next, replacement,
     execStarted,
     releaseExec: () => releaseExec(),
     switchedTo: () => switchedTo,
@@ -142,6 +151,50 @@ test("enter_worktree defers, forks the current session, and switches automatical
     f.cleanup();
   }
 });
+
+test("resume refreshes only the original provider and selects its new catalog entry before continuing", async t => {
+  const f = await fixture();
+  t.after(f.cleanup);
+  f.next.model = { provider: "fallback", id: f.ctx.model.id };
+  const fresh = { ...f.ctx.model };
+  const calls = [];
+  f.next.modelRegistry = {
+    async refresh(options) {
+      calls.push([options.providers, options.allowNetwork]);
+      return { aborted: false, errors: new Map() };
+    },
+    find(provider, id) { calls.push([provider, id]); return fresh; },
+  };
+  await f.handlers["command:worktree"]("start feature", f.ctx);
+  assert.deepEqual(calls, [[["agy"], false], ["agy", "gemini-4-neon"]]);
+  assert.equal(f.next.model, fresh);
+  assert.equal(f.sessionMessages.length, 1);
+  assert.equal(f.sessionMessages[0].options.triggerTurn, true);
+  assert.equal(f.execCalls.length, 1);
+});
+
+for (const failure of ["missing", "refresh error", "refused", "still wrong", "manual selection"]) {
+  test(`resume pauses without a follow-up on ${failure}`, async t => {
+    const f = await fixture();
+    t.after(f.cleanup);
+    f.next.model = failure === "missing" ? undefined : { ...f.ctx.model, id: "other" };
+    f.next.modelRegistry = {
+      async refresh() {
+        if (failure === "refresh error") throw new Error("offline");
+        if (failure === "manual selection") f.next.model = { provider: "user", id: "choice" };
+        return { aborted: false, errors: new Map() };
+      },
+      find() { return failure === "missing" ? undefined : f.ctx.model; },
+    };
+    if (failure === "refused" || failure === "still wrong") {
+      f.replacement.setModel = async () => failure === "still wrong";
+    }
+    await f.handlers["command:worktree"]("start feature", f.ctx);
+    assert.ok(existsSync(f.switchedTo()));
+    assert.deepEqual(f.sessionMessages, []);
+    assert.match(f.notifications[0].message, /agy\/gemini-4-neon.*\/model/);
+  });
+}
 
 test("the ACP bridge shares the Agent tool: schedules the same switch and reports it", async () => {
   const f = await fixture();

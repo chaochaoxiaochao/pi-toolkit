@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Restore the original provider and model after a session switch, or pause before sending a follow-up.
+
 ## 2026-12-15 - v0.5.2
 
 - Expose enter_worktree to Pi ACP so Antigravity sessions switch into worktrees
