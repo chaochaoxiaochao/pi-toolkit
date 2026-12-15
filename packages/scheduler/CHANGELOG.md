@@ -1,3 +1,7 @@
+## 2026-12-15 - v0.2.1
+
+- polish pi.dev metadata, bilingual README, and HiDPI demo
+
 ## 2026-11-26 - v0.2.0
 
 - Simplify schedule controls, remove manual trigger, add argument completion, and allow ID-free single cancellation

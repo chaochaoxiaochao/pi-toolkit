@@ -1,6 +1,6 @@
 {
   "name": "@maxiaochao/pi-scheduler",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Schedule session-scoped recurring follow-up prompts in Pi via /schedule commands or the agent tool, with live TUI status.",
   "type": "module",
   "keywords": [
