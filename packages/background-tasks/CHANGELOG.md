@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-15 - v0.5.6
+
+- polish pi.dev metadata, bilingual README, and HiDPI demo
+
 ## 2026-12-11 - v0.5.5
 
 - Refresh the idle parent's prompt cache while tasks run; drop 30-minute progress turns

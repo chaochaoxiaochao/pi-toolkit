@@ -1,3 +1,7 @@
+## 2026-12-15 - v0.17.21
+
+- background-tasks v0.5.6: polish pi.dev metadata, bilingual README, and HiDPI demo
+
 ## 2026-12-15 - v0.17.20
 
 - acp v0.1.2: polish pi.dev metadata, bilingual README, architecture diagram, and HiDPI demo
