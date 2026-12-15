@@ -59,8 +59,11 @@ for await (const line of createInterface({ input: process.stdin })) {
         console.error('\x1b[31mError: login required\x1b[0m');
         process.exit(4);
       }
-      if (prompt === 'usage') {
-        const turn = { inputTokens: 38342, outputTokens: 783, cachedReadTokens: 119961, cachedWriteTokens: 0, totalTokens: 159086 };
+      if (prompt === 'usage' || prompt === 'long') {
+        // 'long' matches a real multi-call AGY turn whose summed cache reads exceed the 1M window.
+        const turn = prompt === 'long'
+          ? { inputTokens: 183024, outputTokens: 63134, cachedReadTokens: 19335889, cachedWriteTokens: 0, totalTokens: 19582047 }
+          : { inputTokens: 38342, outputTokens: 783, cachedReadTokens: 119961, cachedWriteTokens: 0, totalTokens: 159086 };
         if (!process.env.ACP_NO_USAGE_UPDATE) {
           update({ sessionUpdate: 'usage_update', used: 10201, size: 1048576 });
           update({ sessionUpdate: 'usage_update', used: 32350, size: 1048576, _meta: { antigravity: { turnUsage: turn } } });

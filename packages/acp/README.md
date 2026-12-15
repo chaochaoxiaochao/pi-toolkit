@@ -58,6 +58,7 @@ Works zero-config out of the box (caches `agy models` in `models-store.json` and
 - **Herdr Subagents:** Add `"packages": ["@maxiaochao/pi-acp"]` to a Persona in `~/.pi/agent/herdr-subagents.json`. Child sessions expose an attempt-scoped `subagent_report` loopback MCP bridge (read roles get `read_file` only; workers get edit/command tools).
 
 - **Steering:** ACP cannot add a message to a running AGY turn. A steering message (Enter while AGY works) waits for AGY's running tools, then cancels the rest of the turn and goes to the same AGY session, which keeps the work done so far. Follow-ups (Alt+Enter) wait for the whole turn. Herdr children are not interrupted.
+- **Usage:** Pi reads input plus cache reads as the context size and would start overflow compaction above the window. AGY's turn totals sum many model calls, so Pi ACP reports AGY's last context size as input, with zero cache counts; Pi therefore shows no AGY cache hit rate. The turn totals stay on the message as `acpTurnUsage`. A truncated AGY turn (`max_tokens`) keeps Pi's truncation notice but is not compacted and retried.
 
 ## Testing
 

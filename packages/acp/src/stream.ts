@@ -58,11 +58,19 @@ export function output(model: Model<Api>, options: StreamOptions) {
       endBlock();
       message.rawStopReason = response.stopReason;
       const u = response.usage;
-      // AGY sums usage over every model call in the turn; Pi reads totalTokens as context size.
-      if (u) Object.assign(message.usage, { input: u.inputTokens, output: u.outputTokens, cacheRead: u.cachedReadTokens ?? 0,
-        cacheWrite: u.cachedWriteTokens ?? 0, totalTokens: context ?? u.totalTokens });
-      // A steered turn ends early on purpose; Pi then delivers the queued steering message.
-      message.stopReason = response.stopReason === 'end_turn' || response.steered ? 'stop' : 'length';
+      // AGY sums usage over every model call in the turn. Pi reads input + cacheRead as the context size
+      // and starts overflow compaction above the window, so report AGY's last context size there instead.
+      // The turn totals stay on `acpTurnUsage`; usage_update does not split cached input.
+      if (u) {
+        Object.assign(message.usage, context === undefined
+          ? { input: u.inputTokens, output: u.outputTokens, cacheRead: u.cachedReadTokens ?? 0,
+            cacheWrite: u.cachedWriteTokens ?? 0, totalTokens: u.totalTokens }
+          : { input: context, output: u.outputTokens, cacheRead: 0, cacheWrite: 0, totalTokens: context });
+        (message as AssistantMessage & { acpTurnUsage?: typeof u }).acpTurnUsage = u;
+      }
+      // One AGY turn spans many model calls, so Pi's compact-and-retry for a 'length' stop cannot help and
+      // would drop this turn from Pi's context. `rawStopReason` keeps the reason; the renderer shows it.
+      message.stopReason = 'stop';
       stream.push({ type: 'done', reason: message.stopReason, message });
       stream.end();
     },

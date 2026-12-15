@@ -40,6 +40,10 @@ export function installRenderer(pi: ExtensionAPI) {
   let expanded = () => false;
   let cwd = process.cwd();
   function update(this: AssistantMessageComponent & { setExpanded?: (value: boolean) => void }, message: AssistantMessage, isStreaming?: boolean) {
+    // ACP records a truncated AGY turn as 'stop' for Pi's session logic; still show Pi's truncation notice.
+    if (message.api === 'pi-acp' && message.stopReason === 'stop' && ['max_tokens', 'max_turn_requests'].includes(message.rawStopReason ?? '')) {
+      message = { ...message, stopReason: 'length' };
+    }
     original.call(this, message, isStreaming);
     if (message.api !== 'pi-acp' || !message.content.some(b => (b as Activity).acp)) return;
     this.clear();
