@@ -1,3 +1,7 @@
+## 2026-12-15 - v0.17.22
+
+- cache-export v0.1.3: polish pi.dev metadata, bilingual README, and terminal-to-dashboard HiDPI demo
+
 ## 2026-12-15 - v0.17.21
 
 - background-tasks v0.5.6: polish pi.dev metadata, bilingual README, and HiDPI demo

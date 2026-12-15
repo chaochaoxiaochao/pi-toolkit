@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-15 - v0.1.3
+
+- polish pi.dev metadata, bilingual README, and terminal-to-dashboard HiDPI demo
+
 ## 2026-11-27 - v0.1.2
 
 - Improve cache miss policy, warm timing, and response-model attribution
