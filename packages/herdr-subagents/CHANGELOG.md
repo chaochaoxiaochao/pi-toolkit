@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-15 - v0.14.8
 
+- forward provider-instructions extension to child Pi; add per-family provider guidance
 - Forward parent extensions answering `provider-instructions:extension-request` on `pi.events` into child Pi launches so subagents share per-provider request instructions without hardcoding the extension.
 
 ## 2026-12-15 - v0.14.7

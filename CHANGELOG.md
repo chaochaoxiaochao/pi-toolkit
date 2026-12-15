@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-15 - v0.17.32
 
+- herdr-subagents v0.14.8: forward provider-instructions extension to child Pi; add per-family provider guidance
 - Add `provider-instructions` root extension and `global/providers/{openai,anthropic,google}.md` guidance, injecting model-family instructions per request without persisting them to session history, shared with `/btw` and Herdr Subagents children.
 - Refine `global/AGENTS.md` guidance for safe next steps, evidence-based revisiting of established facts, and explicit reporting of unrun verification checks.
 
