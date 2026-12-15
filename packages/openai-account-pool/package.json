@@ -1,6 +1,6 @@
 {
   "name": "@maxiaochao/pi-openai-account-pool",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "description": "Pool multiple ChatGPT Plus/Pro OAuth accounts behind Pi's openai-codex provider and automatically fail over on proven quota limits.",
   "type": "module",
   "keywords": [

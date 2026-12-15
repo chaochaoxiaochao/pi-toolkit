@@ -1,3 +1,7 @@
+## 2026-12-15 - v0.17.25
+
+- openai-account-pool v0.1.11: polish pi.dev metadata, bilingual README, and HiDPI demo
+
 ## 2026-12-15 - v0.17.24
 
 - codex-edit v0.2.2: polish pi.dev metadata, bilingual README, and annotated model-switch HiDPI demo

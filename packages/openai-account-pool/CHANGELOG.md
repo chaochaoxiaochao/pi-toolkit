@@ -1,3 +1,7 @@
+## 2026-12-15 - v0.1.11
+
+- polish pi.dev metadata, bilingual README, and HiDPI demo
+
 ## 2026-11-05 - v0.1.10
 
 - Reuse confirmed recovered accounts and wait once for concurrent recovery probes
