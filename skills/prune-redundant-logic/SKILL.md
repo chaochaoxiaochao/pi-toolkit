@@ -22,7 +22,7 @@ Pick the scope from the request: "this change", "before review", or no scope mea
 
 ## Procedure
 
-1. **Inventory.** Search the scope for guard shapes in the repository's language: null and empty checks (`== nullptr`, `== nil`, `is None`, `?.`, `??`), type probes (`get_if`, `dynamic_cast`, `instanceof`, `as?`, type assertions), `try` blocks and swallowed errors (`catch` returning a default, `except: pass`, `unwrap_or`, log-and-continue), `default:` and trailing `else`, re-validation of already parsed options, call sites that drop a returned `bool` or status, and helpers with the same body in several files.
+1. **Inventory.** Search the scope for guard shapes in the repository's language: null and empty checks (`== nullptr`, `== nil`, `is None`, `?.`, `??`, `?:`), type probes (`get_if`, `dynamic_cast`, `instanceof`, `as?`, type assertions), `try` blocks, swallowed errors, and retry loops (`catch` returning a default or log-and-rethrow, `except: pass`, `unwrap_or`, `runCatching`, log-and-continue), `default:` and trailing `else`, re-validation of already parsed options, call sites that drop a returned `bool` or status, and helpers with the same body in several files.
 2. **Classify** each hit as *delete* (guarantor verified), *keep* (see [Keep these](#keep-these)), *bug* (the guard reveals wrong behavior), or *judgment*. Edit proven deletions directly; ask the user about judgment calls and about removing public or config options.
 3. **Pin behavior.** Make sure a test or recorded baseline covers the output around each deletion; if none does, add one first. Compiling is not a pin.
 4. **Delete with dependents.** Remove the error constants, reason strings, struct fields, comments, and docs that only served the deleted check. Delete a test only after showing its setup builds a state no real entry point can reach; never delete a test to make the suite pass.
@@ -36,9 +36,9 @@ The examples are C++ from one real cleanup; the categories apply in any language
 
 ### Re-checking an upstream guarantee
 
-- **Tell:** a callee re-validates what its only producer or the loader already rejected: a null check on a field every constructor sets, `max_context_len == 0` after the config loader refuses zero, argument checks in a private method whose only caller checked them.
-- **Why:** two checks for one invariant drift apart; the inner one invents an error nobody can observe.
-- **Fix:** keep the check at the boundary that owns the invariant and delete the copy. Where practical, tighten the type (pointer to reference, optional to value) so the compiler becomes the guarantor.
+- **Tell:** a callee re-validates what its only producer or the loader already rejected (a null check on a field every constructor sets, `max_context_len == 0` after the config loader refuses zero, argument checks in a private method whose only caller checked them), or several inner layers repeat the same condition instead of enforcing it once at the boundary.
+- **Why:** duplicate checks for one invariant drift apart; inner ones invent errors nobody can observe.
+- **Fix:** keep the check once at the boundary that owns the invariant — moving it there when inner layers repeat it under the same contract — and delete the copies. Where practical, tighten the type (pointer to reference, optional to value) so the compiler becomes the guarantor.
 
 ```cpp
 // Guarantor: the HTTP handler always creates the stream before submitting the task.
@@ -95,15 +95,21 @@ tasks.ClaimTerminal(id, &cancelled);
 
 ### Swallowing errors that hide defects
 
-- **Tell:** a broad `catch` or error check that logs and returns a default, `?? ""` or `getOrDefault` on a field that must exist, a result checked only to be ignored.
-- **Why:** the defect surfaces later and somewhere else, or never.
-- **Fix:** delete the fallback so the error propagates to where it can be handled or seen. Keep handling only where the failure is a legitimate state at a boundary.
+- **Tell:** a broad `catch` or error check that logs and returns a default or empty result, `?? ""` or `getOrDefault` on a field that must exist, a result checked only to be ignored, or a retry loop that catches every error and retries deterministic or internal failures.
+- **Why:** the defect surfaces later and somewhere else, masks itself as flakiness, or never surfaces.
+- **Fix:** delete the fallback or blind retry so the error propagates to where it can be handled or seen. Keep fallbacks only for legitimate states at a boundary, and narrow retries to explicit transient failures (timeouts, rate limits, lock contention).
+
+### Pass-through catch-and-rethrow
+
+- **Tell:** an inner `catch` that logs the error and rethrows it unchanged, without adding local context, translating the error type, or cleaning up state.
+- **Why:** each layer logs the same failure again, drowning the real boundary in duplicate noise without changing control flow.
+- **Fix:** delete the `try`/`catch` and let the exception propagate to the outer boundary that owns logging or recovery. Keep a rethrowing `catch` only when it lets a cancellation signal (e.g. `CancellationException`) bypass a broader handler, rolls back state, releases a resource, translates the error, attaches context callers lack, or sits at a top-level boundary where no outer handler logs escaping errors.
 
 ### Try/catch that should be a return value
 
 - **Tell:** `try`/`catch` around our own calls, around `resize`/`push_back`/`make_unique`, around a function that already returns `bool` or a status, or around a `throw` a few lines above; `catch (...)` that turns every failure into a default, `false`, or a generic 500.
 - **Why:** exceptions become hidden control flow, and the broad catch hides real bugs behind the same answer as expected failures.
-- **Scope:** this rule applies only to code whose own convention reports errors with return values (`bool`, status, `std::optional`, expected-style results) instead of throwing, such as the C++ code these examples come from. In a language or codebase that reports errors by throwing, keep its `try`/`catch` and apply only the broad-catch check: a `catch` that turns every failure into a default value or `false` hides real bugs; narrow it to the expected error or let the rest propagate.
+- **Scope:** this rule applies only to code whose own convention reports errors with return values (`bool`, status, `std::optional`, expected-style results) instead of throwing, such as the C++ code these examples come from. In a language or codebase that reports errors by throwing, keep legitimate `try`/`catch` boundaries and apply [Swallowing errors that hide defects](#swallowing-errors-that-hide-defects) and [Pass-through catch-and-rethrow](#pass-through-catch-and-rethrow) instead.
 - **Fix:** for each `try` in return-value code, ask in order; the first *yes* decides:
   1. **Can the call actually throw?** Our own functions, C APIs, and functions that return a status do not: delete the `try`.
   2. **Is it a standard library exception?** (`bad_alloc`, `length_error` from `resize`/`push_back`/`make_unique`, `out_of_range` from `.at()`): delete the `try`; ordinary code does not catch these. When the size or index comes from outside, check it against a limit before the call and return an error.
@@ -164,8 +170,8 @@ Queue& chosen = take_urgent ? urgent : normal;
 
 A check stays when it guards input, timing, or callers the local code does not control:
 
-- **Public, exported, and dynamic entry points:** library functions, plugin or ABI hooks, RPC handlers, reflected or deserialized types whose callers may live outside the repository. Example: the `state != Ready` check at the start of a plugin's `Run` stays; callers can race with unload.
-- **External inputs:** files on disk, requests, another process's messages, vendor return codes. Example: a required model file lookup returning null stays.
+- **Public, exported, and dynamic entry points:** library functions, plugin or ABI hooks, RPC handlers, cross-language interop, and reflected or deserialized types whose callers may live outside the repository or bypass declared non-null types (e.g. platform types, reflection deserializers). Example: the `state != Ready` check at the start of a plugin's `Run` stays; callers can race with unload.
+- **External inputs and transient failures:** files on disk, requests, another process's messages, vendor return codes, and retries narrowed to explicit transient I/O or contention errors (timeouts, 429/503, lock conflicts). Example: a required model file lookup returning null stays.
 - **Concurrency and timing:** cancel-versus-finish races, generation checks after reacquiring a lock.
 - **Build variants:** branches live under another platform, `#ifdef`, feature flag, or template instantiation.
 - **Security defense in depth:** authorization, path traversal, and privilege checks that back up an outer layer.
