@@ -1,3 +1,7 @@
+## 2026-12-16 - v0.17.37
+
+- acp v0.1.6: Default omitted is_multi_select in ask_question to single-select
+
 ## 2026-12-16 - v0.17.36
 
 - cache-export v0.1.4: Report AGY whole-turn token usage and distinguish it from context size

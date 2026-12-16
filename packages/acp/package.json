@@ -1,6 +1,6 @@
 {
   "name": "@maxiaochao/pi-acp",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Run the local Antigravity CLI (AGY) inside Pi over ACP with native tool cards, interactive dialogs, and Herdr subagent reporting.",
   "type": "module",
   "license": "MIT",
