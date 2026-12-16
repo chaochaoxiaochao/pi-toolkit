@@ -135,6 +135,13 @@ assert.match(antiSlopCommentsSkill, /^name: anti-slop-comments$/m);
 assert.doesNotMatch(antiSlopCommentsSkill, /^disable-model-invocation:/m);
 assert.equal(existsSync("skills/anti-slop-comments/LICENSE"), true);
 
+const architectureAuditSkill = readFileSync("skills/architecture-audit/SKILL.md", "utf8");
+assert.match(architectureAuditSkill, /^name: architecture-audit$/m);
+assert.doesNotMatch(architectureAuditSkill, /^disable-model-invocation:/m);
+assert.match(architectureAuditSkill, /### Coupling/);
+assert.match(architectureAuditSkill, /### SSOT/);
+assert.match(architectureAuditSkill, /### Maintainability/);
+
 const pruneRedundantLogicSkill = readFileSync("skills/prune-redundant-logic/SKILL.md", "utf8");
 assert.match(pruneRedundantLogicSkill, /^name: prune-redundant-logic$/m);
 assert.doesNotMatch(pruneRedundantLogicSkill, /^disable-model-invocation:/m);

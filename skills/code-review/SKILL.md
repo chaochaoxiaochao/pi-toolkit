@@ -47,7 +47,7 @@ Find bugs the change adds, worsens, or re-exposes. Use these angles, and do not 
 1. **Line scan.** Read every hunk, then the whole enclosing function. For each line, ask what input, state, timing, or platform makes it wrong: inverted conditions, off-by-one, null or undefined access, missing `await`, falsy-zero checks, copy-paste with the wrong variable, swallowed errors.
 2. **Removed behavior.** For each deleted or replaced line, name the invariant it enforced, then find where the new code re-establishes it. If nothing does, that is a candidate: a dropped guard, error path, validation, or test.
 3. **Callers and callees.** For each changed function or interface, find its callers. Check for new preconditions, a changed return shape, new exceptions, and ordering dependencies. Check whether another change in the same diff makes a call unsafe.
-4. **Sweep.** After the first pass, re-read the diff looking only for gaps: moved code that lost a guard, a flipped config default, setup and teardown that no longer match, and lock scopes that shrank. Also check whether the change adds blocking or repeated work to startup or a hot path.
+4. **Sweep.** After the first pass, re-read the diff looking only for gaps: moved code that lost a guard, a flipped config default, setup and teardown that no longer match, and lock scopes that shrank. Also check whether the change adds efficiency regressions: redundant computation or repeated I/O, independent operations run sequentially, blocking work on startup or a hot path, or long-lived closures capturing large enclosing scopes.
 
 ### Standards brief
 
@@ -67,6 +67,7 @@ Then check the smell baseline below. A smell is always a judgment call, never a 
 - **Message chains**: long navigation chains that callers should not depend on.
 - **Middle man**: a function or class that only delegates.
 - **Refused bequest**: an implementer that ignores most of what it inherits.
+- **Shallow patch (wrong altitude)**: layering a fragile special case on shared infrastructure to patch a symptom instead of fixing the underlying mechanism.
 
 ### Spec brief
 
@@ -97,3 +98,4 @@ This skill reports and does not clean up. Hand cleanup findings to these skills,
 
 - Redundant checks, impossible fallbacks, dead options, and duplicated code, including new code that re-implements an existing helper: report them under Standards as judgment calls and point to `prune-redundant-logic`. Do not report the same duplication twice as a separate smell.
 - Comments that only restate code or read as generic AI filler: point to `anti-slop-comments`. They are standards violations only when a documented rule says so.
+- Pre-existing, cross-module coupling, SSOT splits, or repository-wide maintainability debt surfaced during a diff review: mark them `pre-existing` here and point systemic feature-by-feature auditing to `architecture-audit`.
