@@ -1,3 +1,7 @@
+## 2026-12-16 - v0.17.33
+
+- register Google provider instructions in AGY rules.json during postinstall
+
 ## 2026-12-15 - v0.17.32
 
 - herdr-subagents v0.14.8: forward provider-instructions extension to child Pi; add per-family provider guidance
