@@ -1,3 +1,7 @@
+## 2026-12-16 - v0.17.36
+
+- cache-export v0.1.4: Report AGY whole-turn token usage and distinguish it from context size
+
 ## 2026-12-16 - v0.17.35
 
 - acp v0.1.5: Improve native AGY session continuity, interactive answers and safe recovery

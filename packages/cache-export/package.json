@@ -1,6 +1,6 @@
 {
   "name": "@maxiaochao/pi-cache-export",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Export any Pi session into a self-contained Tau-style HTML dashboard to inspect prompt-cache hit rates, misses, and token usage.",
   "type": "module",
   "keywords": [

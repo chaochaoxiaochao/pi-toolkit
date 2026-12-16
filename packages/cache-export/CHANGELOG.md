@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2026-12-16 - v0.1.4
 
+- Report AGY whole-turn token usage and distinguish it from context size
 - Support Pi ACP (AGY) whole-turn usage from `acpTurnUsage`, labeled as turns rather than model requests. Context-snapshot `usage.input` and incomplete reports are skipped, never guessed; turn rows are excluded from miss and streak inference.
 
 ## 2026-12-15 - v0.1.3
