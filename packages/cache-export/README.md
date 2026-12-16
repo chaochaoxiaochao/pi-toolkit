@@ -43,6 +43,7 @@ pi update npm:@maxiaochao/pi-cache-export
 ## Data & Evidence Boundaries
 
 - **Provider/Pi-reported usage only:** Hit rate is `cacheRead / (input + cacheRead + cacheWrite)`—never a live server cache probe. Main turns and auxiliary calls (`cache_warm`, compaction) stay separate.
+- **Pi ACP (AGY) turns:** `api: "pi-acp"` messages use `acpTurnUsage`, AGY's sum over every model call in one Pi turn, so a row is a *turn*, not a model request. Fresh = `inputTokens` (uncached), cached read/write are separate counts, and `thoughtTokens` is shown as reasoning without being added to output. `usage.input` is only a context snapshot and is never used. A turn without complete `acpTurnUsage` is skipped and counted in a note; missing `thoughtTokens` stays `Unknown`. Turn rows are excluded from miss and streak analysis, so no prefix reuse is inferred.
 - **Accurate time & non-secret logging:** Uses `message.timestamp` and `durationMs` (never file-write intervals as idle time). Only allowlisted retention/TTL enums are recorded; missing fields stay `Unknown`.
 - `src/tau-assets.ts` is generated from upstream Tau and must not be edited by hand.
 

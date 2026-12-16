@@ -11,6 +11,7 @@
 
 - 51 个基础确定性断言：命中率阈值、保留期未知、可能原因、模型与 response model 切换、warm 后 TTL、compaction、segment 和退化输入。
 - `tests/evidence.mjs`：慢响应不冒充空闲、OpenAI 30m/12h、Anthropic 默认 5m 与 1h 混合策略、历史策略缺失、不传播推算到期、真实保温 usage、response model、context_edit、reasoning 未知、白名单无秘密、相对 cwd。
+- `tests/evidence.mjs` 的 Pi ACP 用例：使用 `acpTurnUsage`（未缓存输入、独立缓存读写、thought 为 output 子集不双计）；只有 `usage.input` 快照或字段不全的回合被略过并计数；缺 `thoughtTokens` 为 Unknown；回合行不进入未命中分析；页面标注“一个 ACP 回合”口径。
 - `tests/extension.mjs`：真实 Pi SDK、离线 provider 的 payload hook、assistant 关联和 session-relative 导出。用 `PI_TEST_BINARY` 选 Pi 1.4.0。
 - 21 个浏览器断言：原有 tooltip/断点/segment 验证，加真实 CDP 点击和键盘切换、主/辅助范围标签、Unknown reasoning 不画零线或零点。`CACHE_EXPORT_SCREENSHOT_DIR` 可保留真实截图。
 

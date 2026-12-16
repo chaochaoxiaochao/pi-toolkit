@@ -1,5 +1,15 @@
 # Package split verification
 
+## ACP session continuity and Cache Export (2026-12-16)
+
+Pi 1.10.0 and AGY 1.5.31, Linux. In an isolated workspace, a live Pi session stored `violet`, resumed across processes and added `copper`. A fork of the first-turn snapshot recalled only `violet`. The transport log showed `session/new`, `session/resume`, then `session/fork`. A separate short session compacted under Pi's default settings and recalled its word. Live steering preserved the running tool and the original reply during reasoning.
+
+`npm --prefix packages/acp test` passed 22 tests. `npm --prefix packages/acp run load-test` and `npm --prefix packages/acp run test:tui` passed, including provider-specific compaction settings, fork step selection, answer navigation, write-ins, multi-select and cancellation without submission. `npm --prefix packages/cache-export test` passed the 51 baseline checks, evidence and extension tests, and 21 browser checks with zero skips. `npm --prefix packages/cache-export run load-test`, `npm test`, `npm run load-test`, `git diff --check` and `node scripts/pack-package.mjs <path> --dry-run` for `./packages/acp`, `./packages/cache-export` and `.` passed.
+
+`node scripts/capture-package-media.mjs acp cache-export` and `node scripts/media/scenarios.mjs toolkit` refreshed the media. After the final report label adjustment, Cache Export and the overview were recorded again. Reviewed the gallery in Chrome: 11 images loaded and 10 videos decoded after seeking. Inspected the updated question form and AGY turn dashboard.
+
+`npm --prefix packages/acp run test:real-herdr` passed concurrent read-only review, the worker edit and pane cleanup. `npm --prefix packages/herdr-subagents run load-test` passed. `npm run release:check -- v0.17.35` verified the [publish workflow](https://github.com/chaochaoxiaochao/pi-toolkit/actions/runs/49746747698) and all 19 ACP and 260 Toolkit package files against `acp-v0.1.5` and `v0.17.35`.
+
 ## Optional Pi ACP (unreleased)
 
 Pi 1.10.0, AGY 1.5.30, Linux. The live CLI continued a saved conversation across processes. In Herdr, Reviewer and Explorer concurrently identified a parity error without touching the fixture. Worker edited only the requested operator. All three submitted reports through MCP and their panes closed. This used explicit extension paths, not an installed npm package.

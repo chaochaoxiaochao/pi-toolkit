@@ -181,4 +181,29 @@ const hasTtl = (data) => misses(data).some((miss) => miss.causes.some(([cause]) 
   assert.equal(data.requests[2].lastWarmAt, origin + 90000,
     "cache warming uses the effective response model identity");
 }
+{
+  // pi-acp: usage.input is a context snapshot; only acpTurnUsage is the AGY whole-turn sum.
+  const acp = (start, extra) => ({ type: "message", timestamp: iso(start + 5),
+    message: { role: "assistant", provider: "agy", model: "g", api: "pi-acp", timestamp: origin + start * 1000, durationMs: 5000, content: [],
+      usage: { input: 900000, cacheRead: 0, cacheWrite: 0, output: 7, totalTokens: 900000 }, ...extra } });
+  const turn = { inputTokens: 1000, outputTokens: 500, totalTokens: 9999, cachedReadTokens: 40000, cachedWriteTokens: 2000, thoughtTokens: 300 };
+  const data = parseEntries([acp(0, { acpTurnUsage: turn }), acp(10), acp(20, { acpTurnUsage: { ...turn, cachedReadTokens: null } }), acp(30, { acpTurnUsage: { ...turn, thoughtTokens: null } })]);
+  assert.equal(data.requests.length, 2, "snapshot-only and incomplete turns are skipped");
+  assert.equal(data.skippedAcpTurns, 2);
+  const [first, second] = data.requests;
+  assert.deepEqual([first.fresh, first.cached, first.cacheWrite, first.output, first.reasoning], [1000, 40000, 2000, 500, 300],
+    "uncached input stays fresh; thoughts are a subset of output, never added");
+  assert.equal(first.scope, "turn");
+  assert.equal(second.reasoning, null, "missing thoughtTokens stay Unknown");
+  assert.equal(first.fresh + first.cached + first.cacheWrite, 43000, "prompt is the sum of independent counts, not usage.input");
+  assert.equal(misses(data).length, 0, "turn sums never feed miss attribution");
+  const html = renderDashboard(data);
+  assert.match(html, /one Pi ACP turn/);
+  assert.match(html, /2 Pi ACP turns skipped/);
+  assert.match(renderDashboard(parseEntries([acp(0)])), /1 Pi ACP turn skipped/);
+  assert.match(html, /Requests \/ ACP turns/);
+  assert.doesNotMatch(html, /900,000/, "context snapshot is not displayed as usage");
+  const plain = renderDashboard(parseEntries([request(0, 1, 5000)]));
+  assert.doesNotMatch(plain, /ACP turn/, "ordinary requests keep their wording");
+}
 console.log("PASS cache evidence: timing, TTL payloads, warm expiry, response models, unknown retention/reasoning, auxiliary usage, context edits, safe history, session cwd");

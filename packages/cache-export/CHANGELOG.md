@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Support Pi ACP (AGY) whole-turn usage from `acpTurnUsage`, labeled as turns rather than model requests. Context-snapshot `usage.input` and incomplete reports are skipped, never guessed; turn rows are excluded from miss and streak inference.
+
 ## 2026-12-15 - v0.1.3
 
 - polish pi.dev metadata, bilingual README, and terminal-to-dashboard HiDPI demo

@@ -31,11 +31,21 @@ function timeMs(value) {
   return Number.isFinite(result) ? result : null;
 }
 
+// AGY's acpTurnUsage: inputTokens excludes cached tokens; cached read/write are separate and
+// outputTokens already includes thoughtTokens, so thoughts are reported as reasoning, never added.
+function acpTurnUsage(raw) {
+  const count = (v) => Number.isSafeInteger(v) && v >= 0;
+  if (!raw || !count(raw.inputTokens) || !count(raw.outputTokens) || !count(raw.cachedReadTokens) || !count(raw.cachedWriteTokens)) return null;
+  return { input: raw.inputTokens, output: raw.outputTokens, cacheRead: raw.cachedReadTokens, cacheWrite: raw.cachedWriteTokens,
+    reasoning: count(raw.thoughtTokens) ? raw.thoughtTokens : undefined };
+}
+
 export function parseEntries(entries) {
   const requests = [];
   const events = [];
   const toolCounts = {};
   let compactions = 0;
+  let skippedAcpTurns = 0;
   let prevKey = null;
   const auxiliary = [];
   const warmTimesByKey = new Map();
@@ -112,7 +122,14 @@ export function parseEntries(entries) {
       }
     }
 
-    const u = m.usage;
+    // pi-acp reports usage.input as a context snapshot, not usage. Only its acpTurnUsage is an AGY
+    // whole-turn sum over every model call; without it the turn has no usable usage.
+    const turn = m.api === "pi-acp" ? acpTurnUsage(m.acpTurnUsage) : null;
+    if (m.api === "pi-acp" && !turn) {
+      skippedAcpTurns += 1;
+      continue;
+    }
+    const u = turn ? { ...m.usage, ...turn } : m.usage;
     if (!u) continue;
     const fresh = u.input || 0;
     const cached = u.cacheRead || 0;
@@ -179,6 +196,7 @@ export function parseEntries(entries) {
       cacheWrite1h: u.cacheWrite1h || 0,
       output,
       reasoning: Number.isFinite(u.reasoning) ? u.reasoning : null,
+      scope: turn ? "turn" : "request",
       stopReason: m.stopReason || "",
       estimatedCost: cost,
       gapTools,
@@ -189,7 +207,7 @@ export function parseEntries(entries) {
   }
 
   const toolCalls = Object.entries(toolCounts).sort((a, b) => b[1] - a[1]);
-  return { requests, events, toolCalls, compactions, auxiliary };
+  return { requests, events, toolCalls, compactions, auxiliary, skippedAcpTurns };
 }
 
 // ---------------------------------------------------------------------------
@@ -402,13 +420,15 @@ export function analyzeMisses(requests, events) {
 
   for (let i = 0; i < requests.length; i++) {
     const r = requests[i];
+    // A turn sums many model calls, so its read share says nothing about prefix reuse between turns.
+    if (r.scope === "turn") continue;
     const prompt = r.fresh + r.cached + r.cacheWrite;
     if (prompt <= 0) continue;
     const hit = r.cached / prompt;
     if (hit >= MISS_THRESHOLD) continue;
 
     const causes = [];
-    const prev = i > 0 ? requests[i - 1] : null;
+    const prev = i > 0 && requests[i - 1].scope !== "turn" ? requests[i - 1] : null;
     const expectedPrefix = prev ? reusablePrefix(prev) : 0;
     const prefixReuse = expectedPrefix > 0 ? Math.min(1, r.cached / expectedPrefix) : 0;
 
@@ -501,7 +521,7 @@ export function analyzeStreaks(requests, events = []) {
     const key = `${r.provider}/${r.model}`;
     if ((prevKey !== null && key !== prevKey) || resetBefore.has(r.number)) close();
     prevKey = key;
-    if (r.cacheWrite > 0) {
+    if (r.cacheWrite > 0 || r.scope === "turn") {
       close();
       continue;
     }
@@ -682,7 +702,7 @@ function renderDashboardView(requests, events, toolCalls, compactions, scopeLabe
 
   const cards = [
     ["Scope", scopeLabel],
-    ["Model requests", fmtInt(requests.length)],
+    [requests.some((r) => r.scope === "turn") ? "Requests / ACP turns" : "Model requests", fmtInt(requests.length)],
     ["View cache hit rate", cacheHitRate !== null ? fmtPct1(cacheHitRate) : "N/A"],
     ["Latest cache window", `#${cacheWindows} · ${windowHitRate !== null ? fmtPct1(windowHitRate) : "N/A"}`],
     ["Cached input", fmtInt(totalCached)],
@@ -713,7 +733,7 @@ function renderDashboardView(requests, events, toolCalls, compactions, scopeLabe
   const showHit = cacheHitRate !== null;
   const rows = requests
     .map((r) =>
-      `<tr><td>${r.number}</td><td>${esc(r.timestamp)}</td><td>${esc(r.provider)}</td>` +
+      `<tr><td>${r.number}${r.scope === "turn" ? " (turn)" : ""}</td><td>${esc(r.timestamp)}</td><td>${esc(r.provider)}</td>` +
       `<td>${r.responseProvider ? esc(r.responseProvider) : "-"}</td>` +
       `<td>${esc(r.model)}</td><td>${fmtInt(r.fresh)}</td><td>${fmtInt(r.cached)}</td>` +
       `<td>${fmtInt(r.cacheWrite)}</td><td>${fmtInt(r.fresh + r.cached + r.cacheWrite)}</td>` +
@@ -732,7 +752,10 @@ function renderDashboardView(requests, events, toolCalls, compactions, scopeLabe
   return (
     `<div class="usage-cards">${cardsHtml}</div>` +
     `<p class="usage-note">Prompt and output lines break at a Context segment boundary (compaction, context edit, or model change). Segment cumulative hit rate resets at each such boundary. ` +
-    `The x-axis is request sequence, not elapsed time. Cache hit rate = cacheRead / (input + cacheRead + cacheWrite). These are provider/Pi-reported usage values, not server cache telemetry. Auxiliary calls are separate; unreported reasoning is Unknown.</p>` +
+    `The x-axis is request sequence, not elapsed time. Cache hit rate = cacheRead / (input + cacheRead + cacheWrite). These are provider/Pi-reported usage values, not server cache telemetry. Auxiliary calls are separate; unreported reasoning is Unknown.` +
+    (requests.some((r) => r.scope === "turn")
+      ? ` Rows marked (turn) are one Pi ACP turn: AGY's whole-turn sum over every model call it made, not one model request. Fresh = uncached input, cached and written are separate counts, and reasoning is a subset of output. Their hit rate is a turn-level ratio; miss and streak analysis skip them and no prefix reuse is inferred.`
+      : "") + `</p>` +
     `<div class="usage-charts">${charts.join("")}</div>` +
     renderMissPanel(analyzeMisses(requests, events)) +
     renderStreakPanel(analyzeStreaks(requests, events)) +
@@ -749,8 +772,11 @@ function renderDashboardView(requests, events, toolCalls, compactions, scopeLabe
 
 export function renderDashboard(data) {
   const { requests, events, toolCalls, compactions } = data;
+  const skipped = data.skippedAcpTurns > 0
+    ? `<p class="usage-note">${data.skippedAcpTurns} Pi ACP turn${data.skippedAcpTurns === 1 ? "" : "s"} skipped: no complete acpTurnUsage was recorded. Context size is not cumulative usage. Turn usage is Unknown.</p>`
+    : "";
   if (!requests.length) {
-    return `<p class="empty">No main assistant responses with token usage were found in this session.</p>` + renderAuxiliaryUsage(data.auxiliary);
+    return skipped + `<p class="empty">No main assistant responses with token usage were found in this session.</p>` + renderAuxiliaryUsage(data.auxiliary);
   }
 
   const segments = buildContextSegments(requests, events);
@@ -791,7 +817,7 @@ export function renderDashboard(data) {
   return `<div class="usage-view-controls"><label for="context-segment-select">View</label>` +
     `<select id="context-segment-select" data-context-segment-select>${options}</select>` +
     `<span>Default: latest Context segment. All-history values remain available; cache metrics reset where compaction rewrites the prefix or the model changes.</span></div>` +
-    views + renderAuxiliaryUsage(data.auxiliary) +
+    skipped + views + renderAuxiliaryUsage(data.auxiliary) +
     `<div class="usage-tooltip" role="status" aria-live="polite"></div>`;
 }
 
@@ -831,7 +857,7 @@ ${USAGE_STYLES}
 <body><main>
 <div class="eyebrow">usage &amp; cache</div>
 <h1>${esc(title)}</h1>
-<p class="sub">tau-style dashboard rendered by pi-cache-dashboard · ${n} requests · times in ${esc(tzLabel())}${opts.sessionId ? " · session " + esc(opts.sessionId) : ""}</p>
+<p class="sub">tau-style dashboard rendered by pi-cache-dashboard · ${n} ${data.requests.some(r => r.scope === "turn") ? "requests / ACP turns" : "requests"} · times in ${esc(tzLabel())}${opts.sessionId ? " · session " + esc(opts.sessionId) : ""}</p>
 <section class="usage-shell" id="panel-usage">${renderDashboard(data)}</section>
 <script>${USAGE_SCRIPT}
 for (const select of document.querySelectorAll("[data-context-segment-select]")) {

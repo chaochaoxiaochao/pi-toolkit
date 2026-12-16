@@ -68,7 +68,7 @@ Every bundled package is also published standalone—click any package for full 
 | [`@maxiaochao/pi-herdr-subagents`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/README.md) | Visible serial/parallel Pi subagents in clickable Herdr panes with Personas & Fleet navigation | `herdr_subagents`, `/herdr-subagents` |
 | [`@maxiaochao/pi-background-tasks`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/background-tasks/README.md) | Claude Code–style non-blocking background shells with live tail, process-tree cleanup & idle cache warming | `background_task`, `Alt+J` |
 | [`@maxiaochao/pi-codex-edit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/codex-edit/README.md) | Model-aware `apply_patch` routing with in-memory preflight (`edit` stays active on non-Codex models) | Automatic by model |
-| [`@maxiaochao/pi-cache-export`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/cache-export/README.md) | Single-file offline Tau-style HTML prompt-cache hit/miss dashboard | `/cache_export [--open]` |
+| [`@maxiaochao/pi-cache-export`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/cache-export/README.md) | Offline Tau-style HTML cache dashboard with AGY whole-turn usage | `/cache_export [--open]` |
 | [`@maxiaochao/pi-worktree`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/worktree/README.md) | `pi-worktree` CLI, bash completion, agent tool & live in-session branch switching | `/worktree start`, `pi-worktree` |
 | [`@maxiaochao/pi-scheduler`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/scheduler/README.md) | Session-scoped recurring prompts delivered at safe turn boundaries (`followUp`) | `/schedule`, `schedule` |
 

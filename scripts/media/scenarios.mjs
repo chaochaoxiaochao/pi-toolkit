@@ -842,6 +842,9 @@ async function recordCacheExport() {
         message: {
           role: "assistant", provider: "openai", model: i < 25 ? "gpt-5.1-codex" : "gpt-5.2-codex",
           api: "openai-responses", stopReason: "stop",
+          ...(i >= 40 ? { provider: "agy", model: "gemini-4-neon", api: "pi-acp",
+            acpTurnUsage: { inputTokens: 2500 + i * 21, cachedReadTokens: 145000 + i * 690,
+              cachedWriteTokens: 0, outputTokens: 400 + i * 5, thoughtTokens: 140 + i } } : {}),
           content: [{ type: "text", text: `Completed analysis step ${i}.` }],
           usage: {
             input: 1800 + i * 47,

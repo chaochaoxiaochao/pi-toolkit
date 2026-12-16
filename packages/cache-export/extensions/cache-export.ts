@@ -127,7 +127,7 @@ export default function (pi) {
       const pathArg = tokens.find((t) => !t.startsWith("-"));
 
       const data = parseEntries(entries);
-      if (data.requests.length === 0 && data.auxiliary.length === 0) {
+      if (data.requests.length === 0 && data.auxiliary.length === 0 && !data.skippedAcpTurns) {
         ctx.ui.notify("No main or auxiliary usage data yet.", "error");
         return;
       }

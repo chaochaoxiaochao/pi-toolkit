@@ -68,7 +68,7 @@ pi update npm:@maxiaochao/pi-toolkit   # 更新后重启 Pi
 | [`@maxiaochao/pi-herdr-subagents`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/README.zh-CN.md) | 在可点击的 Herdr 终端分屏运行串行/并行 Pi 子 Agent，支持 Persona 与 Fleet 导航 | `herdr_subagents`、`/herdr-subagents` |
 | [`@maxiaochao/pi-background-tasks`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/background-tasks/README.zh-CN.md) | 对齐 Claude Code CLI 的非阻塞后台 Shell：实时尾随、进程树清理与等待期缓存保活 | `background_task`、`Alt+J` |
 | [`@maxiaochao/pi-codex-edit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/codex-edit/README.zh-CN.md) | 按模型自动切换 `apply_patch` 与内存预检（非 Codex 模型保持原生 `edit`） | 按模型自动路由 |
-| [`@maxiaochao/pi-cache-export`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/cache-export/README.zh-CN.md) | 导出单文件离线 Tau 风格 HTML 缓存命中/掉命中诊断看板 | `/cache_export [--open]` |
+| [`@maxiaochao/pi-cache-export`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/cache-export/README.zh-CN.md) | 导出单文件离线 Tau 风格 HTML 缓存诊断看板，支持 AGY 整轮累计用量 | `/cache_export [--open]` |
 | [`@maxiaochao/pi-worktree`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/worktree/README.zh-CN.md) | `pi-worktree` CLI、bash 补全、Agent 工具与会话内实时切换分支 | `/worktree start`、`pi-worktree` |
 | [`@maxiaochao/pi-scheduler`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/scheduler/README.zh-CN.md) | 会话级周期提醒，仅在安全回合边界通过 `followUp` 投递 | `/schedule`、`schedule` |
 
