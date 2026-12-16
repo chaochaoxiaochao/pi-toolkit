@@ -1,3 +1,7 @@
+## 2026-12-16 - v0.17.38
+
+- Broaden global pushback guidance in AGENTS.md and deduplicate OpenAI provider note
+
 ## 2026-12-16 - v0.17.37
 
 - acp v0.1.6: Default omitted is_multi_select in ask_question to single-select
