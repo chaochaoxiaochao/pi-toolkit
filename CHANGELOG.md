@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-16 - v0.17.34
 
+- acp v0.1.4: Fix Pi /compact on ACP models and preserve the active AGY session
 - Pi ACP: run manual `/compact` in the current AGY conversation without replaying Pi history.
 
 ## 2026-12-16 - v0.17.33
