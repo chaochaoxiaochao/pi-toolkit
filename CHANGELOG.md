@@ -1,3 +1,7 @@
+## Unreleased
+
+- Pi ACP: run manual `/compact` in the current AGY conversation without replaying Pi history.
+
 ## 2026-12-16 - v0.17.33
 
 - register Google provider instructions in AGY rules.json during postinstall

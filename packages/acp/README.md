@@ -54,7 +54,8 @@ Works zero-config out of the box (caches `agy models` in `models-store.json` and
 ## Key Behavior & Herdr Integration
 
 - **Sessions & handoff:** Resumes matching sessions via `session/load`; on first turn or branch switch, hands off up to ~32k chars of recent visible history (from `pi-antigravity-acp-provider`). Local checkpoints in `acp-sessions/` store IDs/fingerprints only.
-- **Boundaries:** `/btw` and Pi compaction are disabled on ACP models (AGY owns context via `usage_update.used`). One persistent `agy acp` process closes on `/reload`, `/new`, `/resume`, fork, exit, or turn failure.
+- **Compaction:** In a main conversation with enough history for Pi to compact, `/compact` runs on the matching AGY session. AGY keeps the summary; Pi retains local history. Pi warns and omits trailing instructions because AGY would execute them as a new task.
+- **Boundaries:** AGY handles automatic compaction. Pi auto-compaction and `/btw` are disabled on ACP models. One persistent `agy acp` process closes on `/reload`, `/new`, `/resume`, fork, exit, or turn failure.
 - **Herdr Subagents:** Add `"packages": ["@maxiaochao/pi-acp"]` to a Persona in `~/.pi/agent/herdr-subagents.json`. Child sessions expose an attempt-scoped `subagent_report` loopback MCP bridge (read roles get `read_file` only; workers get edit/command tools).
 
 - **Steering:** ACP cannot add a message to a running AGY turn. A steering message (Enter while AGY works) waits for AGY's running tools, then cancels the rest of the turn and goes to the same AGY session, which keeps the work done so far. Follow-ups (Alt+Enter) wait for the whole turn. Herdr children are not interrupted.

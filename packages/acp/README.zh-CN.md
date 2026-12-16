@@ -54,7 +54,8 @@ pi update npm:@maxiaochao/pi-acp
 ## 核心机制与 Herdr 集成
 
 - **会话续跑与交接：** 匹配会话调用 `session/load`；首次接入或切换分支时交接最近约 32k 字符可见历史（借鉴 `pi-antigravity-acp-provider`）。`acp-sessions/` 仅保存会话 ID 与指纹。
-- **边界：** ACP 模型上禁用 `/btw` 与 Pi 压缩（上下文由 AGY 的 `usage_update.used` 维护）。单个常驻 `agy acp` 进程在 `/reload`、`/new`、`/resume`、fork、退出或回合失败时关闭。
+- **手动压缩：** 主会话历史达到 Pi 的压缩条件后，`/compact` 由当前分支对应的 AGY 会话执行。摘要保存在 AGY，Pi 保留本地历史。AGY 会把附加文字当成新任务，因此扩展会提示并忽略附加指令。
+- **边界：** 自动压缩由 AGY 负责。ACP 模型上禁用 Pi 自动压缩与 `/btw`。单个常驻 `agy acp` 进程在 `/reload`、`/new`、`/resume`、fork、退出或回合失败时关闭。
 - **Herdr Subagents：** 在 `~/.pi/agent/herdr-subagents.json` 的 Persona 中配置 `"packages": ["@maxiaochao/pi-acp"]`，子会话通过回环 MCP 暴露 `subagent_report`（只读角色仅开放 `read_file`，worker 开放读写与命令）。
 - **Steering：** ACP 无法向运行中的 AGY 回合插入消息。AGY 运行时按 Enter 发送的 steering 消息会等 AGY 正在执行的工具完成，再取消本回合剩余部分，发给同一个 AGY 会话，已做的工作保留。Follow-up（Alt+Enter）仍等整轮结束。Herdr 子会话不会被打断。
 - **用量：** Pi 把 input 加 cache read 当作上下文大小，超过窗口就会启动溢出压缩。AGY 的整轮用量是多次模型调用的累计值，所以 Pi ACP 把 AGY 最近报告的上下文大小填为 input，cache 计数为 0；Pi 因此不显示 AGY 的缓存命中率。整轮累计值保留在消息的 `acpTurnUsage` 中。被截断的 AGY 回合（`max_tokens`）仍显示截断提示，但不会被压缩重试。

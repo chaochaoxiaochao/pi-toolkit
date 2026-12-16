@@ -1,3 +1,7 @@
+## Unreleased
+
+- Pi ACP: run manual `/compact` in the current AGY conversation without replaying Pi history.
+
 ## 2026-12-15 - v0.1.3
 
 - Deliver steering mid-turn, stop false overflow compaction, and switch Pi sessions into worktrees via enter_worktree

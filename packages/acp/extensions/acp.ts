@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { getAgentDir, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent';
+import { convertToLlm, getAgentDir, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent';
 import type { Api, Model, Provider, StreamOptions, TranscriptContext } from '@earendil-works/pi-ai';
 import { settings, discover } from '../src/catalog.ts';
 import { checkpoint, unseen, type Checkpoint } from '../src/context.ts';
@@ -36,8 +36,94 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
     steering = () => context.hasPendingMessages();
     setTimeout(() => steering && live?.steer(steering), 50);
   });
-  pi.on('session_before_compact', (_, context) => {
-    if (context.model?.provider === provider) return { cancel: true };
+  function state(host: ExtensionContext, delegated = false) {
+    const key = createHash('sha256').update(JSON.stringify([host.cwd, host.sessionManager.getSessionId(), provider, launch])).digest('hex');
+    const dir = join(getAgentDir(), 'acp-sessions');
+    const file = join(dir, key + '.json');
+    const persist = !delegated && !!host.sessionManager.getSessionFile();
+    const saved: Checkpoint | undefined = persist && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : memory;
+    function save(next: Checkpoint) {
+      if (persist) {
+        mkdirSync(dir, { mode: 0o700, recursive: true });
+        const temp = file + '.' + crypto.randomUUID();
+        writeFileSync(temp, JSON.stringify(next), { mode: 0o600 });
+        renameSync(temp, file);
+      } else if (!child) memory = next;
+    }
+    function invalidate() {
+      if (saved && persist) unlinkSync(file);
+      memory = undefined;
+    }
+    return { saved, save, invalidate };
+  }
+  async function open(host: ExtensionContext, delegated: boolean, resume?: string, signal?: AbortSignal) {
+    if (resume && current === resume && live && !live.closed) return live;
+    reset();
+    if (delegated) {
+      const dir = process.env.PI_HERDR_SUBAGENTS_TASK_DIR;
+      if (!dir) throw new Error('Missing Herdr task directory');
+      if (launch.args.some(arg => arg.startsWith('--agent'))) throw new Error('Herdr selects its own ACP agent');
+      child = await herdrChild(pi, dir);
+    } else worktree = await worktreeBridge(pi, host, () => { switching = true; live?.steer(() => true); });
+    live = connect(child ? { ...launch, args: [...launch.args, '--agent', child.name] } : launch, host.cwd);
+    const servers = child ? [child.mcp] : worktree ? [worktree.mcp] : [];
+    current = await live.open(resume, servers, signal);
+    return live;
+  }
+  function wireModel(model: Model<Api>, level: string) {
+    const variants = model.thinkingLevelMap;
+    return Object.entries(variants ?? {}).find(([name]) => name === level)?.[1] ?? Object.values(variants ?? {}).find(Boolean) ?? model.id;
+  }
+  function projection(host: ExtensionContext) {
+    return convertToLlm(host.sessionManager.buildSessionProjection().messages).filter(m => m.role !== 'system');
+  }
+  pi.on('session_before_compact', async (event, host) => {
+    if (host.model?.provider !== provider) return;
+    if (event.reason !== 'manual' || busy || process.env.PI_HERDR_SUBAGENTS_CHILD === '1') return { cancel: true };
+    busy = true;
+    try {
+      const { saved } = state(host);
+      const history = projection(host);
+      if (!saved || !history.length || unseen(history, saved) !== history.length) {
+        throw new Error('Send a message to AGY before compacting this branch.');
+      }
+      const connection = await open(host, false, saved.sessionId, event.signal);
+      if (current !== saved.sessionId) throw new Error('The saved AGY conversation is unavailable.');
+      // AGY treats trailing text as a new task, not as summary instructions.
+      if (event.customInstructions) host.ui.notify('AGY /compact ignores Pi summary instructions.', 'warning');
+      let used: number | undefined;
+      let replied = false;
+      const result = await connection.prompt({
+        history: [{ role: 'user', content: '/compact', timestamp: Date.now() }], start: 0,
+        model: wireModel(host.model, pi.getThinkingLevel()), signal: event.signal,
+        async permission() { return undefined; },
+        async update(update) {
+          if (update.sessionUpdate === 'usage_update') used = update.used;
+          if (update.sessionUpdate === 'agent_message_chunk' || update.sessionUpdate === 'tool_call') replied = true;
+        },
+      });
+      if (result.stopReason !== 'end_turn' || replied || used === undefined) throw new Error('AGY did not confirm compaction.');
+      // AGY keeps the summary private. Retain Pi's local history for other models and recovery.
+      const first = host.sessionManager.buildContextEntries()[0];
+      const previous = first.type === 'compaction' ? first : undefined;
+      return { compaction: {
+        summary: previous?.summary ?? 'AGY compacted its context. Pi retained the local conversation.',
+        firstKeptEntryId: previous?.firstKeptEntryId ?? first.id, tokensBefore: event.preparation.tokensBefore,
+        details: { acpProvider: provider, used },
+      } };
+    } catch (error) {
+      reset();
+      if (!event.signal.aborted) host.ui.notify(String(error), 'error');
+      return { cancel: true };
+    } finally { busy = false; }
+  });
+  pi.on('session_compact', (_, host) => {
+    // Pi can report an older entry when two compactions have identical summary text.
+    const entry = host.sessionManager.getLeafEntry();
+    if (entry?.type !== 'compaction' || (entry.details as { acpProvider?: string } | undefined)?.acpProvider !== provider) return;
+    // Pi prepends a timestamped summary. Bind the checkpoint to that new prefix, not the pre-compact one.
+    const { saved, save } = state(host);
+    if (saved && current === saved.sessionId) save(checkpoint(projection(host).slice(0, -1), current, saved.reply));
   });
   function stream(model: Model<Api>, context: TranscriptContext, options: StreamOptions & { reasoning?: unknown } = {}) {
     const writer = output(model, options);
@@ -51,37 +137,18 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
       try {
         const history = context.messages.filter(m => m.role !== 'system');
         const delegated = process.env.PI_HERDR_SUBAGENTS_CHILD === '1';
-        const key = createHash('sha256').update(JSON.stringify([host.cwd, host.sessionManager.getSessionId(), provider, launch])).digest('hex');
-        const dir = join(getAgentDir(), 'acp-sessions');
-        const file = join(dir, key + '.json');
-        const persist = !delegated && !!host.sessionManager.getSessionFile();
-        const saved: Checkpoint | undefined = persist && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : memory;
+        const { saved, save, invalidate } = state(host, delegated);
         let start = unseen(history, saved);
         options.signal?.throwIfAborted();
-        if (delegated || !live || live.closed || !start || current !== saved?.sessionId) {
-          reset();
-          if (delegated) {
-            const dir = process.env.PI_HERDR_SUBAGENTS_TASK_DIR;
-            if (!dir) throw new Error('Missing Herdr task directory');
-            if (launch.args.some(arg => arg.startsWith('--agent'))) throw new Error('Herdr selects its own ACP agent');
-            child = await herdrChild(pi, dir);
-          }
-          else worktree = await worktreeBridge(pi, host, () => { switching = true; live?.steer(() => true); });
-          live = connect(child ? { ...launch, args: [...launch.args, '--agent', child.name] } : launch, host.cwd);
-          const servers = child ? [child.mcp] : worktree ? [worktree.mcp] : [];
-          current = await live.open(start && !child ? saved?.sessionId : undefined, servers, options.signal);
-          if (current !== saved?.sessionId) start = 0;
-        }
-        const variants = model.thinkingLevelMap;
-        const level = typeof options.reasoning === 'string' ? options.reasoning : 'medium';
-        const wire = Object.entries(variants ?? {}).find(([name]) => name === level)?.[1] ?? Object.values(variants ?? {}).find(Boolean) ?? model.id;
+        const connection = await open(host, delegated, start && !delegated ? saved?.sessionId : undefined, options.signal);
+        if (current !== saved?.sessionId) start = 0;
+        const wire = wireModel(model, typeof options.reasoning === 'string' ? options.reasoning : 'medium');
         // Do not resume a conversation whose last native turn has uncertain side effects.
-        if (saved && persist) unlinkSync(file);
-        memory = undefined;
+        invalidate();
         await options.onResponse?.({ status: 200, headers: {} }, model);
         writer.start();
-        if (steering) live.steer(steering);
-        const result = await live.prompt({ history, start, model: wire, signal: options.signal, update: writer.update,
+        if (steering) connection.steer(steering);
+        const result = await connection.prompt({ history, start, model: wire, signal: options.signal, update: writer.update,
           payload: async blocks => options.onPayload?.(blocks, model),
           async question(questions, signal) {
             if (!host.hasUI || child) return;
@@ -102,12 +169,7 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
         if (result.stopReason === 'cancelled' && !result.steered) throw new DOMException('Cancelled', 'AbortError');
         if (result.stopReason === 'refusal') throw new Error('Antigravity refused this request');
         const next = checkpoint(history, current!, writer.message.responseId!);
-        if (persist) {
-          mkdirSync(dir, { mode: 0o700, recursive: true });
-          const temp = file + '.' + crypto.randomUUID();
-          writeFileSync(temp, JSON.stringify(next), { mode: 0o600 });
-          renameSync(temp, file);
-        } else if (!child) memory = next;
+        save(next);
         writer.finish(result);
       } catch (error) {
         reset();

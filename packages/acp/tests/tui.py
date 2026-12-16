@@ -21,7 +21,8 @@ class StartupRace(Exception):
 
 
 def capture(directory, resume):
-    env = dict(os.environ, TERM='xterm-256color', PI_CODING_AGENT_DIR=str(directory), PI_SKIP_VERSION_CHECK='1')
+    env = dict(os.environ, TERM='xterm-256color', PI_CODING_AGENT_DIR=str(directory), PI_SKIP_VERSION_CHECK='1',
+               ACP_LOG=str(directory / 'requests.log'))
     env.pop('PI_HERDR_SUBAGENTS_CHILD', None)
     args = ['-ne', '-ns', '--no-mcp', '-e', str(ROOT / 'extensions/acp.ts')]
     args += ['-c'] if resume else ['--model', 'agy/fixture', '--thinking', 'low']
@@ -74,10 +75,17 @@ def capture(directory, resume):
             pi.send('/reload\r')
             restored = until('Reloaded keybindings')
             assert 'npm test' in restored and 'node --test' in restored, restored
+            pi.send('/compact\r')
+            compacted = until('AGY compacted its context')
+            assert 'Compaction cancelled' not in compacted and 'npm test' in compacted, compacted
             pi.sendcontrol('o')
             assert 'node --test' not in until('Tool output: collapsed')
             pi.send('ask\r')
             until('1/2 · Drink?')
+            requests = [json.loads(line) for line in (directory / 'requests.log').read_text().splitlines()]
+            prompts = [r['params'] for r in requests if r['method'] == 'session/prompt'][-3:]
+            assert len({p['sessionId'] for p in prompts}) == 1, prompts
+            assert [p['prompt'] for p in prompts[1:]] == [[{'type': 'text', 'text': t}] for t in ['/compact', 'ask']]
             pi.send('\x1b[B\r')
             until('2/2 · Languages?')
             pi.send('\r')
@@ -114,6 +122,7 @@ def capture(directory, resume):
 
 with TemporaryDirectory(prefix='pi-acp-tui-') as tmp:
     root = Path(tmp)
+    (root / 'settings.json').write_text(json.dumps({'compaction': {'keepRecentTokens': 1}}))
     (root / 'acp.json').write_text(json.dumps({'agents': {'agy': {'command': str(ROOT / 'tests/fixture.mjs')}}}))
     def attempt(resume):
         try:

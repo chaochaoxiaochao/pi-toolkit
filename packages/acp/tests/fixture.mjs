@@ -32,6 +32,11 @@ for await (const line of createInterface({ input: process.stdin })) {
     case 'session/prompt': {
       const prompt = params.prompt.at(-1).text;
       const text = text => update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
+      if (prompt === '/compact') {
+        update({ sessionUpdate: 'usage_update', used: 512, size: 1048576 });
+        reply({ stopReason: 'end_turn' });
+        break;
+      }
       if (prompt === 'ask') {
         const questions = [
           { is_multi_select: false, options: ['Tea', 'Coffee'], question: 'Drink?' },

@@ -81,6 +81,7 @@ try {
     // After the steer, the session has history Pi could compact. Turn sums above the 1M window and a
     // truncated turn must not start overflow compaction.
     const prompts = ['steer', 'long', 'truncate'];
+    let compacted;
     send({ type: 'prompt', message: prompts.shift() });
     for await (const line of createInterface({ input: pi.stdout })) {
       const event = JSON.parse(line);
@@ -90,22 +91,36 @@ try {
       }
       if (event.type === 'message_end' && event.message.role !== 'system') ended.push([event.message.role, event.message.stopReason]);
       if (event.type === 'compaction_start') compactions.push(event.reason);
+      if (event.type === 'compaction_end') {
+        compacted = event.result;
+        if (!compacted) break;
+        send({ type: 'prompt', message: 'after compact' });
+      }
       if (event.type !== 'agent_settled') continue;
-      if (!prompts.length) break;
+      if (compacted || !sent) break;
+      if (!prompts.length) {
+        send({ type: 'compact', customInstructions: 'not a new AGY task' });
+        continue;
+      }
       send({ type: 'prompt', message: prompts.shift() });
     }
     clearTimeout(timer);
     pi.kill();
     const errored = ended.find(([role, stop]) => role === 'assistant' && stop === 'error');
-    return { ended, compactions, race: !sent && (startupRace.test(stderr) || !!errored) };
+    return { ended, compactions, compacted, race: !sent && (startupRace.test(stderr) || !!errored) };
   }
   let session = await steerSession();
   if (session.race) { retried.push('steer'); session = await steerSession(); }
-  const { ended, compactions } = session;
+  const { ended, compactions, compacted } = session;
+  assert.deepEqual(compactions, ['manual']);
+  assert.equal(compacted?.details.used, 512);
   assert.deepEqual(ended, [['user', undefined], ['assistant', 'stop'], ['user', undefined], ['assistant', 'stop'],
-    ['user', undefined], ['assistant', 'stop'], ['user', undefined], ['assistant', 'stop']]);
-  assert.deepEqual(compactions, []);
+    ['user', undefined], ['assistant', 'stop'], ['user', undefined], ['assistant', 'stop'],
+    ['user', undefined], ['assistant', 'stop']]);
   const logged = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  const last = logged.filter(r => r.method === 'session/prompt').slice(-3);
+  assert.equal(new Set(last.map(r => r.params.sessionId)).size, 1);
+  assert.deepEqual(last.map(r => r.params.prompt), ['truncate', '/compact', 'after compact'].map(text => [{ type: 'text', text }]));
   const cancelAt = logged.findIndex(r => r.method === 'session/cancel');
   const steered = logged.slice(cancelAt - 1, cancelAt + 3);
   assert.deepEqual(steered.map(r => r.method), ['session/prompt', 'session/cancel', 'session/set_model', 'session/prompt']);
