@@ -1,3 +1,7 @@
+## 2026-12-16 - v0.17.39
+
+- Add architecture-audit skill, extend code-review efficiency and altitude checks, and tidy instruction-audit
+
 ## 2026-12-16 - v0.17.38
 
 - Broaden global pushback guidance in AGENTS.md and deduplicate OpenAI provider note
