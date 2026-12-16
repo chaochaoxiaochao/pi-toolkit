@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-16 - v0.1.5
 
+- Improve native AGY session continuity, interactive answers and safe recovery
 - Pi ACP: resume without replay, fork at verified steps, allow write-in answers with multi-select, and compact short local transcripts.
 - Pi ACP: use session model and effort settings and the reported context window, avoid stale tool timers, and prevent automatic replay after disconnects.
 - Pi ACP: keep reasoning and tools running when Enter queues a message. Use AGY steering instead of cancelling the active prompt.
