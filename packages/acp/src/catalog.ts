@@ -18,10 +18,21 @@ export function settings(file: string) {
   return schema.parse(existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { agents: { agy: {} } }).agents;
 }
 
-export function models(provider: string, listing: string) {
+// Pi needs a catalog before any ACP session exists. Prefer structured AGY entries once connected.
+const nativeModels = z.object({
+  availableModels: z.array(z.object({ modelId: z.string(), name: z.string() })).min(1),
+});
+export function sessionModels(provider: string, session: unknown) {
+  const result = z.object({ models: nativeModels }).safeParse(session);
+  if (result.success) return models(provider, result.data.models.availableModels);
+}
+
+export function models(provider: string, listing: string | { modelId: string; name: string }[]) {
   const catalog = new Map<string, Model<'pi-acp'>>();
-  for (const line of listing.split(/\r?\n/)) {
-    const [wire, title] = line.split('\t');
+  const entries = typeof listing === 'string'
+    ? listing.split(/\r?\n/).map(line => line.split('\t'))
+    : listing.map(entry => [entry.modelId, entry.name]);
+  for (const [wire, title] of entries) {
     if (!title || !/^[\w.-]+$/.test(wire)) continue;
     const effort = /-(low|medium|high|xhigh)$/.exec(wire)?.[1];
     const id = effort ? wire.slice(0, -effort.length - 1) : wire;
@@ -31,7 +42,10 @@ export function models(provider: string, listing: string) {
       input: ['text', 'image'], contextWindow: 1000000, maxTokens: 65536,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     };
-    if (effort) model.thinkingLevelMap = { ...(model.thinkingLevelMap ?? { off: null, minimal: null, low: null, medium: null, high: null, xhigh: null, max: null }), [effort]: wire };
+    if (effort) {
+      model.reasoning = true;
+      model.thinkingLevelMap = { ...(model.thinkingLevelMap ?? { off: null, minimal: null, low: null, medium: null, high: null, xhigh: null, max: null }), [effort]: wire };
+    }
     catalog.set(id, model);
   }
   if (!catalog.size) throw new Error(`No models from ${provider}; check agy login and agy models`);

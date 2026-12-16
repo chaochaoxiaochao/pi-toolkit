@@ -3,7 +3,7 @@ import type { SessionUpdate } from '@agentclientprotocol/sdk/unstable';
 export type AgyQuestion = { question: string; options: string[]; multi: boolean };
 type QuestionUI = {
   select(title: string, options: string[], opts: { signal: AbortSignal }): Promise<string | undefined>;
-  confirm(title: string, message: string, opts: { signal: AbortSignal }): Promise<boolean>;
+  input(title: string, placeholder: string, opts: { signal: AbortSignal }): Promise<string | undefined>;
 };
 
 export function askQuestions(update: SessionUpdate): AgyQuestion[] | undefined {
@@ -25,23 +25,35 @@ export function askQuestions(update: SessionUpdate): AgyQuestion[] | undefined {
   return questions;
 }
 
+export function formatAnswers(questions: AgyQuestion[], answers: string[][]) {
+  return `Answers to the pending ask_question tool (selected by the user):\n${questions.map((item, index) =>
+    `${index + 1}. ${item.question}\nAnswer: ${answers[index].join(', ') || '(none)'}`).join('\n')}`;
+}
+
+// RPC clients have select/input dialogs but cannot render a Pi TUI component.
 export async function answerQuestions(ui: QuestionUI, questions: AgyQuestion[], signal: AbortSignal) {
-  const answers: { question: string; answer: string[] }[] = [];
+  const answers: string[][] = [];
   for (const [index, item] of questions.entries()) {
-    const title = questions.length === 1 ? item.question : `${index + 1}/${questions.length} · ${item.question}`;
+    const title = `${index + 1}/${questions.length} · ${item.question}`;
+    const selected: string[] = [];
     if (item.multi) {
-      const selected: string[] = [];
       for (const option of item.options) {
-        if (await ui.confirm(title, option, { signal })) selected.push(option);
+        const choice = await ui.select(`${title} · ${option}`, ['Yes', 'No'], { signal });
+        if (!choice) return;
+        if (choice === 'Yes') selected.push(option);
       }
-      answers.push({ question: item.question, answer: selected });
-      continue;
+    } else {
+      const labels = item.options.map((option, i) => `${i + 1}. ${option}`);
+      const choice = await ui.select(title, [...labels, 'Other…'], { signal });
+      if (!choice) return;
+      if (choice !== 'Other…') selected.push(item.options[labels.indexOf(choice)]);
     }
-    const labels = item.options.map((option, optionIndex) => `${optionIndex + 1}. ${option}`);
-    const choice = await ui.select(title, labels, { signal });
-    if (!choice) return;
-    answers.push({ question: item.question, answer: [item.options[labels.indexOf(choice)]] });
+    if (item.multi || !selected.length) {
+      const custom = await ui.input(title, item.multi ? 'Additional answer (optional)' : 'Your answer', { signal });
+      if (custom === undefined || (!item.multi && !custom.trim())) return;
+      if (custom.trim()) selected.push(custom.trim());
+    }
+    answers.push(selected);
   }
-  return `Answers to the pending ask_question tool (selected by the user):\n${answers.map((answer, index) =>
-    `${index + 1}. ${answer.question}\nAnswer: ${answer.answer.length ? answer.answer.join(', ') : '(none)'}`).join('\n')}`;
+  return formatAnswers(questions, answers);
 }

@@ -3,6 +3,15 @@ import type { Message } from '@earendil-works/pi-ai';
 import type { ContentBlock } from '@agentclientprotocol/sdk/unstable';
 
 export type Checkpoint = { sessionId: string; count: number; hash: string; reply: string };
+export type ForkPoint = { sessionId: string; messageId: string };
+
+// Resolve only a locally recorded, unchanged branch tip. Never trust a native session ID
+// supplied by an imported Pi transcript, or reuse a fork across workspaces.
+export function forkKey(scope: string, history: Message[]) {
+  const last = history.at(-1);
+  if (last?.role !== 'assistant' || !last.responseId || last.api !== 'pi-acp') return;
+  return createHash('sha256').update(JSON.stringify([scope, last.responseId, digest(history)])).digest('hex');
+}
 
 function digest(messages: Message[]) {
   const hash = createHash('sha256');

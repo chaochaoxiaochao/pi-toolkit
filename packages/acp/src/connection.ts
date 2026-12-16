@@ -1,17 +1,27 @@
 import { spawn } from 'node:child_process';
 import { Readable, Writable } from 'node:stream';
 import { stripVTControlCharacters } from 'node:util';
-import { client, methods, ndJsonStream, type McpServer, type RequestPermissionRequest, type SessionUpdate } from '@agentclientprotocol/sdk/unstable';
-import { buildPrompt } from './context.ts';
+import { client, methods, ndJsonStream, type McpServer, type PromptResponse, type RequestPermissionRequest, type SessionConfigOption, type SessionUpdate } from '@agentclientprotocol/sdk/unstable';
+import { buildPrompt, type ForkPoint } from './context.ts';
 import { askQuestions, type AgyQuestion } from './questions.ts';
 import type { Message } from '@earendil-works/pi-ai';
 
 export type Launch = { command: string; args: string[] };
+function supportsStepFork(agent?: { name: string; version: string } | null) {
+  // Earlier versions accept the metadata but silently fork the *entire* conversation.
+  if (agent?.name !== 'Antigravity ACP Server') return false;
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(agent.version);
+  if (!match) return false;
+  const [, major, minor, patch] = match.map(Number);
+  return major > 1 || (major === 1 && (minor > 5 || (minor === 5 && patch >= 28)));
+}
 export type Turn = {
   history: Message[]; start: number; model: string; signal?: AbortSignal;
+  family?: string; effort?: string;
   update: (event: SessionUpdate) => Promise<void>;
   permission: (request: RequestPermissionRequest, signal: AbortSignal) => Promise<string | undefined>;
   question?: (questions: AgyQuestion[], signal: AbortSignal) => Promise<string | undefined>;
+  shouldSteer?: () => boolean;
   payload?: (blocks: unknown) => Promise<unknown>;
 };
 
@@ -33,6 +43,8 @@ export function connect(launch: Launch, cwd: string) {
   }
   let active: Turn | undefined;
   let id: string | undefined;
+  let forked = false;
+  let info: { configOptions?: SessionConfigOption[] | null } | undefined;
   let embedded = false;
   let timer: NodeJS.Timeout;
   const stopped = new AbortController();
@@ -40,20 +52,13 @@ export function connect(launch: Launch, cwd: string) {
   let followup: string | undefined;
   let suppressQuestionText = false;
   const handledQuestions = new Set<string>();
-  // ACP cannot inject a message into a running prompt. A steer cancels the prompt once no native tool runs,
-  // matching Pi, which delivers steering after the current tool calls finish.
   const running = new Set<string>();
-  let steer: (() => boolean) | undefined;
-  let steered = false;
-  let interrupt = () => {};
-  function steerIfIdle() {
-    if (!steer || running.size || !active) return;
-    // Pi may queue the message after this check; keep the request and re-check on later updates.
-    if (!steer()) return;
-    steer = undefined;
-    steered = true;
-    interrupt();
-  }
+  // AGY ends the earlier RPC when the next prompt arrives, not when the earlier tool finishes.
+  // Keep the native stream alive while Pi drains its queue and constructs the next provider request.
+  let handoff: PromiseWithResolvers<Turn | undefined> | undefined;
+  let yieldTurn: (() => void) | undefined;
+  let cancelForSwitch: (() => void) | undefined;
+  let switching = false;
   function deadline(ms: number) {
     clearTimeout(timer);
     timer = setTimeout(() => close(new Error('ACP timed out without progress')), ms);
@@ -62,6 +67,7 @@ export function connect(launch: Launch, cwd: string) {
   function close(reason = new Error('ACP connection closed')) {
     if (stopped.signal.aborted) return;
     stopped.abort(reason);
+    handoff?.resolve(undefined);
     clearTimeout(timer);
     connection.close();
     const kill = (signal: NodeJS.Signals) => {
@@ -75,14 +81,17 @@ export function connect(launch: Launch, cwd: string) {
   child.stdin.on('error', close);
   child.on('exit', (code, signal) => close(new Error(`ACP exited: ${signal ?? code}`)));
   const connection = client({ name: 'pi-acp' })
-    .onNotification(methods.client.session.update, ({ params }) => {
-      const turn = active;
+    .onNotification(methods.client.session.update, async ({ params }) => {
+      const turn = handoff ? await handoff.promise : active;
       if (!turn || turn.signal?.aborted || params.sessionId !== id) return;
       deadline(params.update.sessionUpdate.startsWith('tool_call') ? 3600000 : 600000);
+      let toolsFinished = false;
       if (params.update.sessionUpdate === 'tool_call' || params.update.sessionUpdate === 'tool_call_update') {
         const { toolCallId, status } = params.update;
-        if (status === 'completed' || status === 'failed') running.delete(toolCallId);
-        else if (status || params.update.sessionUpdate === 'tool_call') running.add(toolCallId);
+        if (status === 'completed' || status === 'failed') {
+          running.delete(toolCallId);
+          toolsFinished = !running.size;
+        } else if (status || params.update.sessionUpdate === 'tool_call') running.add(toolCallId);
       }
       const questions = askQuestions(params.update);
       const question = turn.question;
@@ -98,14 +107,21 @@ export function connect(launch: Launch, cwd: string) {
           followup = await question(questions, signal);
           if (followup) await turn.update({ ...pending, rawOutput: followup });
         }).catch(close);
-      } else if (!(suppressQuestionText && params.update.sessionUpdate === 'agent_message_chunk')) {
-        callbacks = callbacks.then(() => turn.update(params.update)).catch(close);
+      } else {
+        callbacks = callbacks.then(() => {
+          // Wait for the dialog before deciding whether to hide the textual question.
+          if (followup && params.update.sessionUpdate === 'agent_message_chunk') return;
+          return turn.update(params.update);
+        }).catch(close);
       }
-      steerIfIdle();
+      if (toolsFinished) {
+        if (switching) cancelForSwitch?.();
+        else if (!suppressQuestionText && turn.shouldSteer?.()) yieldTurn?.();
+      }
       return callbacks;
     })
     .onRequest(methods.client.session.requestPermission, async ({ params }) => {
-      const turn = active;
+      const turn = handoff ? await handoff.promise : active;
       if (turn && params.sessionId === id) {
         const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(120000), ...(turn.signal ? [turn.signal] : [])]);
         const optionId = await turn.permission(params, signal);
@@ -117,16 +133,40 @@ export function connect(launch: Launch, cwd: string) {
     }).connect(ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>));
   const agent = connection.agent;
   const session = methods.agent.session;
+  async function configure(sessionId: string, turn: Turn) {
+    function select(key: string) {
+      return info?.configOptions?.find(o => o.id === key && o.type === 'select');
+    }
+    async function set(configId: string, value: string) {
+      const option = select(configId);
+      if (option?.type !== 'select' || !option.options.some(item => 'value' in item
+        ? item.value === value : item.options.some(o => o.value === value))) {
+        throw new Error(`AGY does not offer ${configId}=${value} for this session`);
+      }
+      if (option.currentValue === value) return;
+      const result = await agent.request(session.setConfigOption, { sessionId, configId, value });
+      info = result;
+      if (select(configId)?.currentValue !== value) throw new Error(`AGY did not apply ${configId}=${value}`);
+    }
+    if (!turn.family || !select('model')) {
+      await agent.request('session/set_model', { sessionId, modelId: turn.model });
+      return;
+    }
+    await set('model', turn.family);
+    // Available effort levels depend on the newly selected model.
+    if (turn.effort) await set('thought_level', turn.effort);
+  }
   return {
     close,
+    get sessionInfo() { return info; },
+    get forked() { return forked; },
     get closed() { return stopped.signal.aborted; },
-    /** Cancel the running prompt after native tools finish, if `pending()` still holds then. */
-    steer(pending: () => boolean) {
-      if (stopped.signal.aborted || steered) return;
-      steer = pending;
-      steerIfIdle();
+    get awaitingSteer() { return !!handoff; },
+    stopForSwitch() {
+      switching = true;
+      if (!running.size) cancelForSwitch?.();
     },
-    async open(resume?: string, mcpServers: McpServer[] = [], signal?: AbortSignal) {
+    async open(resume?: string, mcpServers: McpServer[] = [], signal?: AbortSignal, fork?: ForkPoint) {
       const abort = () => close(signal?.reason);
       signal?.throwIfAborted();
       signal?.addEventListener('abort', abort, { once: true });
@@ -135,16 +175,32 @@ export function connect(launch: Launch, cwd: string) {
         const hello = await agent.request(methods.agent.initialize, { protocolVersion: 1, clientCapabilities: {} });
         embedded = !!hello.agentCapabilities?.promptCapabilities?.embeddedContext;
         const params = { cwd, mcpServers };
-        if (resume && hello.agentCapabilities?.loadSession) {
+        const caps = hello.agentCapabilities?.sessionCapabilities;
+        if (resume && (caps?.resume || hello.agentCapabilities?.loadSession)) {
           try {
-            await agent.request(session.load, { ...params, sessionId: resume });
+            info = await agent.request(caps?.resume ? session.resume : session.load, { ...params, sessionId: resume });
             id = resume;
           } catch (error) {
-            if (!/session (?:not found|does not exist)|unknown session/i.test(String(error))) throw error;
+            if ((error as { code?: number }).code !== -32002 && !/session (?:not found|does not exist)|unknown session/i.test(String(error))) throw error;
+          }
+        } else if (fork && caps?.fork && supportsStepFork(hello.agentInfo)) {
+          try {
+            const branch = await agent.request(session.fork, {
+              ...params, sessionId: fork.sessionId,
+              _meta: { jetbrains: { air: { fork: { messageId: fork.messageId } } } },
+            });
+            if (!branch.sessionId || branch.sessionId === fork.sessionId) throw new Error('AGY did not create an independent fork');
+            info = branch;
+            id = branch.sessionId;
+            forked = true;
+          } catch (error) {
+            const { code } = error as { code?: number };
+            if (code !== -32002 && code !== -32602) throw error;
           }
         }
         if (!id) {
-          const created = await agent.request(session.new, params) as { sessionId: string };
+          const created = await agent.request(session.new, params);
+          info = created;
           id = created.sessionId;
         }
         return id;
@@ -156,33 +212,47 @@ export function connect(launch: Launch, cwd: string) {
       if (!id || active) throw new Error('ACP session is not ready');
       handledQuestions.clear();
       suppressQuestionText = false;
-      steered = false;
+      switching = false;
       const sessionId = id;
       stderr = '';
       const cancel = () => {
         void agent.notify(session.cancel, { sessionId }).catch(close);
         deadline(1500);
       };
-      interrupt = cancel;
+      cancelForSwitch = cancel;
       turn.signal?.throwIfAborted();
       turn.signal?.addEventListener('abort', cancel, { once: true });
       try {
         deadline(30000);
-        await agent.request('session/set_model', { sessionId, modelId: turn.model });
+        if (!handoff) await configure(sessionId, turn);
         const blocks = buildPrompt(turn.history, turn.start, embedded);
         let prompt = await turn.payload?.(blocks) ?? blocks;
         turn.signal?.throwIfAborted();
         active = turn;
+        handoff?.resolve(turn);
+        handoff = undefined;
         deadline(600000);
         let result;
         for (let questions = 0; ; questions++) {
           followup = undefined;
           running.clear();
           const reply = agent.request(session.prompt, { sessionId, prompt: prompt as typeof blocks });
-          steerIfIdle();
-          result = await reply;
+          const boundary = Promise.withResolvers<PromptResponse>();
+          yieldTurn = () => {
+            handoff = Promise.withResolvers<Turn | undefined>();
+            boundary.resolve({ stopReason: 'end_turn' });
+          };
+          result = await Promise.race([reply, boundary.promise]);
+          yieldTurn = undefined;
           await callbacks;
-          if (!followup || steered) break;
+          if (handoff) {
+            // The response to the first RPC is only an acknowledgement of the handoff.
+            void reply.then(r => {
+              if (r.stopReason !== 'end_turn') close(new Error(`ACP steering failed: ${r.stopReason}`));
+            }).catch(close);
+            break;
+          }
+          if (!followup || switching) break;
           if (questions >= 19) throw new Error('ACP asked too many consecutive questions');
           suppressQuestionText = false;
           prompt = [{ type: 'text', text: followup }];
@@ -190,15 +260,16 @@ export function connect(launch: Launch, cwd: string) {
         }
         stopped.signal.throwIfAborted();
         turn.signal?.throwIfAborted();
-        return { ...result, steered };
+        return result;
       } catch (error) {
         throw diagnostic(error);
       } finally {
         active = undefined;
-        steer = undefined;
-        interrupt = () => {};
+        yieldTurn = undefined;
+        cancelForSwitch = undefined;
         turn.signal?.removeEventListener('abort', cancel);
-        clearTimeout(timer);
+        if (handoff) deadline(30000);
+        else clearTimeout(timer);
       }
     },
   };

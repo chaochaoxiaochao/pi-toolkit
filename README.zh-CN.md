@@ -76,7 +76,7 @@ pi update npm:@maxiaochao/pi-toolkit   # 更新后重启 Pi
 
 | 子包 | 核心能力 | 安装命令 |
 |---|---|---|
-| [`@maxiaochao/pi-acp`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/README.zh-CN.md) | 通过 ACP 在 Pi 内运行 `agy`，支持原生工具卡片、`ask_question` 与 `/compact`（Pi 1.10+；启用 `--dangerously-skip-permissions`，仅限受信任工作区） | `pi install npm:@maxiaochao/pi-acp` |
+| [`@maxiaochao/pi-acp`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/README.zh-CN.md) | 通过 ACP 在 Pi 内运行 `agy`，支持原生续跑与分叉、插话、工具卡片、问答自填与 `/compact`（Pi 1.10+；启用 `--dangerously-skip-permissions`，仅限受信任工作区） | `pi install npm:@maxiaochao/pi-acp` |
 | [`@maxiaochao/pi-claude-cage`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/claude-cage/README.zh-CN.md) | 基于 Linux Cage 虚拟机 + `pi-claude-code` 实现与宿主机一致的 Claude Code 体验——凭据在 VM，工具在宿主机（Pi 1.6+） | `pi install npm:@maxiaochao/pi-claude-cage` |
 | [`@maxiaochao/pi-openai-account-pool`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/openai-account-pool/README.zh-CN.md) | 在 `openai-codex` 后接入多个 ChatGPT Plus/Pro 账号，配额耗尽/授权失效时自动切号 | `pi install npm:@maxiaochao/pi-openai-account-pool` |
 

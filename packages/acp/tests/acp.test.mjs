@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { resolve } from 'node:path';
-import { models, settings } from '../src/catalog.ts';
+import { models, sessionModels, settings } from '../src/catalog.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { buildPrompt, checkpoint, unseen } from '../src/context.ts';
+import { buildPrompt, checkpoint, forkKey, unseen } from '../src/context.ts';
 import { connect } from '../src/connection.ts';
 import { nativeTools, serveReport, worktreeBridge } from '../src/bridges.ts';
 import { updateCard } from '../src/timeline.ts';
@@ -41,11 +41,12 @@ test('parse multiple AGY questions and answer single and multi-select with Pi di
   assert.equal(questions.length, 2);
   const calls = [];
   const answer = await answerQuestions({
-    async select(title, options) { calls.push(['select', title, options]); return options[1]; },
-    async confirm(title, option) { calls.push(['confirm', title, option]); return option === 'Python'; },
+    async select(title, options) { calls.push(['select', title, options]); return options[title.endsWith('Python') ? 0 : 1]; },
+    async input() { return 'Rust'; },
   }, questions, new AbortController().signal);
-  assert.match(answer, /Answer: Coffee[\s\S]*Answer: Python/);
-  assert.deepEqual(calls.map(call => call[0]), ['select', 'confirm', 'confirm']);
+  assert.match(answer, /Answer: Coffee[\s\S]*Answer: Python, Rust/);
+  assert.deepEqual(calls.map(call => call[0]), ['select', 'select', 'select']);
+  assert.equal(await answerQuestions({ select: async () => undefined }, questions.slice(1), new AbortController().signal), undefined);
   assert.equal(askQuestions({ sessionUpdate: 'tool_call_update', toolCallId: 'x', name: 'read_file', status: 'pending' }), undefined);
 });
 
@@ -56,6 +57,17 @@ test('only advertised AGY effort variants appear on one model', () => {
   assert.equal(all[0].thinkingLevelMap.medium, null);
   assert.equal(all[1].reasoning, false);
   assert.throws(() => models('agy', 'no catalog'));
+});
+
+test('structured session catalog keeps effort variants even after a bare family entry', () => {
+  const all = sessionModels('custom', { models: { availableModels: [
+    { modelId: 'a', name: 'A' }, { modelId: 'a-low', name: 'A (Low)' },
+  ] } });
+  assert.equal(all.length, 1);
+  assert.equal(all[0].provider, 'custom');
+  assert.equal(all[0].reasoning, true);
+  assert.equal(all[0].thinkingLevelMap.low, 'a-low');
+  assert.equal(sessionModels('custom', {}), undefined);
 });
 
 test('new, warm, cross-provider delta, rewind and different branch', () => {
@@ -102,7 +114,34 @@ test('a final edit status preserves the diff sent in an earlier update', () => {
 });
 
 const launch = { command: process.execPath, args: [resolve('tests/fixture.mjs')] };
+test('only fork a verified Pi ACP tip in the same workspace with identical history', () => {
+  const tip = { ...assistant, api: 'pi-acp' };
+  const key = forkKey('scope', [user('first'), tip]);
+  assert.ok(key);
+  assert.notEqual(forkKey('other', [user('first'), tip]), key);
+  assert.notEqual(forkKey('scope', [user('changed'), tip]), key);
+  assert.notEqual(forkKey('scope', [user('first'), { ...tip, content: 'edited' }]), key);
+  assert.equal(forkKey('scope', [user('first'), assistant]), undefined);
+});
+test('legacy AGY loads sessions but never silently forks a full session; invalid steps start fresh', async t => {
+  const legacy = { ...launch, args: [...launch.args, '--legacy'] };
+  const loadOnly = connect(legacy, process.cwd());
+  t.after(loadOnly.close);
+  assert.equal(await loadOnly.open('parent'), 'parent');
+  for (const [server, messageId] of [[legacy, 'step-1'], [launch, 'step-99999']]) {
+    const session = connect(server, process.cwd());
+    t.after(session.close);
+    assert.notEqual(await session.open(undefined, [], undefined, { sessionId: 'parent', messageId }), 'parent');
+    assert.equal(session.forked, false);
+  }
+});
 const turn = text => ({ model: 'fixture-high', history: [user(text)], start: 0, permission: async () => undefined, update: async () => {} });
+test('reject an unadvertised effort before sending the prompt', async t => {
+  const session = connect(launch, process.cwd());
+  t.after(session.close);
+  await session.open();
+  await assert.rejects(session.prompt({ ...turn('inspect'), family: 'fixture', effort: 'xhigh' }), /thought_level=xhigh/);
+});
 test('startup failures include CLI diagnostics', async t => {
   const session = connect({ ...launch, args: [...launch.args, '--bad-launch'] }, process.cwd());
   t.after(session.close);
@@ -125,23 +164,48 @@ test('cancel a stalled prompt and handle an unexpected process exit', { timeout:
   }
 });
 
-test('a steer waits for running native tools, then ends the turn without an error', { timeout: 9000 }, async t => {
+test('steering lets reasoning and the original answer finish without a tool boundary', { timeout: 9000 }, async t => {
   const session = connect(launch, process.cwd());
   t.after(session.close);
   await session.open();
   const seen = [];
-  let queued = false;
-  const result = await session.prompt({ ...turn('steer'), update: async update => {
-    seen.push(update.status ?? update.sessionUpdate);
-    if (update.status === 'in_progress') { session.steer(() => queued); queued = true; }
+  const result = await session.prompt({ ...turn('think'), shouldSteer: () => true,
+    update: async update => seen.push(update.content.text) });
+  assert.equal(result.stopReason, 'end_turn');
+  assert.deepEqual(seen, ['Still thinking', 'Original answer.']);
+  assert.equal(session.awaitingSteer, false);
+});
+
+test('steering waits for the tool, then hands off the live stream without losing updates', { timeout: 9000 }, async t => {
+  const session = connect(launch, process.cwd());
+  t.after(session.close);
+  await session.open();
+  const seen = [];
+  const update = async event => { if (event.status || event.content) seen.push(event.status ?? event.content.text); };
+  const first = await session.prompt({ ...turn('parallel'), update, shouldSteer: () => true });
+  assert.equal(first.stopReason, 'end_turn');
+  assert.equal(session.awaitingSteer, true);
+  assert.deepEqual(seen, ['in_progress', 'in_progress', 'completed', 'completed']);
+  const second = await session.prompt({ ...turn('new task'), update });
+  assert.equal(second.stopReason, 'end_turn');
+  assert.deepEqual(seen.slice(4), ['Moving on.', 'Steered: new task']);
+  assert.equal(session.awaitingSteer, false);
+  await session.prompt({ ...turn('inspect'), shouldSteer: () => false });
+  assert.equal(session.awaitingSteer, false);
+});
+
+test('a scheduled worktree switch still cancels after the native tool', { timeout: 9000 }, async t => {
+  const session = connect(launch, process.cwd());
+  t.after(session.close);
+  await session.open();
+  const seen = [];
+  const result = await session.prompt({ ...turn('steer'), update: async event => {
+    if (event.status) seen.push(event.status);
+    if (event.status === 'in_progress') session.stopForSwitch();
   } });
   assert.equal(result.stopReason, 'cancelled');
-  assert.equal(result.steered, true);
-  assert.deepEqual(seen.slice(0, 2), ['in_progress', 'completed']);
-  assert.equal(session.closed, false);
-  assert.equal((await session.prompt(turn('inspect'))).steered, false);
-  const unrelated = await session.prompt({ ...turn('inspect'), update: async () => session.steer(() => false) });
-  assert.equal(unrelated.steered, false);
+  assert.deepEqual(seen, ['in_progress', 'completed']);
+  assert.equal(session.awaitingSteer, false);
 });
 
 test('an idle session stays open between turns', { timeout: 9000 }, async t => {
@@ -174,15 +238,18 @@ test('continue one Pi turn after an AGY ask_question selection', async t => {
   assert.deepEqual(updates.filter(update => update.sessionUpdate === 'agent_message_chunk').map(update => update.content.text), [`Recorded answers: ${prompted.replaceAll('\n', ' | ')}`]);
 });
 
-test('keep AGY question text when no interactive Pi UI is available', async t => {
+test('keep AGY question text when the user cancels the dialog', async t => {
   const session = connect(launch, process.cwd());
   t.after(session.close);
   await session.open();
   const updates = [];
-  const result = await session.prompt({ ...turn('ask'), update: async update => updates.push(update) });
+  const result = await session.prompt({ ...turn('ask'), question: async () => undefined, update: async update => updates.push(update) });
   assert.equal(result.stopReason, 'end_turn');
   assert.match(updates.find(update => update.sessionUpdate === 'agent_message_chunk').content.text, /Drink\?/);
   assert.equal(updates.findLast(update => update.sessionUpdate === 'tool_call_update').status, 'pending');
+  updates.length = 0;
+  await session.prompt({ ...turn('ask'), update: async update => updates.push(update) });
+  assert.match(updates.find(update => update.sessionUpdate === 'agent_message_chunk').content.text, /Drink\?/);
 });
 
 test('report only: bearer, Herdr validation errors, exact server/tool and single-use permission', async t => {

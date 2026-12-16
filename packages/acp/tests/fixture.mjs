@@ -16,22 +16,68 @@ if (process.argv.includes('--bad-launch')) {
 }
 let sessionId;
 let pending;
+const values = { model: 'other', thought_level: 'low' };
+function sessionInfo() {
+  const availableModels = ['fixture-low', 'fixture-high', 'other'].map(modelId => ({ modelId, name: modelId }));
+  const configOptions = Object.entries(values).map(([id, currentValue]) => ({
+    id, name: id, type: 'select', currentValue,
+    options: (id === 'model' ? ['other', 'fixture'] : ['low', 'high']).map(value => ({ value, name: value })),
+  }));
+  return { models: { availableModels, currentModelId: 'other' }, configOptions };
+}
 const update = update => send({ method: 'session/update', params: { sessionId, update } });
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params } = JSON.parse(line);
   if (process.env.ACP_LOG) appendFileSync(process.env.ACP_LOG, JSON.stringify({ method, params }) + '\n');
   const reply = result => send({ id, result });
   switch (method) {
-    case 'initialize': reply({ protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { embeddedContext: true } } }); break;
-    case 'session/new': sessionId = randomUUID(); reply({ sessionId }); break;
+    case 'initialize': {
+      const legacy = process.argv.includes('--legacy');
+      reply({ protocolVersion: 1, agentInfo: { name: 'Antigravity ACP Server', version: legacy ? '1.5.27' : '1.5.31' },
+        agentCapabilities: { loadSession: true, sessionCapabilities: legacy ? { fork: {} } : { resume: {}, fork: {} }, promptCapabilities: { embeddedContext: true } } });
+      break;
+    }
+    case 'session/fork':
+      if (params._meta?.jetbrains?.air?.fork?.messageId !== 'step-1') send({ id, error: { code: -32602, message: 'Invalid step' } });
+      else { sessionId = randomUUID(); reply({ sessionId, ...sessionInfo() }); }
+      break;
+    case 'session/new': sessionId = randomUUID(); reply({ sessionId, ...sessionInfo() }); break;
+    case 'session/resume':
+      if (process.argv.includes('--legacy')) throw new Error('unexpected resume on load-only server');
     case 'session/load':
       if (process.env.ACP_MISSING_SESSION) send({ id, error: { code: -32001, message: 'Session not found' } });
-      else { sessionId = params.sessionId; reply({}); }
+      else { sessionId = params.sessionId; reply(sessionInfo()); }
+      break;
+    case 'session/set_config_option':
+      values[params.configId] = params.value;
+      reply({ configOptions: sessionInfo().configOptions });
       break;
     case 'session/set_model': reply({}); break;
     case 'session/prompt': {
       const prompt = params.prompt.at(-1).text;
-      const text = text => update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
+      const text = text => update({ sessionUpdate: 'agent_message_chunk', messageId: prompt === 'inspect' ? 'step-1' : 'step-3', content: { type: 'text', text } });
+      if (prompt === 'disconnect') {
+        text('Work started.');
+        send({ id, error: { code: -32603, message: 'ACP connection closed' } });
+        break;
+      }
+      if (pending) {
+        pending('end_turn');
+        pending = undefined;
+        text('Steered: ' + prompt);
+        reply({ stopReason: 'end_turn' });
+        break;
+      }
+      if (prompt === 'think') {
+        update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Still thinking' } });
+        const timer = setTimeout(() => {
+          pending = undefined;
+          text('Original answer.');
+          reply({ stopReason: 'end_turn' });
+        }, 300);
+        pending = stopReason => { clearTimeout(timer); reply({ stopReason }); };
+        break;
+      }
       if (prompt === '/compact') {
         update({ sessionUpdate: 'usage_update', used: 512, size: 1048576 });
         reply({ stopReason: 'end_turn' });
@@ -77,14 +123,20 @@ for await (const line of createInterface({ input: process.stdin })) {
         reply({ stopReason: 'end_turn', usage: turn });
         break;
       }
-      if (prompt === 'steer') {
-        // A long native tool finishes, then the agent keeps working until Pi cancels it.
+      if (prompt === 'steer' || prompt === 'parallel') {
+        const turnUsage = { inputTokens: 798, outputTokens: 26, totalTokens: 824 };
+        update({ sessionUpdate: 'usage_update', used: 800, size: 1048576, _meta: { antigravity: { turnUsage } } });
+        // AGY keeps streaming after the tool and acknowledges the first RPC on the next prompt.
         update({ sessionUpdate: 'tool_call', toolCallId: 'slow', kind: 'execute', title: 'Run slow step', status: 'in_progress' });
+        if (prompt === 'parallel') {
+          update({ sessionUpdate: 'tool_call', toolCallId: 'fast', kind: 'read', title: 'Read', status: 'in_progress' });
+          update({ sessionUpdate: 'tool_call_update', toolCallId: 'fast', status: 'completed' });
+        }
         setTimeout(() => {
           update({ sessionUpdate: 'tool_call_update', toolCallId: 'slow', status: 'completed', rawOutput: 'slow done' });
           text('Moving on.');
         }, 300);
-        pending = () => reply({ stopReason: 'cancelled' });
+        pending = stopReason => reply({ stopReason });
         break;
       }
       if (prompt === 'wait') { update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'pending' } }); break; }
@@ -99,7 +151,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       reply({ stopReason: 'end_turn' });
       break;
     }
-    case 'session/cancel': pending?.(); pending = undefined; break;
+    case 'session/cancel': pending?.('cancelled'); pending = undefined; break;
     default: if (id != null) send({ id, error: { code: -32601, message: 'not supported' } });
   }
 }

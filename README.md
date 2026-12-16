@@ -78,7 +78,7 @@ Not bundled in `@maxiaochao/pi-toolkit`—install individually alongside the too
 
 | Package | What it adds | Install |
 |---|---|---|
-| [`@maxiaochao/pi-acp`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/README.md) | Run `agy` inside Pi over ACP with native tool cards, `ask_question` and `/compact` (Pi 1.10+; passes `--dangerously-skip-permissions`, trusted workspaces only) | `pi install npm:@maxiaochao/pi-acp` |
+| [`@maxiaochao/pi-acp`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/README.md) | Run `agy` inside Pi over ACP with native resume and fork, steering, tool cards, write-in answers and `/compact` (Pi 1.10+; passes `--dangerously-skip-permissions`, trusted workspaces only) | `pi install npm:@maxiaochao/pi-acp` |
 | [`@maxiaochao/pi-claude-cage`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/claude-cage/README.md) | Host-equivalent Claude Code via Linux Cage VM + `pi-claude-code`—credentials in VM, tools on host (Pi 1.6+) | `pi install npm:@maxiaochao/pi-claude-cage` |
 | [`@maxiaochao/pi-openai-account-pool`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/openai-account-pool/README.md) | Multi-account ChatGPT Plus/Pro pool behind `openai-codex` with automatic quota/auth failover | `pi install npm:@maxiaochao/pi-openai-account-pool` |
 

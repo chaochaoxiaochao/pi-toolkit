@@ -1,62 +1,80 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { convertToLlm, getAgentDir, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent';
-import type { Api, Model, Provider, StreamOptions, TranscriptContext } from '@earendil-works/pi-ai';
-import { settings, discover } from '../src/catalog.ts';
-import { checkpoint, unseen, type Checkpoint } from '../src/context.ts';
+import { convertToLlm, getAgentDir, SettingsManager, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent';
+import type { Api, Message, Model, Provider, StreamOptions, TranscriptContext } from '@earendil-works/pi-ai';
+import { settings, discover, sessionModels } from '../src/catalog.ts';
+import { checkpoint, forkKey, unseen, type Checkpoint, type ForkPoint } from '../src/context.ts';
 import { connect, type Launch } from '../src/connection.ts';
 import { installRenderer } from '../src/render.ts';
 import { output } from '../src/stream.ts';
 import { herdrChild, worktreeBridge } from '../src/bridges.ts';
 import { answerQuestions } from '../src/questions.ts';
+import { questionDialog } from '../src/question-ui.ts';
 
 function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
   let catalog: Model<'pi-acp'>[] = [];
+  let native: Model<'pi-acp'>[] | undefined;
   let listing: Promise<Model<'pi-acp'>[]> | undefined;
   let ctx: ExtensionContext | undefined;
   let live: ReturnType<typeof connect> | undefined;
   let current: string | undefined;
   let memory: Checkpoint | undefined;
+  const points = new Map<string, ForkPoint>();
   let child: Awaited<ReturnType<typeof herdrChild>> | undefined;
   let worktree: Awaited<ReturnType<typeof worktreeBridge>>;
   // Set when AGY schedules a worktree switch: end the AGY turn so Pi can switch after agent_settled.
   let switching = false;
   let busy = false;
-  let steering: (() => boolean) | undefined;
+  let steering = false;
   const reset = () => {
     live?.close(); live = undefined; current = undefined;
+    native = undefined;
     child?.close(); child = undefined; worktree?.close(); worktree = undefined;
   };
   pi.on('session_start', (_, context) => { ctx = context; });
-  pi.on('session_shutdown', () => { reset(); ctx = undefined; memory = undefined; });
+  pi.on('session_shutdown', () => { reset(); ctx = undefined; memory = undefined; points.clear(); });
   pi.on('input', (event, context) => {
-    if (event.streamingBehavior !== 'steer' || !busy || child || context.model?.provider !== provider) return;
-    // Pi queues the message after input handlers return, so check the queue afterwards.
-    steering = () => context.hasPendingMessages();
-    setTimeout(() => steering && live?.steer(steering), 50);
+    if (event.streamingBehavior === 'steer' && busy && !child && context.model?.provider === provider) steering = true;
+  });
+  pi.on('agent_end', () => {
+    if (live?.awaitingSteer) { reset(); memory = undefined; }
   });
   function state(host: ExtensionContext, delegated = false) {
     const key = createHash('sha256').update(JSON.stringify([host.cwd, host.sessionManager.getSessionId(), provider, launch])).digest('hex');
     const dir = join(getAgentDir(), 'acp-sessions');
     const file = join(dir, key + '.json');
     const persist = !delegated && !!host.sessionManager.getSessionFile();
-    const saved: Checkpoint | undefined = persist && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : memory;
+    const persisted = persist && existsSync(file);
+    const saved: Checkpoint | undefined = persisted ? JSON.parse(readFileSync(file, 'utf8')) : memory;
+    function store(path: string, value: Checkpoint | ForkPoint) {
+      mkdirSync(dir, { mode: 0o700, recursive: true });
+      const temp = path + '.' + crypto.randomUUID();
+      writeFileSync(temp, JSON.stringify(value), { mode: 0o600 });
+      renameSync(temp, path);
+    }
     function save(next: Checkpoint) {
-      if (persist) {
-        mkdirSync(dir, { mode: 0o700, recursive: true });
-        const temp = file + '.' + crypto.randomUUID();
-        writeFileSync(temp, JSON.stringify(next), { mode: 0o600 });
-        renameSync(temp, file);
-      } else if (!child) memory = next;
+      if (persist) store(file, next);
+      else if (!child) memory = next;
+    }
+    function forkPoint(history: Message[], point?: ForkPoint): ForkPoint | undefined {
+      if (delegated) return;
+      const key = forkKey(JSON.stringify([host.cwd, provider, launch]), history);
+      if (!key) return;
+      const path = join(dir, `turn-${key}.json`);
+      if (point) {
+        if (persist) store(path, point);
+        else points.set(key, point);
+      } else if (!persist) return points.get(key);
+      else if (existsSync(path)) return JSON.parse(readFileSync(path, 'utf8'));
     }
     function invalidate() {
-      if (saved && persist) unlinkSync(file);
+      if (persisted) unlinkSync(file);
       memory = undefined;
     }
-    return { saved, save, invalidate };
+    return { saved, save, invalidate, forkPoint };
   }
-  async function open(host: ExtensionContext, delegated: boolean, resume?: string, signal?: AbortSignal) {
+  async function open(host: ExtensionContext, delegated: boolean, resume?: string, signal?: AbortSignal, fork?: ForkPoint) {
     if (resume && current === resume && live && !live.closed) return live;
     reset();
     if (delegated) {
@@ -64,21 +82,30 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
       if (!dir) throw new Error('Missing Herdr task directory');
       if (launch.args.some(arg => arg.startsWith('--agent'))) throw new Error('Herdr selects its own ACP agent');
       child = await herdrChild(pi, dir);
-    } else worktree = await worktreeBridge(pi, host, () => { switching = true; live?.steer(() => true); });
+    } else worktree = await worktreeBridge(pi, host, () => { switching = true; live?.stopForSwitch(); });
     live = connect(child ? { ...launch, args: [...launch.args, '--agent', child.name] } : launch, host.cwd);
     const servers = child ? [child.mcp] : worktree ? [worktree.mcp] : [];
-    current = await live.open(resume, servers, signal);
+    current = await live.open(resume, servers, signal, fork);
+    native = sessionModels(provider, live.sessionInfo);
     return live;
   }
   function wireModel(model: Model<Api>, level: string) {
-    const variants = model.thinkingLevelMap;
-    return Object.entries(variants ?? {}).find(([name]) => name === level)?.[1] ?? Object.values(variants ?? {}).find(Boolean) ?? model.id;
+    const variants = Object.entries(model.thinkingLevelMap ?? {}).filter(([, wire]) => wire);
+    const [effort, wire] = variants.find(([name]) => name === level) ?? variants[0] ?? [];
+    return { family: model.id, model: wire ?? model.id, effort };
+  }
+  function recordWindow(host: ExtensionContext, model: Model<Api>, size: number) {
+    if (!Number.isSafeInteger(size) || size <= 0) return;
+    for (const entry of [model, host.model, ...(native ?? catalog)]) {
+      if (entry?.provider === provider && entry.id === model.id) entry.contextWindow = size;
+    }
   }
   function projection(host: ExtensionContext) {
     return convertToLlm(host.sessionManager.buildSessionProjection().messages).filter(m => m.role !== 'system');
   }
   pi.on('session_before_compact', async (event, host) => {
-    if (host.model?.provider !== provider) return;
+    const model = host.model;
+    if (model?.provider !== provider) return;
     if (event.reason !== 'manual' || busy || process.env.PI_HERDR_SUBAGENTS_CHILD === '1') return { cancel: true };
     busy = true;
     try {
@@ -95,10 +122,13 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
       let replied = false;
       const result = await connection.prompt({
         history: [{ role: 'user', content: '/compact', timestamp: Date.now() }], start: 0,
-        model: wireModel(host.model, pi.getThinkingLevel()), signal: event.signal,
+        ...wireModel(model, pi.getThinkingLevel()), signal: event.signal,
         async permission() { return undefined; },
         async update(update) {
-          if (update.sessionUpdate === 'usage_update') used = update.used;
+          if (update.sessionUpdate === 'usage_update') {
+            used = update.used;
+            recordWindow(host, model, update.size);
+          }
           if (update.sessionUpdate === 'agent_message_chunk' || update.sessionUpdate === 'tool_call') replied = true;
         },
       });
@@ -137,22 +167,32 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
       try {
         const history = context.messages.filter(m => m.role !== 'system');
         const delegated = process.env.PI_HERDR_SUBAGENTS_CHILD === '1';
-        const { saved, save, invalidate } = state(host, delegated);
+        const { saved, save, invalidate, forkPoint } = state(host, delegated);
         let start = unseen(history, saved);
         options.signal?.throwIfAborted();
-        const connection = await open(host, delegated, start && !delegated ? saved?.sessionId : undefined, options.signal);
-        if (current !== saved?.sessionId) start = 0;
+        const point = !start ? forkPoint(history.slice(0, -1)) : undefined;
+        const connection = await open(host, delegated, start && !delegated ? saved?.sessionId : undefined, options.signal, point);
+        if (point && connection.forked) start = history.length - 1;
+        else if (current !== saved?.sessionId) start = 0;
         const wire = wireModel(model, typeof options.reasoning === 'string' ? options.reasoning : 'medium');
         // Do not resume a conversation whose last native turn has uncertain side effects.
         invalidate();
         await options.onResponse?.({ status: 200, headers: {} }, model);
         writer.start();
-        if (steering) connection.steer(steering);
-        const result = await connection.prompt({ history, start, model: wire, signal: options.signal, update: writer.update,
+        let messageId: string | undefined;
+        const result = await connection.prompt({ history, start, ...wire, signal: options.signal,
+          async update(event) {
+            if (event.sessionUpdate === 'agent_message_chunk' || event.sessionUpdate === 'agent_thought_chunk') {
+              messageId = event.messageId ?? undefined;
+            }
+            if (event.sessionUpdate === 'usage_update') recordWindow(host, model, event.size);
+            await writer.update(event);
+          },
+          shouldSteer: () => steering && !child && host.hasPendingMessages(),
           payload: async blocks => options.onPayload?.(blocks, model),
           async question(questions, signal) {
             if (!host.hasUI || child) return;
-            return answerQuestions(host.ui, questions, signal);
+            return host.mode === 'tui' ? questionDialog(host.ui, questions, signal) : answerQuestions(host.ui, questions, signal);
           },
           async permission(request, signal) {
             const approved = child?.permission(request) ?? worktree?.permission(request);
@@ -166,10 +206,17 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
             if (choice) return request.options[labels.indexOf(choice)]?.optionId;
           },
         });
-        if (result.stopReason === 'cancelled' && !result.steered) throw new DOMException('Cancelled', 'AbortError');
+        if (result.stopReason === 'cancelled' && !switching) throw new DOMException('Cancelled', 'AbortError');
         if (result.stopReason === 'refusal') throw new Error('Antigravity refused this request');
         const next = checkpoint(history, current!, writer.message.responseId!);
-        save(next);
+        // An in-flight native request is safe to continue here, but not to restore after a crash.
+        if (connection.awaitingSteer) memory = next;
+        else {
+          if (messageId && /^step-\d+$/.test(messageId) && result.stopReason === 'end_turn' && !switching) {
+            forkPoint([...history, writer.message], { sessionId: next.sessionId, messageId });
+          }
+          save(next);
+        }
         writer.finish(result);
       } catch (error) {
         reset();
@@ -177,7 +224,7 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
       } finally {
         // A switch moves Pi to a new session and cwd; the next AGY process starts there.
         if (child || switching) reset();
-        busy = false; steering = undefined; switching = false;
+        busy = false; steering = false; switching = false;
       }
     }
     void run().catch(writer.fail);
@@ -187,7 +234,7 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
   const adapter: Provider = {
     id: provider, name: 'Antigravity (ACP)', baseUrl: 'stdio://acp',
     auth: { apiKey: { name: source, async check() { return { type: 'api_key', source }; }, async resolve() { return { auth: {}, source }; } } },
-    getModels: () => catalog, stream, streamSimple: stream,
+    getModels: () => native ?? catalog, stream, streamSimple: stream,
     // `agy models` takes seconds. Startup restores Pi's stored catalog; interactive Pi refreshes it in the
     // background. Only a run without a stored catalog waits for the CLI.
     async refreshModels(context) {
@@ -205,6 +252,16 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
 
 export default function acp(pi: ExtensionAPI) {
   const agents = settings(join(getAgentDir(), 'acp.json'));
+  // Pi checks local text length before session_before_compact. An AGY tool's full
+  // output lives outside that text. Keep other providers and persisted settings untouched.
+  const proto = SettingsManager.prototype;
+  const original = proto.getCompactionSettings;
+  const settingsFor: typeof original = function (this: SettingsManager, model) {
+    const value = original.call(this, model);
+    return model && 'api' in model && model.api === 'pi-acp' && Object.hasOwn(agents, model.provider) ? { ...value, keepRecentTokens: 0 } : value;
+  };
+  pi.on('session_start', () => { proto.getCompactionSettings = settingsFor; });
+  pi.on('session_shutdown', () => { if (proto.getCompactionSettings === settingsFor) proto.getCompactionSettings = original; });
   installRenderer(pi);
   for (const [id, launch] of Object.entries(agents)) runtime(pi, id, launch);
 }

@@ -222,10 +222,13 @@ async function recordAcp() {
         await s.key("\r", 350);
         await s.waitFor("2/2 · Languages?");
         await s.hold(700);
+        await s.key(" ", 350);
+        await s.key("\x1b[B", 300);
+        await s.key(" ", 350);
+        await s.key("\x1b[B", 300);
         await s.key("\r", 350);
-        await s.waitFor("Python");
-        await s.hold(450);
-        await s.key("\r", 350);
+        await s.waitFor("Your answer");
+        await s.type("Rust", { chunkSize: 1, delayMs: 120 });
         await s.waitFor("Recorded answers:");
         await s.hold(1500);
       },

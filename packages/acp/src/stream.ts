@@ -1,7 +1,14 @@
-import { createAssistantMessageEventStream, type Api, type AssistantMessage, type Model, type StreamOptions } from '@earendil-works/pi-ai';
+import { createAssistantMessageEventStream, isContextOverflow, isRetryableAssistantError, type Api, type AssistantMessage, type Model, type StreamOptions } from '@earendil-works/pi-ai';
 import { generateDiffString } from '@earendil-works/pi-coding-agent';
 import type { PromptResponse, SessionUpdate } from '@agentclientprotocol/sdk/unstable';
 import { updateCard } from './timeline.ts';
+import { z } from 'zod';
+
+// A steered Pi turn ends before AGY returns the old RPC's usage.
+const turnUsage = z.object({
+  inputTokens: z.number(), outputTokens: z.number(), totalTokens: z.number(),
+  cachedReadTokens: z.number().nullish(), cachedWriteTokens: z.number().nullish(), thoughtTokens: z.number().nullish(),
+});
 
 export function output(model: Model<Api>, options: StreamOptions) {
   const stream = createAssistantMessageEventStream();
@@ -12,6 +19,7 @@ export function output(model: Model<Api>, options: StreamOptions) {
   };
   let open: 'text' | 'thinking' | undefined;
   let context: number | undefined;
+  let reported: PromptResponse['usage'];
   function endBlock() {
     if (!open) return;
     const contentIndex = message.content.length - 1;
@@ -27,6 +35,8 @@ export function output(model: Model<Api>, options: StreamOptions) {
       await options.onProviderStreamEvent?.(event, model);
       if (event.sessionUpdate === 'usage_update') {
         context = event.used;
+        const meta = event._meta?.antigravity as { turnUsage?: unknown } | undefined;
+        reported = turnUsage.safeParse(meta?.turnUsage).data;
         return;
       }
       if (event.sessionUpdate === 'tool_call' || event.sessionUpdate === 'tool_call_update') {
@@ -54,10 +64,10 @@ export function output(model: Model<Api>, options: StreamOptions) {
       else if (block.type === 'thinking') block.thinking += delta;
       stream.push({ type: `${kind}_delta`, contentIndex, delta, partial: message });
     },
-    finish(response: PromptResponse & { steered?: boolean }) {
+    finish(response: PromptResponse) {
       endBlock();
       message.rawStopReason = response.stopReason;
-      const u = response.usage;
+      const u = response.usage ?? reported;
       // AGY sums usage over every model call in the turn. Pi reads input + cacheRead as the context size
       // and starts overflow compaction above the window, so report AGY's last context size there instead.
       // The turn totals stay on `acpTurnUsage`; usage_update does not split cached input.
@@ -67,6 +77,8 @@ export function output(model: Model<Api>, options: StreamOptions) {
             cacheWrite: u.cachedWriteTokens ?? 0, totalTokens: u.totalTokens }
           : { input: context, output: u.outputTokens, cacheRead: 0, cacheWrite: 0, totalTokens: context });
         (message as AssistantMessage & { acpTurnUsage?: typeof u }).acpTurnUsage = u;
+      } else if (context !== undefined) {
+        message.usage.input = message.usage.totalTokens = context;
       }
       // One AGY turn spans many model calls, so Pi's compact-and-retry for a 'length' stop cannot help and
       // would drop this turn from Pi's context. `rawStopReason` keeps the reason; the renderer shows it.
@@ -78,6 +90,11 @@ export function output(model: Model<Api>, options: StreamOptions) {
       endBlock();
       message.stopReason = options.signal?.aborted || (error instanceof Error && error.name === 'AbortError') ? 'aborted' : 'error';
       message.errorMessage = error instanceof Error ? error.message : String(error);
+      // Pi classifies failures by their text. AGY may already have edited files before a disconnect.
+      if (message.stopReason === 'error' && (isRetryableAssistantError(message) || isContextOverflow(message, model.contextWindow))) {
+        message.diagnostics = [{ type: 'acp.failure', timestamp: Date.now(), error: { message: message.errorMessage } }];
+        message.errorMessage = 'AGY did not complete the request. Automatic replay disabled; check for partial changes before retrying.';
+      }
       stream.push({ type: 'error', reason: message.stopReason, error: message });
       stream.end();
     },

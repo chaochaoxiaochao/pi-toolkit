@@ -27,8 +27,8 @@ def capture(directory, resume):
     args = ['-ne', '-ns', '--no-mcp', '-e', str(ROOT / 'extensions/acp.ts')]
     args += ['-c'] if resume else ['--model', 'agy/fixture', '--thinking', 'low']
     pi = pexpect.spawn(env.get('PI_TEST_BINARY', 'pi'), args, env=env, cwd=str(directory),
-                       dimensions=(50, 94), encoding='utf-8', codec_errors='replace')
-    screen = pyte.Screen(94, 50)
+                       dimensions=(70, 94), encoding='utf-8', codec_errors='replace')
+    screen = pyte.Screen(94, 70)
     terminal = pyte.Stream(screen)
 
     def until(marker, count=1):
@@ -88,12 +88,21 @@ def capture(directory, resume):
             assert [p['prompt'] for p in prompts[1:]] == [[{'type': 'text', 'text': t}] for t in ['/compact', 'ask']]
             pi.send('\x1b[B\r')
             until('2/2 · Languages?')
-            pi.send('\r')
-            until(' Python')
-            pi.send('\r')
+            pi.send(' \x1b[B \x1b[D')
+            until('✓ Coffee')
+            pi.send('\x1b[C')
+            until('✓ Python')
+            pi.send('\x1b[B\r')
+            until('Your answer')
+            pi.send('Rust\r')
             answered = until('Recorded answers:')
             ask_tail = answered.rsplit('Run ask_question', 1)[1]
-            assert 'Answer: Coffee' in ask_tail and 'TypeScript, Python' in ask_tail and 'Interrupted' not in ask_tail, answered
+            assert 'Answer: Coffee' in ask_tail and 'TypeScript, Python, Rust' in ask_tail and 'Interrupted' not in ask_tail, answered
+            pi.send('steer\r')
+            until('Run slow step')
+            pi.send('continue here\r')
+            steered = until('Steered: continue here')
+            assert 'Interrupted' not in steered and 'Moving on.' in steered, steered
             pi.send('truncate\r')
             truncated = until('Response was truncated before completion.')
             assert 'Interrupted' in truncated, truncated
@@ -115,6 +124,21 @@ def capture(directory, resume):
             until('› Inspect the project')
             pi.send('\r')
             until('Resumed session')
+            pi.send('ask\r')
+            until('1/2 · Drink?')
+            pi.send('\x1b[B\x1b[B\r')
+            until('Your answer')
+            pi.send('Oolong\r')
+            until('2/2 · Languages?')
+            pi.send('\x1b[D')
+            until('✓ Other… Oolong')
+            pi.send('\x1b[C ')
+            until('✓ TypeScript')
+            pi.send('\x1b')
+            until('Tea', 1)
+            requests = [json.loads(line) for line in (directory / 'requests.log').read_text().splitlines()]
+            prompts = [r['params']['prompt'][-1]['text'] for r in requests if r['method'] == 'session/prompt']
+            assert prompts[-1] == 'ask' and not any('Oolong' in p for p in prompts), prompts
         return [s[s.index('Inspecting'):s.index(final) + len(final)] for s in [collapsed, expanded]]
     finally:
         pi.close(force=True)
@@ -122,7 +146,6 @@ def capture(directory, resume):
 
 with TemporaryDirectory(prefix='pi-acp-tui-') as tmp:
     root = Path(tmp)
-    (root / 'settings.json').write_text(json.dumps({'compaction': {'keepRecentTokens': 1}}))
     (root / 'acp.json').write_text(json.dumps({'agents': {'agy': {'command': str(ROOT / 'tests/fixture.mjs')}}}))
     def attempt(resume):
         try:

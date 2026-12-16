@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -25,9 +25,12 @@ function run(args, retry = true) {
 try {
   writeFileSync(join(cwd, 'acp.json'), JSON.stringify({ agents: { agy: { command: resolve('tests/fixture.mjs') } } }));
   writeFileSync(join(cwd, 'AGENTS.md'), 'LOCAL_PI_SENTINEL');
-  // Keep almost nothing so a short test session is already eligible for compaction.
-  writeFileSync(join(cwd, 'settings.json'), JSON.stringify({ compaction: { keepRecentTokens: 1 } }));
-  const first = run(['--approve', '--model', 'agy/fixture', '--thinking', 'high', '--mode', 'json', '-p', 'inspect']);
+  const first = run(['-e', resolve('tests/render-check.ts'), '--approve', '--model', 'agy/fixture', '--thinking', 'high', '--mode', 'json', '-p', 'inspect']);
+  assert.equal(readFileSync(join(cwd, 'render-timers.txt'), 'utf8'), '0');
+  mkdirSync(join(cwd, 'snapshots'));
+  const snapshot = join(cwd, 'snapshots', 'first.jsonl');
+  const file = readdirSync(join(cwd, 'sessions'), { recursive: true }).find(f => f.endsWith('.jsonl') && readFileSync(join(cwd, 'sessions', f), 'utf8').includes('"role":"assistant"'));
+  copyFileSync(join(cwd, 'sessions', file), snapshot);
   const events = first.trim().split('\n').map(line => JSON.parse(line));
   const message = events.find(event => event.type === 'message_end' && event.message.role === 'assistant')?.message;
   assert.equal(message.stopReason, 'stop');
@@ -41,13 +44,15 @@ try {
   assert.equal(readFileSync(env.ACP_MODELS_LOG, 'utf8'), listed);
   const requests = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line));
   assert.equal(requests.filter(r => r.method === 'session/new').length, 1);
-  assert.equal(requests.filter(r => r.method === 'session/load').length, 1);
-  assert.equal(requests.find(r => r.method === 'session/set_model').params.modelId, 'fixture-high');
+  assert.equal(requests.filter(r => r.method === 'session/resume').length, 1);
+  assert.deepEqual(requests.filter(r => r.method === 'session/set_config_option').slice(0, 2)
+    .map(({ params }) => [params.configId, params.value]), [['model', 'fixture'], ['thought_level', 'high']]);
+  assert.ok(!requests.some(r => r.method === 'session/set_model'));
   assert.deepEqual(requests.filter(r => r.method === 'session/prompt').map(r => r.params.prompt), ['inspect','next'].map(text => [{ type:'text', text }]));
   env.ACP_MISSING_SESSION = '1';
   assert.match(run(['--approve', '-c', '-p', 'recover']), /All three checks passed/);
   const recovered = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)).slice(requests.length);
-  assert.deepEqual(recovered.map(r => r.method), ['initialize','session/load','session/new','session/set_model','session/prompt']);
+  assert.deepEqual(recovered.map(r => r.method), ['initialize','session/resume','session/new','session/set_config_option','session/set_config_option','session/prompt']);
   const blocks = recovered.at(-1).params.prompt;
   assert.match(blocks[0].resource.text, /inspect/);
   assert.equal(blocks.at(-1).text, 'recover');
@@ -67,6 +72,14 @@ try {
   // Every AGY launch, including one from a retried run, adds the permission bypass exactly once.
   assert.ok(argv.length >= 7 && argv.length <= 7 + retried.length, String(argv.length));
   assert.deepEqual(argv, Array(argv.length).fill(['acp', '--dangerously-skip-permissions']));
+  delete env.ACP_MISSING_SESSION;
+  assert.match(run(['--approve', '--fork', snapshot, '-p', 'branch']), /All three checks passed/);
+  const forked = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  const fork = forked.find(r => r.method === 'session/fork');
+  assert.equal(fork.params.sessionId, requests.find(r => r.method === 'session/prompt').params.sessionId);
+  assert.equal(fork.params._meta.jetbrains.air.fork.messageId, 'step-1');
+  assert.notEqual(forked.at(-1).params.sessionId, fork.params.sessionId);
+  assert.deepEqual(forked.at(-1).params.prompt, [{ type: 'text', text: 'branch' }]);
   // A steer sent during a long AGY turn ends it after the running tool and continues the same ACP session.
   async function steerSession() {
     const pi = spawn(process.env.PI_TEST_BINARY || 'pi', ['-ne', '--no-session', '--no-mcp', '-e', resolve('extensions/acp.ts'), '--model', 'agy/fixture', '--mode', 'rpc'],
@@ -77,18 +90,30 @@ try {
     const send = command => pi.stdin.write(JSON.stringify(command) + '\n');
     const ended = [];
     const compactions = [];
+    const replies = [];
+    let stats;
+    let retriedTurn = false;
+    let thinking = false;
     let sent = false;
     // After the steer, the session has history Pi could compact. Turn sums above the 1M window and a
     // truncated turn must not start overflow compaction.
-    const prompts = ['steer', 'long', 'truncate'];
+    const prompts = ['steer', 'think', 'long', 'truncate'];
     let compacted;
     send({ type: 'prompt', message: prompts.shift() });
     for await (const line of createInterface({ input: pi.stdout })) {
       const event = JSON.parse(line);
+      if (event.type === 'auto_retry_start') { retriedTurn = true; break; }
+      if (event.type === 'response' && event.command === 'get_session_stats') stats = event.data;
       if (event.type === 'message_update' && !sent && JSON.stringify(event).includes('Run slow step')) {
         sent = true;
         send({ type: 'steer', message: 'after steer' });
       }
+      if (event.type === 'message_update' && !thinking && line.includes('Still thinking')) {
+        thinking = true;
+        send({ type: 'follow_up', message: 'last follow-up' });
+        send({ type: 'steer', message: 'after thinking' });
+      }
+      if (event.type === 'message_end' && event.message.role === 'assistant') replies.push(event.message);
       if (event.type === 'message_end' && event.message.role !== 'system') ended.push([event.message.role, event.message.stopReason]);
       if (event.type === 'compaction_start') compactions.push(event.reason);
       if (event.type === 'compaction_end') {
@@ -97,7 +122,12 @@ try {
         send({ type: 'prompt', message: 'after compact' });
       }
       if (event.type !== 'agent_settled') continue;
-      if (compacted || !sent) break;
+      if (!sent || replies.at(-1)?.stopReason === 'error') break;
+      if (compacted) {
+        send({ type: 'prompt', message: 'disconnect' });
+        continue;
+      }
+      if (!stats) send({ type: 'get_session_stats' });
       if (!prompts.length) {
         send({ type: 'compact', customInstructions: 'not a new AGY task' });
         continue;
@@ -107,25 +137,34 @@ try {
     clearTimeout(timer);
     pi.kill();
     const errored = ended.find(([role, stop]) => role === 'assistant' && stop === 'error');
-    return { ended, compactions, compacted, race: !sent && (startupRace.test(stderr) || !!errored) };
+    return { ended, replies, compactions, compacted, stats, retriedTurn, race: !sent && (startupRace.test(stderr) || !!errored) };
   }
   let session = await steerSession();
   if (session.race) { retried.push('steer'); session = await steerSession(); }
   const { ended, compactions, compacted } = session;
   assert.deepEqual(compactions, ['manual']);
   assert.equal(compacted?.details.used, 512);
-  assert.deepEqual(ended, [['user', undefined], ['assistant', 'stop'], ['user', undefined], ['assistant', 'stop'],
-    ['user', undefined], ['assistant', 'stop'], ['user', undefined], ['assistant', 'stop'],
-    ['user', undefined], ['assistant', 'stop']]);
+  assert.equal(session.stats.contextUsage.contextWindow, 1048576);
+  assert.equal(session.retriedTurn, false);
+  assert.match(session.replies.at(-1).errorMessage, /Automatic replay disabled/);
+  assert.deepEqual(ended, [...Array(8).fill([['user', undefined], ['assistant', 'stop']]).flat(), ['user', undefined], ['assistant', 'error']]);
+  assert.equal(session.replies[0].usage.totalTokens, 800);
+  assert.equal(session.replies[0].acpTurnUsage.totalTokens, 824);
+  assert.equal(session.replies[0].content.at(-1).acp.status, 'completed');
+  assert.equal(session.replies[1].content.map(b => b.text).join(''), 'Moving on.Steered: after steer');
+  assert.equal(session.replies[2].content.at(-1).text, 'Original answer.');
   const logged = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line));
-  const last = logged.filter(r => r.method === 'session/prompt').slice(-3);
+  const last = logged.filter(r => r.method === 'session/prompt').slice(-4, -1);
   assert.equal(new Set(last.map(r => r.params.sessionId)).size, 1);
   assert.deepEqual(last.map(r => r.params.prompt), ['truncate', '/compact', 'after compact'].map(text => [{ type: 'text', text }]));
-  const cancelAt = logged.findIndex(r => r.method === 'session/cancel');
-  const steered = logged.slice(cancelAt - 1, cancelAt + 3);
-  assert.deepEqual(steered.map(r => r.method), ['session/prompt', 'session/cancel', 'session/set_model', 'session/prompt']);
+  assert.ok(!logged.some(r => r.method === 'session/cancel'));
+  const start = logged.findIndex(r => r.params?.prompt?.at(-1)?.text === 'steer');
+  const steered = logged.slice(start, start + 2);
+  assert.deepEqual(steered.map(r => r.method), ['session/prompt', 'session/prompt']);
   assert.equal(new Set(steered.map(r => r.params.sessionId)).size, 1);
-  assert.equal(steered.at(-1).params.prompt.at(-1).text, 'after steer');
+  assert.deepEqual(logged.slice(start).filter(r => r.method === 'session/prompt').map(r => r.params.prompt),
+    ['steer', 'after steer', 'think', 'after thinking', 'last follow-up', 'long', 'truncate', '/compact', 'after compact', 'disconnect']
+      .map(text => [{ type: 'text', text }]));
   if (retried.length) console.log(`retried after Pi startup race (earendil-works/pi#8810): ${retried.join(', ')}`);
   console.log('PASS Pi discovery, tool projection, no tool replay, no Pi system injection, restore, missing-session recovery, cached model catalog, context usage and steering');
 } finally { rmSync(cwd, { recursive: true, force: true }); }

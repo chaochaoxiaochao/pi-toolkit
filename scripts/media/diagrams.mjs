@@ -64,7 +64,7 @@ export function acpDiagramHtml() {
       <div class="item"><strong>Editor, Commands &amp; Session Tree</strong><span>Keeps Pi keybindings, <code>/model</code>, <code>Shift+Tab</code> effort, <code>/fork</code>, and <code>/resume</code>.</span></div>
       <div class="item"><strong>Native Tool-Card Projection</strong><span>Projects ACP read/shell/diff events into Pi cards (<code>Ctrl+O</code>) with <b>zero double execution</b>.</span></div>
       <div class="item"><strong>In-Turn <code>ask_question</code> Dialogs</strong><span>Intercepts AGY pending questions, prompts via Pi UI, and resumes the same visible turn.</span></div>
-      <div class="item"><strong>Bounded History Handoff</strong><span>Sends ~32k chars on first turn or branch switch (from <code>pi-antigravity-acp-provider</code>) + <code>session/load</code>.</span></div>
+      <div class="item"><strong>Session Continuity</strong><span>Resume matching sessions and fork at verified AGY message IDs. Otherwise hand off up to ~32k characters.</span></div>
     </div>
 
     <div class="bridge-col">
@@ -85,7 +85,7 @@ export function acpDiagramHtml() {
       <div class="item"><strong>1. Model Catalog &amp; Inference</strong><span>Discovers account models via <code>agy models</code>, caches in <code>models-store.json</code>, refreshes in background.</span></div>
       <div class="item"><strong>2. AGY-Owned Tools &amp; Execution</strong><span>AGY runs its own file, search, and shell tools directly—Pi never forwards Pi system prompts or Pi tools.</span></div>
       <div class="item"><strong>3. AGY Context, Skills, Rules &amp; MCP</strong><span>AGY manages compaction &amp; context (<code>usage_update.used</code>) plus workspace rules, skills, and MCP servers.</span></div>
-      <div class="item"><strong>4. Local Session Checkpoints</strong><span><code>acp-sessions/</code> stores session IDs &amp; fingerprints only—invalidated before prompting to avoid silent replays.</span></div>
+      <div class="item"><strong>4. Local Session Checkpoints</strong><span><code>acp-sessions/</code> stores session and step IDs &amp; fingerprints only—invalidated before prompting to avoid silent replays.</span></div>
     </div>
   </div>
 

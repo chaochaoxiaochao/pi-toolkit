@@ -24,7 +24,8 @@ function renderTool(card: Card, cwd: string, streaming: boolean, expanded: boole
   const component = new ToolExecutionComponent(definition?.name ?? card.title, card.id, args,
     { showImages: false }, definition, { requestRender() {} } as TUI, cwd);
   component.setArgsComplete();
-  component.markExecutionStarted();
+  // These are disposable snapshots, not live Pi executions. Starting Pi's timer would
+  // leave an interval attached to each discarded partial bash result.
   const pending = card.status === 'pending' || card.status === 'in_progress';
   component.updateResult({ content: [{ type: 'text', text: card.output || (pending && !streaming ? 'Interrupted' : '') }],
     isError: card.status === 'failed' || (pending && !streaming) }, pending && streaming);
