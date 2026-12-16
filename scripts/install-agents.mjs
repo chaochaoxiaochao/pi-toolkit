@@ -88,10 +88,15 @@ if (!existsSync(settingsTarget)) {
 }
 
 try {
-  const agy = registerAgyRules({ rulesFile: agentsTarget });
-  if (agy.status === "added") console.log("[pi-toolkit] global AGENTS.md registered for AGY ->", agy.path);
+  for (const [label, rulesFile] of [
+    ["global AGENTS.md", agentsTarget],
+    ["Google provider instructions", join(agentDir, "providers", "google.md")],
+  ]) {
+    const agy = registerAgyRules({ rulesFile });
+    if (agy.status === "added") console.log(`[pi-toolkit] ${label} registered for AGY ->`, agy.path);
+  }
 } catch (error) {
-  console.warn("[pi-toolkit] could not register AGENTS.md for AGY:", error instanceof Error ? error.message : String(error));
+  console.warn("[pi-toolkit] could not register AGY rules:", error instanceof Error ? error.message : String(error));
 }
 
 try {

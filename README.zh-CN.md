@@ -42,7 +42,7 @@ pi update npm:@maxiaochao/pi-toolkit   # 更新后重启 Pi
 | `~/.pi/agent/providers/*.md` | 同步按模型家族划分的补充指南（`openai.md`、`anthropic.md`、`google.md`），按单次请求注入（更新时强制覆盖同步） |
 | `~/.pi/agent/settings.json` | 仅在尚未设置主题时写入 `"theme": "nightowl"` |
 | `~/.local/bin/pi-worktree` | 安装 `pi-worktree` CLI 及 bash 自动补全 |
-| `~/.gemini/config/rules.json` | 若存在 `~/.gemini/config`，自动将 `~/.pi/agent/AGENTS.md` 登记为 AGY 全局规则 |
+| `~/.gemini/config/rules.json` | 若存在 `~/.gemini/config`，自动将 `~/.pi/agent/AGENTS.md` 与 `~/.pi/agent/providers/google.md` 登记为 AGY 全局规则 |
 
 ## 快速上手
 

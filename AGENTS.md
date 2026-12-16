@@ -106,7 +106,7 @@ pi-toolkit/
 | 文件 | 范围 | 安装方式 |
 |---|---|---|
 | `global/AGENTS.md` | 所有项目的个人行为准则 | 主包 postinstall 强制同步覆盖到 `~/.pi/agent/AGENTS.md`（尊重 `PI_CODING_AGENT_DIR`）；存在 `~/.gemini/config` 时登记到 AGY 的 `rules.json` |
-| `global/providers/*.md` | 按模型家族（OpenAI / Anthropic / Google）请求期附加的补充指南 | 主包 postinstall 强制同步覆盖到 `~/.pi/agent/providers/`（尊重 `PI_CODING_AGENT_DIR`）；由 `provider-instructions` 按实际模型注入，不登记到 AGY |
+| `global/providers/*.md` | 按模型家族（OpenAI / Anthropic / Google）请求期附加的补充指南 | 主包 postinstall 强制同步覆盖到 `~/.pi/agent/providers/`（尊重 `PI_CODING_AGENT_DIR`）；由 `provider-instructions` 按实际模型注入，且存在 `~/.gemini/config` 时将 `providers/google.md` 登记到 AGY 的 `rules.json` |
 | 根 `AGENTS.md` | 本仓库开发与发布 | Pi 在仓库中自动发现 |
 
 修改 `global/AGENTS.md` 或 `global/providers/*.md` 后可运行 `bash scripts/install.sh` 同步本机。

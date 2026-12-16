@@ -240,7 +240,7 @@ try {
 	);
 	await dispose(badSession);
 
-	// 4. postinstall syncs global/AGENTS.md and global/providers/*.md authoritatively (including PI_CODING_AGENT_DIR & dangling symlinks) without registering provider files in AGY rules.json
+	// 4. postinstall syncs global/AGENTS.md and global/providers/*.md authoritatively (including PI_CODING_AGENT_DIR & dangling symlinks) and registers AGENTS.md + providers/google.md in AGY rules.json
 	const fakeHome = join(root, "home");
 	mkdirSync(join(fakeHome, ".gemini", "config"), { recursive: true });
 	const cleanHomeEnv = { ...process.env, HOME: fakeHome };
@@ -263,14 +263,19 @@ try {
 		);
 	}
 	const agyRules = JSON.parse(readFileSync(join(fakeHome, ".gemini", "config", "rules.json"), "utf8"));
-	assert.deepEqual(agyRules, { entries: [{ path: join(fakeHome, ".pi", "agent", "AGENTS.md") }] });
+	assert.deepEqual(agyRules, {
+		entries: [
+			{ path: join(fakeHome, ".pi", "agent", "AGENTS.md") },
+			{ path: join(fakeHome, ".pi", "agent", "providers", "google.md") },
+		],
+	});
 
 	// Second run is idempotent
 	const secondRunOutput = execFileSync(process.execPath, [join(repoRoot, "scripts", "install-agents.mjs")], {
 		env: cleanHomeEnv,
 		encoding: "utf8",
 	});
-	assert.doesNotMatch(secondRunOutput, /synced ->/);
+	assert.doesNotMatch(secondRunOutput, /synced ->|registered for AGY ->/);
 
 	// Authoritative overwrite replaces local edits and dangling symlinks cleanly
 	writeFileSync(join(fakeHome, ".pi", "agent", "providers", "openai.md"), "STALE_EDIT\n");

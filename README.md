@@ -42,7 +42,7 @@ pi update npm:@maxiaochao/pi-toolkit   # restart Pi after updating
 | `~/.pi/agent/providers/*.md` | Syncs per-family model guidance (`openai.md`, `anthropic.md`, `google.md`) applied per request (overwritten on update) |
 | `~/.pi/agent/settings.json` | Sets `"theme": "nightowl"` only if no theme is configured yet |
 | `~/.local/bin/pi-worktree` | Installs the `pi-worktree` CLI and bash completion |
-| `~/.gemini/config/rules.json` | Registers `~/.pi/agent/AGENTS.md` for AGY if `~/.gemini/config` exists |
+| `~/.gemini/config/rules.json` | Registers `~/.pi/agent/AGENTS.md` and `~/.pi/agent/providers/google.md` for AGY if `~/.gemini/config` exists |
 
 ## Quick Start
 
