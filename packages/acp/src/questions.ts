@@ -19,8 +19,8 @@ export function askQuestions(update: SessionUpdate): AgyQuestion[] | undefined {
     if (typeof item.question !== 'string' || !item.question.trim() || item.question.length > 8000 ||
       !Array.isArray(item.options) || !item.options.length || item.options.length > 50 ||
       !item.options.every(option => typeof option === 'string' && option.trim() && option.length <= 512) ||
-      typeof item.is_multi_select !== 'boolean') return;
-    questions.push({ question: item.question.trim(), options: item.options, multi: item.is_multi_select });
+      (item.is_multi_select != null && typeof item.is_multi_select !== 'boolean')) return;
+    questions.push({ question: item.question.trim(), options: item.options, multi: item.is_multi_select === true });
   }
   return questions;
 }

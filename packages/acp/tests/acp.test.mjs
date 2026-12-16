@@ -35,10 +35,17 @@ test('do not broaden Persona access or restore default native tools', () => {
 
 test('parse multiple AGY questions and answer single and multi-select with Pi dialogs', async () => {
   const questions = askQuestions({ sessionUpdate: 'tool_call_update', toolCallId: 'ask', name: 'ask_question', status: 'pending', rawInput: { questions: [
-    { question: 'Drink?', options: ['Tea', 'Coffee'], is_multi_select: false },
+    { question: 'Drink?', options: ['Tea', 'Coffee'] },
     { question: 'Languages?', options: ['TypeScript', 'Python'], is_multi_select: true },
   ] } });
   assert.equal(questions.length, 2);
+  assert.deepEqual(questions.map(q => q.multi), [false, true]);
+  assert.equal(askQuestions({ sessionUpdate: 'tool_call_update', toolCallId: 'ask', name: 'ask_question', status: 'pending', rawInput: { questions: [
+    { question: 'Drink?', options: ['Tea', 'Coffee'], is_multi_select: false },
+  ] } })?.[0].multi, false);
+  assert.equal(askQuestions({ sessionUpdate: 'tool_call_update', toolCallId: 'ask', name: 'ask_question', status: 'pending', rawInput: { questions: [
+    { question: 'Drink?', options: ['Tea', 'Coffee'], is_multi_select: 'yes' },
+  ] } }), undefined);
   const calls = [];
   const answer = await answerQuestions({
     async select(title, options) { calls.push(['select', title, options]); return options[title.endsWith('Python') ? 0 : 1]; },

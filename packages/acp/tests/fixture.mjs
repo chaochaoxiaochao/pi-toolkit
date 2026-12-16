@@ -85,7 +85,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       }
       if (prompt === 'ask') {
         const questions = [
-          { is_multi_select: false, options: ['Tea', 'Coffee'], question: 'Drink?' },
+          { options: ['Tea', 'Coffee'], question: 'Drink?' },
           { is_multi_select: true, options: ['TypeScript', 'Python'], question: 'Languages?' },
         ];
         update({ sessionUpdate: 'tool_call', toolCallId: 'ask1', name: 'ask_question', rawInput: { questions }, status: 'in_progress', kind: 'other', title: 'Run ask_question' });
