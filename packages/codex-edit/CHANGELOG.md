@@ -1,3 +1,7 @@
+## 2026-12-17 - v0.2.3
+
+- keep apply_patch inactive by default and resync editor tools on session_tree
+
 ## 2026-12-15 - v0.2.2
 
 - polish pi.dev metadata, bilingual README, and annotated model-switch HiDPI demo

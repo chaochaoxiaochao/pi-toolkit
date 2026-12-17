@@ -1,6 +1,6 @@
 {
   "name": "@maxiaochao/pi-codex-edit",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Model-aware Codex apply_patch tool for Pi: route GPT/Codex models to apply_patch while keeping Pi's native edit tool for other models.",
   "type": "module",
   "keywords": [

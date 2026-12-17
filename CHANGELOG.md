@@ -1,3 +1,7 @@
+## 2026-12-17 - v0.17.40
+
+- codex-edit v0.2.3: keep apply_patch inactive by default and resync editor tools on session_tree
+
 ## 2026-12-16 - v0.17.39
 
 - Add architecture-audit skill, extend code-review efficiency and altitude checks, and tidy instruction-audit
