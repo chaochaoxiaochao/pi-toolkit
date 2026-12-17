@@ -24,9 +24,13 @@ function syncEditorTools(pi, ctx, model, settings) {
   const active = pi.getActiveTools();
   if (!active.some((name) => editorToolNames.has(name))) return;
   const selected = modelIsAllowed(model, settings) ? "apply_patch" : "edit";
-  const next = active.filter((name) => !editorToolNames.has(name));
-  next.push(selected);
-  pi.setActiveTools([...new Set(next)]);
+  const hasSelected = active.includes(selected);
+  const hasOther = active.some((name) => editorToolNames.has(name) && name !== selected);
+  if (!hasSelected || hasOther) {
+    const next = active.filter((name) => !editorToolNames.has(name));
+    next.push(selected);
+    pi.setActiveTools([...new Set(next)]);
+  }
   if (ctx.hasUI) ctx.ui.setStatus("codex-edit", `editor: ${selected}`);
 }
 
@@ -102,6 +106,7 @@ export default async function (pi) {
       type: "grammar",
       variants: { openai_lark: APPLY_PATCH_LARK_GRAMMAR },
     },
+    defaultActive: false,
     executionMode: "sequential",
     async execute(_toolCallId, { patch }, signal, _onUpdate, ctx) {
       const operations = parsePatch(patch);
@@ -213,4 +218,5 @@ export default async function (pi) {
 
   pi.on("session_start", (_event, ctx) => syncEditorTools(pi, ctx, ctx.model, settings));
   pi.on("model_select", (event, ctx) => syncEditorTools(pi, ctx, event.model, settings));
+  pi.on("session_tree", (_event, ctx) => syncEditorTools(pi, ctx, ctx.model, settings));
 }

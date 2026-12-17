@@ -16,6 +16,8 @@ test("package points Pi at the extension and config is reachable from it", async
   assert.match(settingsSource, /join\(agentDir, "codex-edit\.json"\)/);
   assert.match(source, /model-routing\.ts/);
   assert.match(source, /parameters: Type\.Object\(\{\s*patch: Type\.String/);
+  assert.match(source, /defaultActive:\s*false/);
+  assert.match(source, /pi\.on\("session_tree"/);
   assert.match(source, /applyUpdateGroups\(before, operation\.chunkGroups, operation\.path\)/);
   const config = JSON.parse(await readFile(join(packageDir, "config.json"), "utf8"));
   assert.equal(config.enabled, true);
