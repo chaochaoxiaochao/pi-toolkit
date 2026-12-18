@@ -9,6 +9,10 @@ import registerGoal, { parseCommand } from "../extensions/goal.ts";
 const MAX_FAILURES = 3;
 
 const project = mkdtempSync(join(tmpdir(), "pi-goal-"));
+const defaultAgentDir = join(project, "default-agent");
+mkdirSync(defaultAgentDir);
+const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
+process.env.PI_CODING_AGENT_DIR = defaultAgentDir;
 const goalsDir = join(project, CONFIG_DIR_NAME, "goals");
 const goalFile = `${CONFIG_DIR_NAME}/goals/demo.md`;
 const acceptance = "tests/acceptance/demo.sh";
@@ -130,7 +134,6 @@ try {
 
 	const agentDir = join(project, "agent");
 	mkdirSync(agentDir);
-	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
 	process.env.PI_CODING_AGENT_DIR = agentDir;
 	try {
 		knownClassifiers["test/judge-2"] = { type: "classifier", provider: "test", id: "judge-2" };
@@ -151,8 +154,7 @@ try {
 		assert.match(lastNotice().message, /goal\.json is not valid JSON/);
 		assert.equal(messages.length, before, "a bad goal.json stops the interview");
 	} finally {
-		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+		process.env.PI_CODING_AGENT_DIR = defaultAgentDir;
 		delete knownClassifiers["test/judge-2"];
 	}
 
@@ -228,12 +230,22 @@ try {
 	assert.equal(branch.at(-1).data.failures, 0, "resume starts a fresh count");
 	assert.equal(messages.at(-1).message.customType, "goal-start");
 
+	await settle();
+	assert.equal(branch.at(-1).data.failures, 1);
 	assert.equal(await settle(undefined, "error"), undefined, "a failed model call does not run the check");
-	assert.equal(branch.at(-1).data.failures, 0, "a failed model call is not counted");
+	assert.equal(branch.at(-1).data.failures, 1, "a failed model call is not counted");
 	assert.equal(branch.at(-1).data.status, "active");
 	assert.match(lastNotice().message, /the model call failed, so the check did not run/);
+	const judgeCallsBefore = classifyCalls.length;
+	await run("resume");
+	assert.equal(branch.at(-1).data.status, "active");
+	assert.equal(branch.at(-1).data.failures, 1, "resuming an active goal keeps its failure count");
+	assert.equal(classifyCalls.length, judgeCallsBefore, "resuming an active goal does not re-probe the judge");
+	assert.equal(messages.at(-1).message.customType, "goal-resume");
+	assert.deepEqual(messages.at(-1).options, { triggerTurn: true });
+	assert.match(messages.at(-1).message.content, /^\[Goal: demo\] Continue working on the goal/);
 	assert.equal(await settle(undefined, "aborted"), undefined, "Escape skips the check");
-	assert.equal(branch.at(-1).data.failures, 0);
+	assert.equal(branch.at(-1).data.failures, 1);
 
 	markDone();
 	assert.equal(await settle(), undefined, "a passing check lets Pi settle");
@@ -241,7 +253,7 @@ try {
 	assert.match(lastNotice().message, /Goal demo is complete/);
 	assert.equal(statuses.has("goal"), false);
 	await run("resume");
-	assert.match(lastNotice().message, /no blocked goal to resume/);
+	assert.match(lastNotice().message, /no active or blocked goal to resume/);
 
 	await handlers.get("session_start")({ reason: "resume" }, ctx);
 	await run("status");
@@ -354,7 +366,7 @@ try {
 	markUndone();
 	await run("start demo");
 	assert.match(lastNotice().message, /goal\.json: passProbability must be a number above 0 and at most 1/);
-	delete process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = defaultAgentDir;
 
 	branch.push({ type: "custom", customType: "goal-state", data: { ...branch.at(-1).data, bases: undefined, base: "a".repeat(40) } });
 	await handlers.get("session_start")({ reason: "resume" }, ctx);
@@ -431,6 +443,8 @@ try {
 	const added = await handlers.get("tool_result")({ content: [{ type: "text", text: "ran" }] }, parentCtx);
 	assert.match(added.content[1].text, new RegExp(`${nested} changed during the run`), "a file added to the goal directory blocks the goal");
 } finally {
+	if (originalAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+	else process.env.PI_CODING_AGENT_DIR = originalAgentDir;
 	rmSync(project, { recursive: true, force: true });
 }
 console.log("Goal extension tests passed");

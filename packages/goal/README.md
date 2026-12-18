@@ -35,7 +35,7 @@ pi update npm:@maxiaochao/pi-goal
 /goal Make the CSV export handle quoted commas   # fixed interview, then writes .pi/goals/<name>/
 /goal start csv-quotes                           # runs the check once (it must fail), then starts
 /goal status                                     # same as /goal
-/goal resume                                     # continue a blocked goal with a fresh count
+/goal resume                                     # continue an active or blocked goal (blocked resets the failure count)
 /goal stop                                       # end the goal
 ```
 

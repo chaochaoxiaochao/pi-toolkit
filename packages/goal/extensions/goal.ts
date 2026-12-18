@@ -308,9 +308,14 @@ export default function (pi: ExtensionAPI) {
 		activate(ctx, name, goal, locked, bases);
 	};
 
-	// A repository the goal file lists since the start begins from its current commit; the others keep theirs.
+	// An active goal (after a failed model call, Escape, or session reload) continues with its current count and locks.
+	// A blocked goal reloads the goal file, keeps existing repo start commits, adds new repos at HEAD, and resets failures.
 	const resume = async (ctx: ExtensionContext) => {
-		if (state?.status !== "blocked") throw new Error("no blocked goal to resume");
+		if (state?.status !== "active" && state?.status !== "blocked") throw new Error("no active or blocked goal to resume");
+		if (state.status === "active") {
+			pi.sendMessage({ customType: "goal-resume", content: `[Goal: ${state.name}] Continue working on the goal until both the check script and the judge model pass. Follow the rules from the goal start.`, display: true }, { triggerTurn: true });
+			return;
+		}
 		const { goal, locked } = readGoal(ctx, state.name);
 		const current = await headCommits(ctx, goal.repos);
 		const bases = Object.fromEntries(Object.entries(current).map(([label, head]) => [label, state!.bases[label] ?? head]));

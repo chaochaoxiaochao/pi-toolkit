@@ -35,7 +35,7 @@ pi update npm:@maxiaochao/pi-goal
 /goal 让 CSV 导出正确处理带引号的逗号   # 固定提问，然后写出 .pi/goals/<名>/
 /goal start csv-quotes                   # 先运行一次检查（必须失败），再开始
 /goal status                             # 等同于 /goal
-/goal resume                             # 继续一个 blocked 的 goal，重新计数
+/goal resume                             # 继续当前或 blocked 的 goal（blocked 时重新计数）
 /goal stop                               # 结束 goal
 ```
 
