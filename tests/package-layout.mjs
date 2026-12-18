@@ -13,6 +13,7 @@ const children = [
   ["herdr-subagents", "@maxiaochao/pi-herdr-subagents", "extensions/herdr-subagents.ts", true],
   ["openai-account-pool", "@maxiaochao/pi-openai-account-pool", "extensions/openai-account-pool.ts", false],
   ["scheduler", "@maxiaochao/pi-scheduler", "extensions/scheduler.ts", true],
+  ["goal", "@maxiaochao/pi-goal", "extensions/goal.ts", true],
   ["background-tasks", "@maxiaochao/pi-background-tasks", "extensions/background-tasks.ts", true],
   ["worktree", "@maxiaochao/pi-worktree", "extensions/worktree.ts", true],
 ];
@@ -107,6 +108,7 @@ assert.deepEqual(root.pi.extensions, [
   "./packages/codex-edit/extensions/codex-edit.ts",
   "./packages/herdr-subagents/extensions/herdr-subagents.ts",
   "./packages/scheduler/extensions/scheduler.ts",
+  "./packages/goal/extensions/goal.ts",
   "./packages/background-tasks/extensions/background-tasks.ts",
   "./packages/worktree/extensions/worktree.ts",
 ]);

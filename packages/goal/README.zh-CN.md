@@ -2,21 +2,34 @@
 
 [English](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/README.md) | **简体中文**
 
+[![npm version](https://img.shields.io/npm/v/@maxiaochao/pi-goal)](https://www.npmjs.com/package/@maxiaochao/pi-goal)
 [![Pi compatibility](https://img.shields.io/badge/Pi-%3E%3D1.10.0-blue)](https://pi.dev)
+[![Bundled](https://img.shields.io/badge/pi--toolkit-included-purple)](https://github.com/chaochaoxiaochao/pi-toolkit#bundled-packages-enabled-by-default)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/package.json)
 
 用固定的提问环节（`/goal <任务>`）把模糊任务变成用户审过的 goal，然后让 Pi 一直做，直到 goal 的检查命令通过。
 
 **为什么：** 让 Agent 自己判断做没做完，它往往给自己定一个容易达到的标准。这里由用户审过的命令来判断，运行期间 Agent 不能改这条命令和它的测试。
 
+![谎称做完被失败的检查送回，修好后 goal 完成](docs/screenshot.png)
+
 ## 安装与更新
+
+已**内嵌并默认启用**于 `@maxiaochao/pi-toolkit`，二者只装其一：
 
 ```bash
 pi install npm:@maxiaochao/pi-goal
 pi update npm:@maxiaochao/pi-goal
 ```
 
-## 用法
+## 用法与演示
+
+<details>
+<summary>观看一次 /goal start 运行（GIF）</summary>
+
+![Goal 运行演示](docs/demo.gif)
+
+</details>
 
 ```text
 /goal 让 CSV 导出正确处理带引号的逗号   # 固定提问，然后写出 .pi/goals/<名>.md

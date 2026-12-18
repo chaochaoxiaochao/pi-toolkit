@@ -16,6 +16,7 @@
     "extensions",
     "src",
     "prompts",
+    "docs",
     "README.md",
     "README.zh-CN.md",
     "TESTING.md",
@@ -27,6 +28,8 @@
     "directory": "packages/goal"
   },
   "pi": {
+    "image": "https://raw.githubusercontent.com/chaochaoxiaochao/pi-toolkit/main/packages/goal/docs/screenshot.png",
+    "video": "https://github.com/chaochaoxiaochao/pi-toolkit/raw/refs/heads/main/packages/goal/docs/demo.mp4",
     "extensions": [
       "./extensions/goal.ts"
     ]

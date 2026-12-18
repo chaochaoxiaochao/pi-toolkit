@@ -14,3 +14,9 @@ node scripts/pack-package.mjs ./packages/goal --dry-run
 `tests/goal-print-run.mjs` runs the installed Pi headless (`-p "/goal start demo"`) with an offline scripted model (`tests/fixtures/provider.ts`). The model tries to overwrite the locked acceptance test, claims to be done, is sent back by the failing check, then creates the file. The test asserts the blocked write, one send-back, the final reply, and the recorded states. It also proves the extension loads in a real Pi; `pi -ne -e <entry>` alone exits 0 even for an extension that fails to load.
 
 For a manual TUI check, run Pi with `-e ./packages/goal/extensions/goal.ts` in a scratch Git repository, run `/goal <a small task>`, answer the five questions, then `/goal start <name>`. Confirm the footer status shows the failure count and that the goal completes when the check passes.
+
+Regenerate package media with:
+
+```bash
+node scripts/capture-package-media.mjs goal
+```

@@ -2,21 +2,34 @@
 
 **English** | [简体中文](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/README.zh-CN.md)
 
+[![npm version](https://img.shields.io/npm/v/@maxiaochao/pi-goal)](https://www.npmjs.com/package/@maxiaochao/pi-goal)
 [![Pi compatibility](https://img.shields.io/badge/Pi-%3E%3D1.10.0-blue)](https://pi.dev)
+[![Bundled](https://img.shields.io/badge/pi--toolkit-included-purple)](https://github.com/chaochaoxiaochao/pi-toolkit#bundled-packages-enabled-by-default)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/package.json)
 
 Turn a vague task into a reviewed goal through a fixed interview (`/goal <task>`), then keep Pi working until the goal's check command passes.
 
 **Why:** An agent that decides for itself when it is done tends to pick a bar it can reach. Here a command the user approved decides, and the run cannot edit that command or its tests while it works.
 
+![A premature claim is sent back by the failing check; the fix completes the goal](docs/screenshot.png)
+
 ## Install & Update
+
+Already **bundled and enabled** in `@maxiaochao/pi-toolkit`—install one or the other, not both:
 
 ```bash
 pi install npm:@maxiaochao/pi-goal
 pi update npm:@maxiaochao/pi-goal
 ```
 
-## Usage
+## Usage & Demo
+
+<details>
+<summary>Watch a /goal start run (GIF)</summary>
+
+![Goal run walkthrough](docs/demo.gif)
+
+</details>
 
 ```text
 /goal Make the CSV export handle quoted commas   # fixed interview, then writes .pi/goals/<name>.md

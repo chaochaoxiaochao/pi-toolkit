@@ -71,6 +71,7 @@ pi update npm:@maxiaochao/pi-toolkit   # 更新后重启 Pi
 | [`@maxiaochao/pi-cache-export`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/cache-export/README.zh-CN.md) | 导出单文件离线 Tau 风格 HTML 缓存诊断看板，支持 AGY 整轮累计用量 | `/cache_export [--open]` |
 | [`@maxiaochao/pi-worktree`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/worktree/README.zh-CN.md) | `pi-worktree` CLI、bash 补全、Agent 工具与会话内实时切换分支 | `/worktree start`、`pi-worktree` |
 | [`@maxiaochao/pi-scheduler`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/scheduler/README.zh-CN.md) | 会话级周期提醒，仅在安全回合边界通过 `followUp` 投递 | `/schedule`、`schedule` |
+| [`@maxiaochao/pi-goal`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/README.zh-CN.md) | 用固定提问把模糊任务变成审过的 goal，然后一直做到检查命令通过 | `/goal` |
 
 ## 可选扩展（未内嵌，可与主包共存）
 

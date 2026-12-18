@@ -542,6 +542,67 @@ async function recordScheduler() {
   }
 }
 
+/** @maxiaochao/pi-goal (offline scripted model: premature claim, sent back by the check, then the fix) */
+async function recordGoal() {
+  const work = mkdtempSync(join(tmpdir(), "media-goal-"));
+  try {
+    const projectDir = join(work, "greet");
+    const agentDir = join(work, "agent");
+    mkdirSync(join(projectDir, ".pi/goals"), { recursive: true });
+    mkdirSync(join(projectDir, "tests/acceptance"), { recursive: true });
+    initNightOwlAgentDir(agentDir);
+    writeFileSync(join(projectDir, "greet.mjs"), `console.log("Hello");\n`);
+    writeFileSync(join(projectDir, "tests/acceptance/greet.sh"), `out=$(node greet.mjs); [ "$out" = "Hello, Pi!" ] || { echo "expected 'Hello, Pi!', got '$out'"; exit 1; }\n`);
+    writeFileSync(join(projectDir, ".pi/goals/greet.md"), [
+      "---", "check: bash tests/acceptance/greet.sh", "publish: forbidden", "protect:", "  - tests/acceptance/greet.sh", "---",
+      "## Objective", "Make greet.mjs print `Hello, Pi!`.", "",
+      "## Done", "- `node greet.mjs` prints exactly `Hello, Pi!`", "",
+      "## Off limits", "Only greet.mjs changes.", "",
+      "## Report", "What changed and the check result.", "",
+    ].join("\n"));
+    const fix = `printf 'console.log("Hello, Pi!");\\n' > greet.mjs`;
+    const provider = join(work, "provider.ts");
+    writeDemoProvider(provider, { handlerSource: `
+        const textOf = (m: any) => typeof m?.content === "string" ? m.content : (m?.content ?? []).map((b: any) => b.type === "text" ? b.text : "").join("\\n");
+        const last: any = context.messages.at(-1);
+        const everything = context.messages.map(textOf).join("\\n");
+        if (last?.role === "toolResult") await streamText(stream, "Updated greet.mjs to print Hello, Pi!. The check should pass now.");
+        else if (everything.includes("is not done")) await emitToolCalls(stream, [{ id: "fix-1", name: "bash", arguments: { command: ${JSON.stringify(fix)} } }]);
+        else await streamText(stream, "greet.mjs already prints a greeting, so the goal looks done.");
+      ` });
+
+    await recordPiSession({
+      cols: 110, rows: 30, cwd: projectDir, agentDir,
+      env: { PI_OFFLINE: "1" },
+      piArgs: [
+        "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-context-files", "--no-session", "--offline", "--approve",
+        "-e", USER_BOX,
+        "-e", join(REPO_ROOT, "packages/goal/extensions/goal.ts"),
+        "-e", provider,
+        "--model", "demo/gpt-5.4-codex", "--tui-mode", "fullscreen",
+      ],
+      readyText: "gpt-5.4-codex",
+      outDir: join(REPO_ROOT, "packages/goal/docs"),
+      async run(s) {
+        await s.hold(400);
+        await s.type("/goal start greet", { chunkSize: 3, delayMs: 70 });
+        await s.key("\r", 250);
+        await s.waitFor("is not done", { timeoutMs: 30_000 });
+        await s.hold(1400);
+        await s.waitFor("is complete", { timeoutMs: 30_000 });
+        await s.hold(800);
+        await s.snap("screenshot", 1600);
+        await s.type("/goal status", { chunkSize: 3, delayMs: 70 });
+        await s.key("\r", 250);
+        await s.waitFor("Goal greet: complete");
+        await s.hold(1800);
+      },
+    });
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
 /** 7. @maxiaochao/pi-worktree (real Git repo + real /worktree start live session switch!) */
 async function recordWorktree() {
   const work = mkdtempSync(join(tmpdir(), "media-worktree-"));
@@ -1031,6 +1092,7 @@ export const SCENARIOS = {
   "background-tasks": recordBackgroundTasks,
   "codex-edit": recordCodexEdit,
   scheduler: recordScheduler,
+  goal: recordGoal,
   worktree: recordWorktree,
   "openai-account-pool": recordOpenAiAccountPool,
   "claude-cage": recordClaudeCage,

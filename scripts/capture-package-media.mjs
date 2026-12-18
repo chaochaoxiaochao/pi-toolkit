@@ -23,6 +23,7 @@ const targets = selected.length > 0 ? selected : [
   "cache-export",
   "claude-cage",
   "codex-edit",
+  "goal",
   "herdr-subagents",
   "openai-account-pool",
   "scheduler",
