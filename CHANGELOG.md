@@ -1,3 +1,7 @@
+## 2026-12-18 - v0.17.41
+
+- Add android-ui skill and web-browser text snapshots that replace most screenshots; add long-run check, settle hook and guard
+
 ## 2026-12-17 - v0.17.40
 
 - codex-edit v0.2.3: keep apply_patch inactive by default and resync editor tools on session_tree
