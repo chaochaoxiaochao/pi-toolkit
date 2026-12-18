@@ -30,7 +30,7 @@ bash scripts/check.sh
 - 生成或上游文件不手改：`packages/cache-export/src/tau-assets.ts`（只能重生成）、`skills/herdr/SKILL.md`（只从上游稳定 tag 整体替换，见其 NOTICE）。`skills/tapd/` 由本仓库维护，不用 `tapd skill init` 的结果覆盖。
 - Worktree 的 CLI 是 Git 操作的唯一实现，扩展的 command 和 tool 调用 `create --json`。改 CLI，不在扩展里复制一份。
 - 共享 Core 的改动还要跑 Background Tasks、Herdr Subagents 测试和真实 Herdr 冒烟（`npm --prefix packages/herdr-subagents run test:real-herdr`）。
-- 没有 `TESTING.md` 的部分：用户消息框只改 `UserMessageComponent` 的显示，不改会话消息、模型上下文或编辑器，改后在真实 Chrome TUI 里看 Markdown、窄终端、主题背景和 `/reload`；`web-browser` 改后检查全部 `scripts/*.js` 语法，并真正启动隔离浏览器完成一次导航和求值。
+- 没有 `TESTING.md` 的部分：用户消息框只改 `UserMessageComponent` 的显示，不改会话消息、模型上下文或编辑器，改后在真实 Chrome TUI 里看 Markdown、窄终端、主题背景和 `/reload`；`web-browser` 改后检查全部 `scripts/*.js` 语法，并真正启动隔离浏览器完成一次导航和求值；`android-ui` 的 `npm test` 用假 adb，改后还要在一台 USB 连接的真机上只读跑一次 `snapshot.js`（不点击）。
 
 ## 全局指令
 

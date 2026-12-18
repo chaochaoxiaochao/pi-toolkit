@@ -8,7 +8,7 @@
 
 [pi.dev package](https://pi.dev/packages/@maxiaochao/pi-toolkit) · [npm](https://www.npmjs.com/package/@maxiaochao/pi-toolkit) · [Changelog](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/CHANGELOG.md)
 
-Batteries-included [Pi](https://pi.dev) coding-agent distribution: one install enables 6 core packages, `/btw` side chat, OpenAI 12h prompt cache, per-family provider guidance, Night Owl theme, bordered user prompts, global `AGENTS.md`, and 8 workflow skills.
+Batteries-included [Pi](https://pi.dev) coding-agent distribution: one install enables 6 core packages, `/btw` side chat, OpenAI 12h prompt cache, per-family provider guidance, Night Owl theme, bordered user prompts, global `AGENTS.md`, and 9 workflow skills.
 
 Pi ships minimal by design. `pi-toolkit` assembles visible multi-agent panes, Claude Code–style background shells, Codex `apply_patch`, cache diagnostics, live Git worktrees, and everyday skills into one tested package.
 
@@ -121,6 +121,7 @@ Everything works with zero setup; customize only what you need:
 | [`instruction-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/instruction-audit/SKILL.md) | Audit agent instructions for stale facts and contradictions |
 | [`prune-redundant-logic`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/prune-redundant-logic/SKILL.md) | Consolidate duplicate logic, remove dead code, and use invariants to eliminate redundant checks |
 | [`web-browser`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/web-browser/SKILL.md) | Automate an isolated Chrome/Chromium session over CDP |
+| [`android-ui`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/android-ui/SKILL.md) | Read an Android screen over adb as text, with tap coordinates and a screenshot fallback |
 | [`herdr`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/herdr/SKILL.md) | Control Herdr workspaces, tabs, panes, and agents |
 | [`tapd`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/tapd/SKILL.md) | Inspect and operate on TAPD work items |
 

@@ -55,5 +55,5 @@ Every changed line traces to the user's request or to a defect that request reve
 
 - Before editing a Git repository, ask whether to use a worktree for multi-module changes or features intended for release. Skip the question if already in a linked worktree.
 - Use a loaded skill through its documented interface. Read its implementation when asked to review, debug, or change it, or when its documentation is incomplete or disagrees with observed behavior.
-- For browser-related operations, load and follow the `web-browser` skill.
+- For browser-related operations, load and follow the `web-browser` skill. For the screen of an Android device or emulator, load and follow the `android-ui` skill.
 - Use Conventional Commits for commit messages.

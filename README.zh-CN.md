@@ -8,7 +8,7 @@
 
 [pi.dev 商店页](https://pi.dev/packages/@maxiaochao/pi-toolkit) · [npm](https://www.npmjs.com/package/@maxiaochao/pi-toolkit) · [更新日志](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/CHANGELOG.md)
 
-开箱即用的 [Pi](https://pi.dev) 编码 Agent 发行版：一次安装默认启用 6 个核心子包、`/btw` 侧聊、OpenAI 12h 缓存、按模型家族补充指南、Night Owl 主题、消息边框、全局 `AGENTS.md` 与 8 个常用技能。
+开箱即用的 [Pi](https://pi.dev) 编码 Agent 发行版：一次安装默认启用 6 个核心子包、`/btw` 侧聊、OpenAI 12h 缓存、按模型家族补充指南、Night Owl 主题、消息边框、全局 `AGENTS.md` 与 9 个常用技能。
 
 Pi 默认设计极简；`pi-toolkit` 把可见多 Agent 分屏、Claude Code 风格后台 Shell、Codex `apply_patch`、缓存诊断、实时 Git Worktree 与日常技能打包为一个统一测试的发行版。
 
@@ -109,7 +109,7 @@ pi update npm:@maxiaochao/pi-toolkit   # 更新后重启 Pi
 - **主包独有内置项：** `/btw` 只读侧聊（`read`/`grep`/`find`/`ls`，外部 ACP Agent 禁用）、按模型家族请求期指令（`extensions/provider-instructions`，与 `/btw` 及 Herdr 子 Agent 共享）、Night Owl 主题（`themes/nightowl.json`）、用户消息边框与全局 `AGENTS.md`。
 - **可选扩展配置入口：** `pi-claude-cage` 使用 `~/.pi/agent/claude-cage.json`（见[配置文档](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/claude-cage/README.zh-CN.md)）；`pi-openai-account-pool` 通过 `/codex_pool` 管理账号池（见[使用文档](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/openai-account-pool/README.zh-CN.md)）；`pi-acp` 可选 `~/.pi/agent/acp.json`（见[配置文档](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/README.zh-CN.md)）。
 
-## 内置技能（8 个）
+## 内置技能（9 个）
 
 | 技能 | 用途 |
 |---|---|
@@ -119,6 +119,7 @@ pi update npm:@maxiaochao/pi-toolkit   # 更新后重启 Pi
 | [`instruction-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/instruction-audit/SKILL.md) | 审计 Agent 指令中的过时事实与矛盾规则 |
 | [`prune-redundant-logic`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/prune-redundant-logic/SKILL.md) | 合并重复逻辑，删除无用代码，用不变式消除冗余防御 |
 | [`web-browser`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/web-browser/SKILL.md) | 通过 CDP 启动并自动化隔离 Chrome/Chromium 会话 |
+| [`android-ui`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/android-ui/SKILL.md) | 通过 adb 以文字读取 Android 屏幕并给出点击坐标，必要时回退截图 |
 | [`herdr`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/herdr/SKILL.md) | 控制 Herdr 工作区、标签页、分屏与 Agent |
 | [`tapd`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/tapd/SKILL.md) | 查询与操作 TAPD 需求、缺陷与附件 |
 
