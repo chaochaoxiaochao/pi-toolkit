@@ -1,6 +1,6 @@
 ---
 name: web-browser
-description: "Automate and inspect web pages in Chrome or Chromium through CDP. Use when a task requires real-browser navigation, interaction, screenshots, or console and network debugging."
+description: "Automate and inspect web pages in Chrome or Chromium through CDP. Use when a task requires real-browser navigation, reading or interacting with a page, visual checks, or console and network debugging."
 license: Apache-2.0; see LICENSE
 ---
 
@@ -52,6 +52,25 @@ BROWSER_DEBUG_PORT=9333 ./scripts/start.js --headless
 
 Navigate current tab or open new tab.
 
+## Read the Page
+
+```bash
+./scripts/snapshot.js             # landmarks, headings, text and controls
+./scripts/snapshot.js -i          # controls only: the shortest view for clicking and typing
+./scripts/snapshot.js --max 4000  # cap the output (default 12000 characters)
+```
+
+Prints the active tab's accessibility tree as text, one element per line, for the whole document rather than the viewport. Look at a page this way first: text gives exact labels and values, and refs make clicks exact. Take a screenshot for what only pixels answer: layout, colour, images, canvas, or an element the snapshot does not list.
+
+Each control gets `[ref=eN]` and a `data-pi-ref="eN"` attribute, valid until the next snapshot or navigation. Act on a ref with `eval.js`:
+
+```bash
+./scripts/eval.js 'document.querySelector("[data-pi-ref=e6]").click(); "ok"'
+./scripts/eval.js 'const e = document.querySelector("[data-pi-ref=e3]"); e.focus(); e.select?.(); document.execCommand("insertText", false, "user@example.com"); "ok"'
+```
+
+`insertText` fires the input events that frameworks such as React listen for; assigning `.value` does not. Snapshot again after an action to read the result. Password values print as `[redacted]`. Iframe content is not listed, and a ref inside a shadow root is not reachable with `document.querySelector`.
+
 ## Device Emulation (Mobile)
 
 ```bash
@@ -86,7 +105,7 @@ Execute JavaScript in the active tab. Input can be an expression or statement li
 ./scripts/screenshot.js --device pixel-7 --full-page
 ```
 
-Takes a screenshot and returns a temp file path.
+Takes a screenshot and returns a temp file path. Use it for visual questions; read text and controls with `snapshot.js`.
 
 - Default: current viewport
 - `--full-page`: captures full document height
@@ -122,7 +141,8 @@ Run after navigating to a page:
 ./scripts/emulate.js iphone-14
 ./scripts/nav.js https://example.com      # reload with mobile UA
 ./scripts/dismiss-cookies.js
-./scripts/screenshot.js --full-page
+./scripts/snapshot.js                     # content and controls as text
+./scripts/screenshot.js                   # only when checking the mobile layout itself
 ```
 
 ## Background Logging (Console + Errors + Network)

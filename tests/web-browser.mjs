@@ -80,7 +80,23 @@ try {
   pid = JSON.parse(readFileSync(statePath, "utf8")).pid;
   assert.equal(existsSync(marker), false, "reset must clear a stopped profile");
   cdp = await connect();
-  console.log("PASS Chrome profile reset: live, other port, missing state, CDP navigation, stopped reset");
+
+  const script = (name) => new URL(`../skills/web-browser/scripts/${name}`, import.meta.url).pathname;
+  const run = (name, args = []) => spawnSync(process.execPath, [script(name), ...args], { env, encoding: "utf8", timeout: 25000 });
+  const page = await cdp.attachToPage((await cdp.getPages()).at(-1).targetId);
+  await cdp.navigate(page, "data:text/html," + encodeURIComponent('<title>Snapshot check</title><h1>Sign in</h1><label>Email <input value="a@b.c"></label><label>Password <input type=password value="not-printed"></label><button onclick="document.title=\'clicked\'">Continue</button>'));
+  const snapshot = run("snapshot.js");
+  assert.equal(snapshot.status, 0, snapshot.stderr);
+  assert.match(snapshot.stdout, /^- heading "Sign in" \[level=1\]$/m);
+  assert.match(snapshot.stdout, /^- textbox "Email" value="a@b\.c" \[ref=e1\]$/m);
+  assert.match(snapshot.stdout, /^- textbox "Password" value="\[redacted\]" \[ref=e2\]$/m);
+  assert.doesNotMatch(snapshot.stdout, /not-printed|^- text "Email"$/m, "password values and duplicate label text stay out");
+  const button = snapshot.stdout.match(/^- button "Continue" \[ref=(e\d+)\]$/m)?.[1];
+  assert.ok(button, snapshot.stdout);
+  const click = run("eval.js", [`document.querySelector("[data-pi-ref=${button}]").click(); document.title`]);
+  assert.equal(click.stdout.trim(), "clicked", click.stderr);
+  assert.doesNotMatch(run("snapshot.js", ["-i"]).stdout, /heading/, "-i lists controls only");
+  console.log("PASS Chrome profile reset: live, other port, missing state, CDP navigation, stopped reset; snapshot refs and redaction");
 } finally {
   if (cdp) { await cdp.send("Browser.close").catch(() => {}); cdp.close(); }
   else if (pid) { try { process.kill(pid, "SIGTERM"); } catch {} }
