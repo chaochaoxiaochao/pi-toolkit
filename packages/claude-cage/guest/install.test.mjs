@@ -69,7 +69,8 @@ if [ "\${SYSTEMCTL_FAIL-}" = 1 ]; then exit 1; fi`);
 
 function install(fixture, extraEnv = {}) {
   const child = spawn("bash", [installer], {
-    env: { ...process.env, HOME: fixture.home, PATH: `${fixture.bin}:/usr/bin:/bin`, ...extraEnv },
+    // install.sh resolves units from XDG_CONFIG_HOME first; an inherited value would point it at the real config.
+    env: { ...process.env, HOME: fixture.home, XDG_CONFIG_HOME: join(fixture.home, ".config"), PATH: `${fixture.bin}:/usr/bin:/bin`, ...extraEnv },
     stdio: ["pipe", "pipe", "pipe"],
   });
   child.stdin.end(fixture.archive);

@@ -45,6 +45,7 @@ bash scripts/check.sh
 ./scripts/release-package.sh <slug> <initial|patch|minor|major> "<note>" [主包 patch|minor|major]
 ```
 
+- CI 不跑测试，只在打 tag 后发布。所以每次 push 前先在本地跑 `bash scripts/check.sh`，通过再推。
 - 根 tag `vX.Y.Z` 是唯一的发布触发器。`publish.yml` 从该 commit 发布改动的子包和主包，不跑测试，所以发布脚本在打 tag 前运行 `scripts/release-check.sh`。
 - 子包发布总在同一个 commit 里带上新的主包版本，因为主包内嵌子包源码，而 `pi update` 只取主包。一次只发一个子包。
 - 不在本地 `npm publish`。已发布的版本号不能重用。
