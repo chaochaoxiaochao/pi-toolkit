@@ -31,15 +31,19 @@ Nothing else.
 ## Report
 What changed.
 `);
-	const sessionFile = join(project, "session.jsonl");
-	const output = execFileSync(piBinary, [
+	const runPi = (sessionFile, prompt) => execFileSync(piBinary, [
 		"--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files", "--offline", "--approve",
 		"--session", sessionFile,
 		"-e", fileURLToPath(new URL("../extensions/goal.ts", import.meta.url)),
 		"-e", fileURLToPath(new URL("fixtures/provider.ts", import.meta.url)),
-		"--tools", "bash,write", "--model", "goal-fixture/deterministic", "-p", "/goal start demo",
+		"--tools", "bash,write", "--model", "goal-fixture/deterministic", "-p", prompt,
 	], { cwd: project, encoding: "utf8", timeout: 60000,
 		env: { ...process.env, PI_CODING_AGENT_DIR: join(project, "agent"), PI_OFFLINE: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+
+	assert.match(runPi(join(project, "interview.jsonl"), "/goal Create done.txt"), /Nothing to do\./, "print mode waits for the interview reply");
+
+	const sessionFile = join(project, "session.jsonl");
+	const output = runPi(sessionFile, "/goal start demo");
 
 	assert.match(output, /Created done\.txt\./, "the run ends with the reply after the work, not the premature claim");
 	assert.equal(existsSync(join(project, "done.txt")), true);

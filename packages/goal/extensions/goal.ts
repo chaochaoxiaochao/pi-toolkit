@@ -244,16 +244,15 @@ export default function (pi: ExtensionAPI) {
 					return ctx.ui.notify(`Goal ${state.name} stopped.`, "info");
 				}
 				await ctx.waitForIdle();
-				if (command.kind === "start" || command.kind === "resume") {
-					if (command.kind === "start") await start(ctx, command.name);
-					else resume(ctx);
-					// Print and JSON modes exit when the handler returns, which would abort the goal run.
-					if (!ctx.hasUI) await ctx.waitForIdle();
-					return;
+				if (command.kind === "start") await start(ctx, command.name);
+				else if (command.kind === "resume") resume(ctx);
+				else {
+					requireNoGoal();
+					const content = interview.replaceAll("{{task}}", command.task).replaceAll("{{dir}}", `${CONFIG_DIR_NAME}/goals`);
+					pi.sendMessage({ customType: "goal-interview", content, display: true }, { triggerTurn: true });
 				}
-				requireNoGoal();
-				const content = interview.replaceAll("{{task}}", command.task).replaceAll("{{dir}}", `${CONFIG_DIR_NAME}/goals`);
-				pi.sendMessage({ customType: "goal-interview", content, display: true }, { triggerTurn: true });
+				// Print and JSON modes exit when the handler returns, which would abort the run it started.
+				if (!ctx.hasUI) await ctx.waitForIdle();
 			} catch (error) {
 				ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
 			}
