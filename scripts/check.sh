@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fast local gate for unattended Pi runs, the settle hook and every push (CI runs no tests). Exits non-zero on any failure.
+# Fast local gate for goal checks and every push (CI runs no tests). Exits non-zero on any failure.
 # Works from a fresh clone on Ubuntu with Node 22 and a global Pi install
 # (tests resolve @earendil-works/* from the installed Pi; see .npmrc).
 set -euo pipefail

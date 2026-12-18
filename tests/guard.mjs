@@ -10,7 +10,7 @@ const blocked = async (toolName, input) => (await call(toolName, input))?.block 
 for (const path of [".pi/goals/csv.md", "/repo/.pi/goals/csv.md", "tests/acceptance/csv.mjs", "src/a.ts"]) {
 	assert.equal(await blocked("write", { path, content: "x" }), false, `write ${path} is allowed`);
 }
-for (const path of [".pi/extensions/guard.ts", ".pi/hooks/on-stop.sh", "/repo/.pi/goalsx.md", "scripts/check.sh"]) {
+for (const path of [".pi/extensions/guard.ts", ".pi/settings.json", "/repo/.pi/goalsx.md", "scripts/check.sh"]) {
 	assert.equal(await blocked("write", { path, content: "x" }), true, `write ${path} is blocked`);
 }
 assert.equal(await blocked("apply_patch", { input: "*** Begin Patch\n*** Update File: .pi/extensions/guard.ts\n*** End Patch" }), true);
