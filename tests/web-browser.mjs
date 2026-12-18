@@ -96,7 +96,17 @@ try {
   const click = run("eval.js", [`document.querySelector("[data-pi-ref=${button}]").click(); document.title`]);
   assert.equal(click.stdout.trim(), "clicked", click.stderr);
   assert.doesNotMatch(run("snapshot.js", ["-i"]).stdout, /heading/, "-i lists controls only");
-  console.log("PASS Chrome profile reset: live, other port, missing state, CDP navigation, stopped reset; snapshot refs and redaction");
+  await cdp.navigate(page, "data:text/html," + encodeURIComponent('<title>Tall</title><h1>Top</h1><button>Top button</button><div style="height:3000px"></div><button>Bottom button</button>'));
+  const top = run("snapshot.js");
+  assert.doesNotMatch(top.stdout, /Bottom button/, "the default view stays inside the viewport");
+  assert.match(top.stdout, /outside the viewport: 1 controls/);
+  assert.match(run("snapshot.js", ["--all"]).stdout, /^- button "Bottom button" \[ref=e2\]$/m);
+  await cdp.navigate(page, "data:text/html," + encodeURIComponent("<title>Chart</title><canvas width=760 height=400></canvas>"));
+  const chart = run("snapshot.js");
+  const shot = chart.stdout.match(/^screenshot: (\S+\.png) /m)?.[1];
+  assert.ok(shot && existsSync(shot), "a mostly visual view saves a screenshot: " + chart.stdout);
+  rmSync(shot);
+  console.log("PASS Chrome profile reset: live, other port, missing state, CDP navigation, stopped reset; snapshot refs, redaction, viewport scope, visual fallback");
 } finally {
   if (cdp) { await cdp.send("Browser.close").catch(() => {}); cdp.close(); }
   else if (pid) { try { process.kill(pid, "SIGTERM"); } catch {} }

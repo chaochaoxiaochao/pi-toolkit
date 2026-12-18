@@ -55,14 +55,15 @@ Navigate current tab or open new tab.
 ## Read the Page
 
 ```bash
-./scripts/snapshot.js             # landmarks, headings, text and controls
-./scripts/snapshot.js -i          # controls only: the shortest view for clicking and typing
-./scripts/snapshot.js --max 4000  # cap the output (default 12000 characters)
+./scripts/snapshot.js               # what is in the viewport: headings, text, controls (up to 2000 chars)
+./scripts/snapshot.js -i            # controls only
+./scripts/snapshot.js --all         # the whole document (up to 12000 chars)
+./scripts/snapshot.js --screenshot  # the text view plus a screenshot, for layout or colour questions
 ```
 
-Prints the active tab's accessibility tree as text, one element per line, for the whole document rather than the viewport. Look at a page this way first: text gives exact labels and values, and refs make clicks exact. Take a screenshot for what only pixels answer: layout, colour, images, canvas, or an element the snapshot does not list.
+Run `snapshot.js` whenever you need to see the page. It prints the accessibility tree as text, one element per line, and ends with how much lies outside the viewport. The default stays below the cost of one screenshot. When the view is mostly canvas, image, video or iframe with almost no text, it saves a screenshot itself and prints the path to read.
 
-Each control gets `[ref=eN]` and a `data-pi-ref="eN"` attribute, valid until the next snapshot or navigation. Act on a ref with `eval.js`:
+Each control gets `[ref=eN]` and a `data-pi-ref="eN"` attribute, valid until the next snapshot or navigation. Refs number the whole page, so a control outside the viewport keeps its ref in `--all` and can be clicked without scrolling. Act on a ref with `eval.js`:
 
 ```bash
 ./scripts/eval.js 'document.querySelector("[data-pi-ref=e6]").click(); "ok"'
