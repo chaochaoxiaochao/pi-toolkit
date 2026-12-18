@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-18 - v0.1.2
 
+- Allow /goal resume to continue an active goal without resetting its failure count
 - Allow `/goal resume` to continue an active goal (for example after a failed model call, Escape, or session reload) without resetting its failure count or locks; resuming a blocked goal still reloads the goal file and resets the count.
 
 ## 2026-12-18 - v0.1.1

@@ -1,3 +1,7 @@
+## 2026-12-18 - v0.18.2
+
+- goal v0.1.2: Allow /goal resume to continue an active goal without resetting its failure count
+
 ## 2026-12-18 - v0.18.1
 
 - goal v0.1.1: Keep each goal in its own locked directory, and let a goal list the Git repositories the judge sees
