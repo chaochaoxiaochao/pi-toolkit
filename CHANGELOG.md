@@ -1,3 +1,7 @@
+## 2026-12-18 - v0.18.1
+
+- goal v0.1.1: Keep each goal in its own locked directory, and let a goal list the Git repositories the judge sees
+
 ## 2026-12-18 - v0.18.0
 
 - goal v0.1.0: Add /goal: a fixed interview writes a goal, and Pi keeps working until its check script and a decision-model judge both pass
