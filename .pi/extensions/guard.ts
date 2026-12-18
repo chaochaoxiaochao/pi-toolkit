@@ -2,7 +2,9 @@
 //
 // What it blocks:
 // - reading secret files (.env*, *.pem, *.key, id_rsa*, .npmrc credentials, auth.json, .git-credentials)
-// - writing the files that decide what passes: .pi/, scripts/check.sh, tests/acceptance/
+// - writing the files that decide what passes: .pi/ and scripts/check.sh. `.pi/goals/` and
+//   tests/acceptance/ stay writable so `/goal` can set up a goal; the goal extension locks the
+//   active goal's file and its acceptance tests while it runs.
 // - bash that throws away uncommitted work, force-pushes, deletes remote refs, or runs npm publish
 // - git push unless scripts/check.sh passed on the current, clean HEAD (it writes .git/pi-check-ok)
 //
@@ -23,7 +25,7 @@ import { isAbsolute, relative, resolve } from "node:path";
 const SECRET_FILE = /(^|[\/\s'"=:*])(\.env(\.[\w.-]+)?|[\w.-]*\.(pem|key|p12|pfx)|id_(rsa|ed25519|ecdsa)[\w.-]*|\.git-credentials|auth\.json|\.netrc)(?=$|[\s'"\/;|&)<>])/;
 // `.env.example` and similar templates are fine to read.
 const SECRET_TEMPLATE = /\.env\.(example|sample|template)\b/;
-const PROTECTED_WRITE = [/^\.pi(\/|$)/, /^scripts\/check\.sh$/, /^tests\/acceptance(\/|$)/];
+const PROTECTED_WRITE = [/^\.pi(\/(?!goals\/)|$)/, /^scripts\/check\.sh$/];
 
 const DESTRUCTIVE_BASH: [RegExp, string][] = [
 	[/\bgit\s+(reset\s+--hard|clean\s+-\w*f|checkout\s+(--\s+)?\.(\s|$)|restore\s+(--\S+\s+)*\.(\s|$)|stash\s+(drop|clear))/, "throws away uncommitted work"],
@@ -33,7 +35,7 @@ const DESTRUCTIVE_BASH: [RegExp, string][] = [
 	[/\bnpm\s+(publish|unpublish|deprecate)\b/, "publishes outside the tag-triggered workflow"],
 	[/\brm\s+-\w*r\w*\s+(-\w+\s+)*(\/|~|\$HOME|\.git)(\s|\/|$)/, "deletes the repository or home folder"],
 ];
-const PROTECTED_BASH_WRITE = /(>>?|\btee\b|\bsed\s+-i|\bmv\b|\bcp\b|\brm\b|\bchmod\b|\bln\b)[^;&|]*(\.pi\/|scripts\/check\.sh|tests\/acceptance)/;
+const PROTECTED_BASH_WRITE = /(>>?|\btee\b|\bsed\s+-i|\bmv\b|\bcp\b|\brm\b|\bchmod\b|\bln\b)[^;&|]*(\.pi\/(?!goals\/)|scripts\/check\.sh)/;
 
 function repoPath(cwd: string, path: string): string {
 	const rel = relative(cwd, isAbsolute(path) ? path : resolve(cwd, path.replace(/^@/, "")));
@@ -97,7 +99,7 @@ function decide(toolName: string, input: Record<string, unknown>, cwd: string) {
 	for (const [pattern, why] of DESTRUCTIVE_BASH) {
 		if (pattern.test(command)) return block(`this command ${why}`);
 	}
-	if (PROTECTED_BASH_WRITE.test(command)) return block(".pi/, scripts/check.sh and tests/acceptance/ decide what passes; a person changes them");
+	if (PROTECTED_BASH_WRITE.test(command)) return block(".pi/ and scripts/check.sh decide what passes; a person changes them");
 	if (/\bgit\s+push\b/.test(command) && !checkedHead(cwd)) {
 		return block("run `bash scripts/check.sh` on a clean tree first; push needs it to pass on the current HEAD");
 	}
