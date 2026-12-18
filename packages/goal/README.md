@@ -87,7 +87,7 @@ pass_probability: 0.8            # default: goal.json, else 0.9
 
 - **The check decides, not the model.** The model has no tool to mark a goal done.
 - **Locked files.** While a goal is active, writes to the goal file and every `protect` path are blocked, and their SHA-256 is compared before each check. A changed file blocks the goal even if the check now passes.
-- **Session state.** Status and failure count are session entries, so they follow `/resume`, `/fork` and `/tree`. Pressing Escape skips the check for that stop; the goal stays active.
+- **Session state.** Status and failure count are session entries, so they follow `/resume`, `/fork` and `/tree`. Pressing Escape, or a model call that fails after Pi's retries (rate limit, empty balance), skips the check for that stop without counting a failure; the goal stays active.
 - **Judge.** A passing check is not enough: a separate model call with a fresh context gets the rubric and every change since the goal started (diff plus changed and new files) and must accept it. The decision (classifier) model answers one yes/no question per rubric item. Its answer is the probability that the item holds, and each item needs at least `pass_probability`. `/goal start` probes the judge once, so missing credentials show up before the run. A judge that cannot run blocks the goal instead of counting against the model.
 - **Tamper check after every tool call.** A locked file changed by a script that got past the write lock blocks the goal right after that call.
 - **Publishing** is an instruction to the model, not enforced by the extension. Enforce it with a project guard if it matters.

@@ -288,6 +288,11 @@ export default function (pi: ExtensionAPI) {
 	pi.on("agent_before_settle", async (event, ctx) => {
 		if (state?.status !== "active") return;
 		const goal = state;
+		if (event.outcome === "error") {
+			ctx.ui.notify(`Goal ${goal.name}: the model call failed, so the check did not run and nothing was counted. The goal stays active; send a message or run /goal resume to continue.`, "warning");
+			return;
+		}
+		if (event.outcome === "aborted") return;
 		const sendBack = (content: string) => ({
 			entries: [...event.entries, { type: "custom_message" as const, customType: "goal-check", content, display: true }],
 			continue: true,

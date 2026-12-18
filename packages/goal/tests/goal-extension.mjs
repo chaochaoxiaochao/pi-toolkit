@@ -91,7 +91,7 @@ const lastNotice = () => notifications.at(-1);
 registerGoal(pi);
 const goal = commands.get("goal");
 const run = (args) => goal.handler(args, ctx);
-const settle = (entries = [{ type: "custom_message", customType: "other", content: "keep me", display: false }]) => handlers.get("agent_before_settle")({ entries }, ctx);
+const settle = (entries = [{ type: "custom_message", customType: "other", content: "keep me", display: false }], outcome = "completed") => handlers.get("agent_before_settle")({ entries, outcome }, ctx);
 const toolCall = (toolName, input) => handlers.get("tool_call")({ toolName, input }, ctx);
 
 try {
@@ -223,6 +223,13 @@ try {
 	assert.equal(branch.at(-1).data.status, "active");
 	assert.equal(branch.at(-1).data.failures, 0, "resume starts a fresh count");
 	assert.equal(messages.at(-1).message.customType, "goal-start");
+
+	assert.equal(await settle(undefined, "error"), undefined, "a failed model call does not run the check");
+	assert.equal(branch.at(-1).data.failures, 0, "a failed model call is not counted");
+	assert.equal(branch.at(-1).data.status, "active");
+	assert.match(lastNotice().message, /the model call failed, so the check did not run/);
+	assert.equal(await settle(undefined, "aborted"), undefined, "Escape skips the check");
+	assert.equal(branch.at(-1).data.failures, 0);
 
 	markDone();
 	assert.equal(await settle(), undefined, "a passing check lets Pi settle");
