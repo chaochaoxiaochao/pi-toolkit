@@ -1,3 +1,7 @@
+## 2026-12-18 - v0.18.0
+
+- goal v0.1.0: Add /goal: a fixed interview writes a goal, and Pi keeps working until its check script and a decision-model judge both pass
+
 ## 2026-12-18 - v0.17.41
 
 - Add android-ui skill and web-browser text snapshots that replace most screenshots; add long-run check, settle hook and guard

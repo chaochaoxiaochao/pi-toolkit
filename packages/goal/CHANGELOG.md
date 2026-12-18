@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-18 - v0.1.0
 
+- Add /goal: a fixed interview writes a goal, and Pi keeps working until its check script and a decision-model judge both pass
 - Add `/goal <task>` with a fixed five-question interview that writes `.pi/goals/<name>.md` and an acceptance test.
 - Add `/goal start`, `status`, `resume` and `stop`. The goal's check runs each time Pi settles; three failures in a row block the goal.
 - Each send-back names its reason: the check script failed, or the judge rejected the change. The start message tells the model nobody answers questions while the goal runs.
