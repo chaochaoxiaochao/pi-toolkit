@@ -1,4 +1,5 @@
 import { parseFrontmatter } from "@earendil-works/pi-coding-agent";
+import { isAbsolute } from "node:path";
 import { rubricItems } from "./judge.ts";
 
 // Each interview answer lands in one of these sections or frontmatter fields; a missing one
@@ -16,6 +17,9 @@ export interface GoalFile {
 	check: string;
 	publish: (typeof PUBLISH_VALUES)[number];
 	protect: string[];
+	// Git repositories the judge sees changes in, relative to the goal root. A repository the
+	// root's own repository ignores or nests is invisible unless listed.
+	repos: string[];
 	judge: string;
 	// `provider/model` of a decision (classifier) model with working credentials.
 	judgeModel: string;
@@ -53,6 +57,10 @@ export function parseGoalFile(text: string): GoalFile {
 	const protect = Array.isArray(rawProtect) && rawProtect.every((item) => typeof item === "string" && item.trim()) ? rawProtect.map((item: string) => item.trim()) : undefined;
 	if (!protect) problems.push("frontmatter `protect` must be a list of paths");
 
+	const rawRepos = frontmatter.repos ?? ["."];
+	const repos = Array.isArray(rawRepos) && rawRepos.length > 0 && rawRepos.every((item) => typeof item === "string" && item.trim() && !isAbsolute(item.trim())) ? rawRepos.map((item: string) => item.trim()) : undefined;
+	if (!repos) problems.push("frontmatter `repos` must be a non-empty list of paths relative to the goal root");
+
 	const judge = typeof frontmatter.judge === "string" ? frontmatter.judge.trim() : "";
 	if (rubricItems(judge).length === 0) problems.push("frontmatter `judge` must list at least one rubric item");
 
@@ -70,5 +78,5 @@ export function parseGoalFile(text: string): GoalFile {
 	}
 
 	if (problems.length > 0) throw new Error(problems.join("; "));
-	return { check, publish: publish as GoalFile["publish"], protect: protect as string[], judge, judgeModel, maxFailures: maxFailures as number, passProbability: passProbability as number | undefined, body };
+	return { check, publish: publish as GoalFile["publish"], protect: protect as string[], repos: repos as string[], judge, judgeModel, maxFailures: maxFailures as number, passProbability: passProbability as number | undefined, body };
 }

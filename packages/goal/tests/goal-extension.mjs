@@ -121,7 +121,9 @@ try {
 	assert.equal(messages[0].message.customType, "goal-interview");
 	assert.deepEqual(messages[0].options, { triggerTurn: true });
 	assert.match(messages[0].message.content, /> 把 X 改成 Y/);
-	assert.match(messages[0].message.content, new RegExp(`${CONFIG_DIR_NAME}/goals/<name>\\.md`));
+	assert.match(messages[0].message.content, new RegExp(`${CONFIG_DIR_NAME}/goals/<name>/goal\\.md`));
+	assert.match(messages[0].message.content, /from the goal root and stops it after 30 minutes; it must `cd` into a repository itself/);
+	assert.match(messages[0].message.content, /ignore the directory's contents \(`\.pi\/\*`\)/);
 	assert.match(messages[0].message.content, /Ask exactly these five questions/);
 	assert.match(messages[0].message.content, /these decision models: `test\/judge-1`\./, "the interview offers the decision models that can run, not a fixed one");
 	assert.doesNotMatch(messages[0].message.content, /\{\{/);
@@ -155,7 +157,7 @@ try {
 	}
 
 	await run("start missing");
-	assert.match(lastNotice().message, /missing\.md does not exist/);
+	assert.match(lastNotice().message, /missing\/goal\.md does not exist/);
 	await run("start Bad_Name");
 	assert.match(lastNotice().message, /lowercase letters, digits and hyphens/);
 	await run("start broken");
@@ -181,7 +183,9 @@ try {
 	assert.match(started.message.content, /Publishing and releasing are not allowed/);
 	assert.match(started.message.content, /Nobody will answer questions while the goal runs\./);
 	assert.match(started.message.content, /needs something the goal does not allow .* do not do it; stop and say so in your report/);
-	assert.match(branch.at(-1).data.base, /^[0-9a-f]{40}$/, "the goal records the commit it started from");
+	assert.deepEqual(Object.keys(branch.at(-1).data.bases), ["."], "without repos the goal root's repository is judged");
+	assert.match(branch.at(-1).data.bases["."], /^[0-9a-f]{40}$/, "the goal records the commit it started from");
+	assert.match(started.message.content, /The judge sees only changes in these Git repositories: \.\. Work outside them does not count\./);
 	assert.match(started.message.content, /## Objective\nCreate done\.txt\./);
 
 	await run("another task");
@@ -351,6 +355,81 @@ try {
 	await run("start demo");
 	assert.match(lastNotice().message, /goal\.json: passProbability must be a number above 0 and at most 1/);
 	delete process.env.PI_CODING_AGENT_DIR;
+
+	branch.push({ type: "custom", customType: "goal-state", data: { ...branch.at(-1).data, bases: undefined, base: "a".repeat(40) } });
+	await handlers.get("session_start")({ reason: "resume" }, ctx);
+	await run("status");
+	assert.match(lastNotice().message, /\nrepos: \.\n/, "a goal saved before repos existed judges the root repository");
+
+	// A parent folder whose .gitignore hides the nested repository the task changes, like a monorepo checkout.
+	const parent = join(project, "parent");
+	const nestedDir = join(parent, CONFIG_DIR_NAME, "goals", "nested");
+	const nested = `${CONFIG_DIR_NAME}/goals/nested`;
+	mkdirSync(nestedDir, { recursive: true });
+	mkdirSync(join(parent, "app"));
+	mkdirSync(join(parent, "lib"));
+	const gitIn = (dir, ...args) => assert.equal(spawnSync("git", args, { cwd: dir }).status, 0, `git ${args.join(" ")} in ${dir}`);
+	const commitAll = (dir) => { gitIn(dir, "init", "-q"); gitIn(dir, "add", "-A"); gitIn(dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base"); };
+	writeFileSync(join(parent, "app", "main.txt"), "old\n");
+	commitAll(join(parent, "app"));
+	writeFileSync(join(parent, "lib", "lib.txt"), "lib\n");
+	commitAll(join(parent, "lib"));
+	writeFileSync(join(parent, ".gitignore"), `app/\n${CONFIG_DIR_NAME}/\n`);
+	writeFileSync(join(nestedDir, "check.sh"), "test -f app/done.txt || { echo 'app/done.txt is missing'; exit 1; }\n");
+	const nestedGoal = goalText.replace(`check: bash ${acceptance}`, `check: bash ${nested}/check.sh`).replace(`protect:\n  - ${acceptance}\n`, "repos:\n  - .\n  - app/\n");
+	writeFileSync(join(nestedDir, "goal.md"), nestedGoal.replace("  - app/\n", "  - missing\n"));
+	gitIn(parent, "init", "-q");
+	gitIn(parent, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "base");
+	const parentCtx = { ...ctx, cwd: parent };
+	const runIn = (args) => goal.handler(args, parentCtx);
+	await run("stop");
+	await handlers.get("session_start")({ reason: "startup" }, parentCtx);
+	assert.deepEqual(goal.getArgumentCompletions("start n").map((item) => item.value), ["start nested"], "a goal directory is offered by name");
+
+	await runIn("start nested");
+	assert.match(lastNotice().message, /repos: missing is not a Git repository/);
+	writeFileSync(join(nestedDir, "goal.md"), nestedGoal);
+	writeFileSync(join(parent, CONFIG_DIR_NAME, "goals", "nested.md"), nestedGoal);
+	await runIn("start nested");
+	assert.match(lastNotice().message, /both .*nested\/goal\.md and .*nested\.md exist/);
+	rmSync(join(parent, CONFIG_DIR_NAME, "goals", "nested.md"));
+
+	const before = notifications.length;
+	await runIn("start nested");
+	assert.ok(notifications.slice(before).some(({ message, level }) => level === "warning" && message.includes(`${nested} is ignored by Git`) && message.includes("then add `!.pi/goals/`")), "an ignored goal directory is reported, with the .gitignore fix");
+	const active = branch.at(-1).data;
+	assert.equal(active.status, "active");
+	assert.deepEqual(Object.keys(active.bases), [".", "app"], "each listed repository records its own commit");
+	assert.deepEqual(Object.keys(active.locked), [nested], "the whole goal directory is locked, with no protect entry");
+	assert.match(messages.at(-1).message.content, /these Git repositories: \., app\./);
+
+	const toolCallIn = (toolName, input) => handlers.get("tool_call")({ toolName, input }, parentCtx);
+	for (const [toolName, input] of [
+		["write", { path: `${nested}/check.sh`, content: "exit 0" }],
+		["write", { path: join(parent, nested, "extra.sh"), content: "x" }],
+		["bash", { command: `echo 'exit 0' > ${nested}/check.sh` }],
+		["bash", { command: `rm -rf ${nested}` }],
+	]) {
+		assert.equal((await toolCallIn(toolName, input))?.block, true, `${toolName} ${JSON.stringify(input)} must be blocked`);
+	}
+	assert.equal(await toolCallIn("bash", { command: `echo x > ${nested}-notes/a.md` }), undefined, "a sibling path that only shares the prefix stays writable");
+
+	writeFileSync(join(parent, "app", "main.txt"), "new\n");
+	writeFileSync(join(parent, "app", "done.txt"), "done\n");
+	assert.equal(await handlers.get("agent_before_settle")({ entries: [], outcome: "completed" }, parentCtx), undefined);
+	const evidence = classifyCalls.at(-1).context.state.evidence;
+	assert.match(evidence, /--- a\/app\/main\.txt\n\+\+\+ b\/app\/main\.txt/, "a listed repository's diff is shown with its path");
+	assert.match(evidence, /### app\/done\.txt\ndone/, "new files in a listed repository are shown");
+	assert.match(evidence, /### lib\/\n\(a nested repository; its changes are shown only when the goal lists it under repos\)/, "an unlisted nested repository is named, not read as a deleted file");
+	assert.equal(branch.at(-1).data.status, "complete");
+
+	await runIn("stop");
+	rmSync(join(parent, "app", "done.txt"));
+	await runIn("start nested");
+	assert.equal(branch.at(-1).data.status, "active");
+	writeFileSync(join(nestedDir, "extra.sh"), "exit 0\n");
+	const added = await handlers.get("tool_result")({ content: [{ type: "text", text: "ran" }] }, parentCtx);
+	assert.match(added.content[1].text, new RegExp(`${nested} changed during the run`), "a file added to the goal directory blocks the goal");
 } finally {
 	rmSync(project, { recursive: true, force: true });
 }

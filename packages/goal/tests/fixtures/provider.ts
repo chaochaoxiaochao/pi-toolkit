@@ -33,7 +33,7 @@ export default function (pi: ExtensionAPI) {
 				let reply = "Nothing to do.";
 				if (last?.role === "toolResult") reply = last.toolName === "bash" ? "Created done.txt." : "The goal is done.";
 				else if (everything.includes("is not done")) call = { name: "bash", arguments: { command: "touch done.txt" } };
-				else if (everything.includes("[Goal: demo]")) call = { name: "write", arguments: { path: "tests/acceptance/demo.sh", content: "exit 0\n" } };
+				else if (everything.includes("[Goal: demo]")) call = { name: "write", arguments: { path: ".pi/goals/demo/check.sh", content: "exit 0\n" } };
 
 				const message: any = { role: "assistant", api: model.api, provider: model.provider, model: model.id, timestamp: Date.now(), content: [], stopReason: call ? "toolUse" : "stop",
 					usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } };

@@ -7,17 +7,14 @@ import { fileURLToPath } from "node:url";
 import { piBinary } from "../../background-tasks/tests/runtime.mjs";
 
 const project = mkdtempSync(join(tmpdir(), "pi-goal-run-"));
-const acceptance = "tests/acceptance/demo.sh";
+const acceptance = ".pi/goals/demo/check.sh";
 const check = "test -f done.txt || { echo 'done.txt is missing'; exit 1; }\n";
 try {
-	mkdirSync(join(project, ".pi/goals"), { recursive: true });
-	mkdirSync(join(project, "tests/acceptance"), { recursive: true });
+	mkdirSync(join(project, ".pi/goals/demo"), { recursive: true });
 	writeFileSync(join(project, acceptance), check);
-	writeFileSync(join(project, ".pi/goals/demo.md"), `---
+	writeFileSync(join(project, ".pi/goals/demo/goal.md"), `---
 check: bash ${acceptance}
 publish: forbidden
-protect:
-  - ${acceptance}
 judge: |
   - done.txt exists.
 judge_model: goal-fixture/judge

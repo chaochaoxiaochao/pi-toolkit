@@ -1,3 +1,10 @@
+## Unreleased
+
+- Each goal is a directory, `.pi/goals/<name>/goal.md` with its acceptance files beside it. The whole directory is locked while the goal runs, including files added to it, so acceptance files need no `protect` entry. A lone `.pi/goals/<name>.md` from 0.1.0 still works.
+- Add `repos`: the Git repositories the judge sees, relative to the goal root (default `.`). A parent folder can list a nested repository its `.gitignore` hides; each records its own start commit, and the judge's evidence prefixes paths with the repository. An unlisted nested repository is named in the evidence instead of shown as a deleted file.
+- `/goal start` warns when Git ignores a locked path, with the `.gitignore` fix.
+- The interview now says the check runs from the goal root and is stopped after 30 minutes, that the check must `cd` into a repository itself, and which repositories the judge sees.
+
 ## 2026-12-18 - v0.1.0
 
 - Add /goal: a fixed interview writes a goal, and Pi keeps working until its check script and a decision-model judge both pass

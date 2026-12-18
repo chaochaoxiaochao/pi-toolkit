@@ -1,9 +1,9 @@
 import { CONFIG_DIR_NAME, getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { GOAL_NAME, isProbability, parseGoalFile, type GoalFile } from "../src/goal-file.ts";
-import { classifierQuestions, classifierVerdict, collectEvidence, DEFAULT_PASS_PROBABILITY, rubricItems } from "../src/judge.ts";
+import { classifierQuestions, classifierVerdict, collectEvidence, DEFAULT_PASS_PROBABILITY, rubricItems, type EvidenceRepo } from "../src/judge.ts";
 
 // A project gate such as a full test suite plus a first-time dependency install.
 export const CHECK_TIMEOUT_MS = 30 * 60 * 1000;
@@ -24,11 +24,13 @@ export interface GoalState {
 	judgeModel: string;
 	// Probability each rubric item needs; older sessions saved none.
 	passProbability?: number;
-	// Commit the goal started from; the judge sees every change since.
-	base: string;
+	// Commit each listed repository started from, keyed by its path from the goal root; the judge sees every change since.
+	bases: Record<string, string>;
+	// Goals started before `repos` existed saved only the root repository's commit.
+	base?: string;
 	failures: number;
 	maxFailures: number;
-	// Repository paths of the goal file and its protected files, with their SHA-256 at start.
+	// Paths of the goal file or goal directory and the protected paths, with their SHA-256 at start.
 	locked: Record<string, string>;
 	reason?: string;
 }
@@ -75,13 +77,27 @@ function repoPath(cwd: string, path: string): string {
 	return relative(cwd, isAbsolute(path) ? path : resolve(cwd, path.replace(/^@/, ""))).split("\\").join("/");
 }
 
+// A directory hashes its file names and contents, so adding, removing or changing a file inside changes it.
 function fingerprint(cwd: string, path: string): string {
 	try {
-		return createHash("sha256").update(readFileSync(resolve(cwd, path))).digest("hex");
+		const full = resolve(cwd, path);
+		if (!statSync(full).isDirectory()) return createHash("sha256").update(readFileSync(full)).digest("hex");
+		const hash = createHash("sha256");
+		const add = (dir: string, rel: string) => {
+			for (const entry of readdirSync(dir).sort()) {
+				const file = join(dir, entry);
+				if (statSync(file).isDirectory()) add(file, `${rel}${entry}/`);
+				else hash.update(`${rel}${entry}\0`).update(readFileSync(file)).update("\0");
+			}
+		};
+		add(full, "");
+		return hash.digest("hex");
 	} catch {
 		return "missing";
 	}
 }
+
+const isUnder = (path: string, locked: string) => path === locked || path.startsWith(`${locked}/`);
 
 function changedLock(cwd: string, goal: GoalState): string | undefined {
 	return Object.entries(goal.locked).find(([path, hash]) => fingerprint(cwd, path) !== hash)?.[0];
@@ -93,7 +109,7 @@ function patchPaths(patch: string): string[] {
 
 function bashWrites(command: string, path: string): boolean {
 	const escaped = path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-	return new RegExp(`(>>?|\\btee\\b|\\bsed\\s+-i|\\bmv\\b|\\bcp\\b|\\brm\\b|\\bchmod\\b|\\bln\\b|\\btruncate\\b)[^;&|]*${escaped}`).test(command);
+	return new RegExp(`(>>?|\\btee\\b|\\bsed\\s+-i|\\bmv\\b|\\bcp\\b|\\brm\\b|\\bchmod\\b|\\bln\\b|\\btruncate\\b)[^;&|]*${escaped}(?=$|[/\\s'"\`;&|)<>])`).test(command);
 }
 
 function lockedWrite(toolName: string, input: Record<string, unknown>, cwd: string, locked: string[]): string | undefined {
@@ -105,7 +121,7 @@ function lockedWrite(toolName: string, input: Record<string, unknown>, cwd: stri
 		for (const key of ["patch", "input"]) {
 			if (typeof input[key] === "string") paths.push(...patchPaths(input[key] as string));
 		}
-		const hit = paths.map((path) => repoPath(cwd, path)).find((path) => locked.includes(path));
+		const hit = paths.map((path) => repoPath(cwd, path)).find((path) => locked.some((item) => isUnder(path, item)));
 		if (hit) return hit;
 	}
 	if (typeof input.command === "string") return locked.find((path) => bashWrites(input.command as string, path));
@@ -116,10 +132,11 @@ function tail(text: string): string {
 	return text.length > OUTPUT_TAIL_CHARS ? `…${text.slice(-OUTPUT_TAIL_CHARS)}` : text;
 }
 
-function startMessage(name: string, goal: GoalFile, locked: string[]): string {
+function startMessage(name: string, goal: GoalFile, locked: string[], repos: string[]): string {
 	return [
 		`[Goal: ${name}] Work on the goal below until it is done. Each time you stop, Pi runs \`${goal.check}\`, then a separate decision model judges the change against the rubric below, and sends you back while either fails, at most ${goal.maxFailures} times in a row.`,
 		`- ${locked.join(", ")} decide whether the goal is done and are locked while it runs. If the check or the goal is wrong, stop and say so instead of working around it.`,
+		`- The judge sees only changes in these Git repositories: ${repos.join(", ")}. Work outside them does not count.`,
 		`- Publishing and releasing are ${goal.publish === "allowed" ? "allowed" : "not allowed"}.`,
 		"- Nobody will answer questions while the goal runs. Where the goal is ambiguous, choose the reading it supports best, continue, and list that choice in your report.",
 		"- If the next step needs something the goal does not allow (Off limits, publishing), do not do it; stop and say so in your report.",
@@ -154,13 +171,22 @@ export default function (pi: ExtensionAPI) {
 		for (const entry of ctx.sessionManager.getBranch()) {
 			if (entry.type === "custom" && entry.customType === STATE_ENTRY) state = entry.data as GoalState;
 		}
+		if (state && !state.bases) state = { ...state, bases: state.base ? { ".": state.base } : {} };
 		showStatus(ctx);
 	};
 
+	// A goal is `<name>/goal.md` with its acceptance files beside it, or a lone `<name>.md` from 0.1.0.
+	// The whole goal directory is locked, so its acceptance files need no `protect` entry.
 	const readGoal = (ctx: ExtensionContext, name: string): { goal: GoalFile; locked: Record<string, string> } => {
 		if (!GOAL_NAME.test(name)) throw new Error(`goal names use lowercase letters, digits and hyphens: ${name}`);
-		const file = repoPath(ctx.cwd, join(goalsDir(ctx.cwd), `${name}.md`));
-		if (!existsSync(resolve(ctx.cwd, file))) throw new Error(`${file} does not exist; run /goal <task> to write it`);
+		const dir = repoPath(ctx.cwd, join(goalsDir(ctx.cwd), name));
+		const inDir = `${dir}/goal.md`;
+		const lone = `${dir}.md`;
+		const hasDir = existsSync(resolve(ctx.cwd, inDir));
+		const hasLone = existsSync(resolve(ctx.cwd, lone));
+		if (hasDir && hasLone) throw new Error(`both ${inDir} and ${lone} exist; keep one`);
+		if (!hasDir && !hasLone) throw new Error(`${inDir} does not exist; run /goal <task> to write it`);
+		const file = hasDir ? inDir : lone;
 		let goal: GoalFile;
 		try {
 			goal = parseGoalFile(readFileSync(resolve(ctx.cwd, file), "utf8"));
@@ -168,7 +194,7 @@ export default function (pi: ExtensionAPI) {
 			throw new Error(`${file}: ${error instanceof Error ? error.message : String(error)}`);
 		}
 		const locked: Record<string, string> = {};
-		for (const path of [file, ...goal.protect.map((item) => repoPath(ctx.cwd, item))]) {
+		for (const path of [hasDir ? dir : file, ...goal.protect.map((item) => repoPath(ctx.cwd, item))]) {
 			locked[path] = fingerprint(ctx.cwd, path);
 			if (locked[path] === "missing") throw new Error(`${file}: protected path ${path} does not exist`);
 		}
@@ -177,10 +203,35 @@ export default function (pi: ExtensionAPI) {
 
 	const runCheck = (ctx: ExtensionContext, check: string) => pi.exec("bash", ["-c", check], { cwd: ctx.cwd, timeout: CHECK_TIMEOUT_MS });
 
-	const headCommit = async (ctx: ExtensionContext): Promise<string> => {
-		const result = await pi.exec("git", ["rev-parse", "HEAD"], { cwd: ctx.cwd });
-		if (result.code !== 0) throw new Error("a goal needs a Git repository with at least one commit, so the judge can see what changed");
-		return result.stdout.trim();
+	const git = async (dir: string, ...args: string[]) => {
+		const result = await pi.exec("git", args, { cwd: dir });
+		return result.code === 0 ? result.stdout.trim() : undefined;
+	};
+
+	// Keys are repository top levels relative to the goal root, so `a/b` inside repository `a` becomes `a`.
+	const headCommits = async (ctx: ExtensionContext, repos: string[]): Promise<Record<string, string>> => {
+		const root = realpathSync(ctx.cwd);
+		const bases: Record<string, string> = {};
+		for (const repo of repos) {
+			const dir = resolve(ctx.cwd, repo);
+			const top = existsSync(dir) ? await git(dir, "rev-parse", "--show-toplevel") : undefined;
+			if (!top) throw new Error(`repos: ${repo} is not a Git repository; the judge needs one to see what changed`);
+			const head = await git(top, "rev-parse", "HEAD");
+			if (!head) throw new Error(`repos: ${repo} has no commit yet; commit once so the judge can see what changed`);
+			bases[relative(root, realpathSync(top)).split("\\").join("/") || "."] = head;
+		}
+		return bases;
+	};
+
+	// Locked files still lock when Git ignores them, but they then live only on this machine.
+	const warnUncommittable = async (ctx: ExtensionContext, locked: string[]) => {
+		for (const path of locked) {
+			const full = resolve(ctx.cwd, path);
+			const dir = statSync(full).isDirectory() ? full : dirname(full);
+			const top = await git(dir, "rev-parse", "--show-toplevel");
+			const ignored = top !== undefined && (await pi.exec("git", ["check-ignore", "-q", full], { cwd: top })).code === 0;
+			if (!top || ignored) ctx.ui.notify(`${path} is ${top ? "ignored by Git" : "outside any Git repository"}, so it cannot be committed with the goal${path.startsWith(`${CONFIG_DIR_NAME}/`) ? `; in .gitignore, ignore \`${CONFIG_DIR_NAME}/*\` rather than \`${CONFIG_DIR_NAME}/\`, then add \`!${CONFIG_DIR_NAME}/goals/\`` : ""}.`, "warning");
+		}
 	};
 
 	type JudgeOutcome = { kind: "verdict"; pass: boolean; reason: string } | { kind: "aborted" } | { kind: "broken"; reason: string };
@@ -215,7 +266,9 @@ export default function (pi: ExtensionAPI) {
 	// `broken` means the judge itself could not run, which the working model cannot fix.
 	const runJudge = async (ctx: ExtensionContext, goal: GoalState): Promise<JudgeOutcome> => {
 		try {
-			const evidence = await collectEvidence((command, args) => pi.exec(command, args, { cwd: ctx.cwd }), ctx.cwd, goal.base);
+			const root = realpathSync(ctx.cwd);
+			const repos: EvidenceRepo[] = Object.entries(goal.bases).map(([label, base]) => ({ dir: resolve(root, label), label, base }));
+			const evidence = await collectEvidence((command, args, dir) => pi.exec(command, args, { cwd: dir }), repos);
 			return await askJudge(ctx, goal.judgeModel, goal.judge, evidence, goal.passProbability);
 		} catch (error) {
 			return { kind: "broken", reason: `the judge model could not run: ${error instanceof Error ? error.message : String(error)}` };
@@ -230,35 +283,39 @@ export default function (pi: ExtensionAPI) {
 
 	const describe = (): string => {
 		if (!state) return "No goal in this session. Run /goal <task> to set one up.";
-		const lines = [`Goal ${state.name}: ${state.status}`, `check: ${state.check}`];
+		const lines = [`Goal ${state.name}: ${state.status}`, `check: ${state.check}`, `repos: ${Object.keys(state.bases).join(", ")}`];
 		lines.push(`judge: ${state.judgeModel}, each rubric item needs p >= ${state.passProbability ?? DEFAULT_PASS_PROBABILITY}`);
 		if (state.status === "active") lines.push(`failures in a row: ${state.failures}/${state.maxFailures}`);
 		if (state.reason) lines.push(`reason: ${state.reason}`);
 		return lines.join("\n");
 	};
 
-	const activate = (ctx: ExtensionContext, name: string, goal: GoalFile, locked: Record<string, string>, base: string) => {
-		save(ctx, { name, status: "active", check: goal.check, judge: goal.judge, judgeModel: goal.judgeModel, passProbability: goal.passProbability ?? readGoalConfig().passProbability ?? DEFAULT_PASS_PROBABILITY, base, failures: 0, maxFailures: goal.maxFailures, locked });
-		pi.sendMessage({ customType: "goal-start", content: startMessage(name, goal, Object.keys(locked)), display: true }, { triggerTurn: true });
+	const activate = (ctx: ExtensionContext, name: string, goal: GoalFile, locked: Record<string, string>, bases: Record<string, string>) => {
+		save(ctx, { name, status: "active", check: goal.check, judge: goal.judge, judgeModel: goal.judgeModel, passProbability: goal.passProbability ?? readGoalConfig().passProbability ?? DEFAULT_PASS_PROBABILITY, bases, failures: 0, maxFailures: goal.maxFailures, locked });
+		pi.sendMessage({ customType: "goal-start", content: startMessage(name, goal, Object.keys(locked), Object.keys(bases)), display: true }, { triggerTurn: true });
 	};
 
 	const start = async (ctx: ExtensionContext, name: string) => {
 		requireNoGoal();
 		const { goal, locked } = readGoal(ctx, name);
-		const base = await headCommit(ctx);
+		const bases = await headCommits(ctx, goal.repos);
+		await warnUncommittable(ctx, Object.keys(locked));
 		ctx.ui.notify(`Running the check once; it must fail before goal ${name} starts.`, "info");
 		const result = await runCheck(ctx, goal.check);
 		if (result.killed) throw new Error(`the check did not finish within ${CHECK_TIMEOUT_MS / 60000} minutes; fix it before starting`);
 		if (result.code === 0) throw new Error("the check already passes, so it does not test the goal; fix the acceptance test first");
 		await probeJudge(ctx, goal);
-		activate(ctx, name, goal, locked, base);
+		activate(ctx, name, goal, locked, bases);
 	};
 
+	// A repository the goal file lists since the start begins from its current commit; the others keep theirs.
 	const resume = async (ctx: ExtensionContext) => {
 		if (state?.status !== "blocked") throw new Error("no blocked goal to resume");
 		const { goal, locked } = readGoal(ctx, state.name);
+		const current = await headCommits(ctx, goal.repos);
+		const bases = Object.fromEntries(Object.entries(current).map(([label, head]) => [label, state!.bases[label] ?? head]));
 		await probeJudge(ctx, goal);
-		activate(ctx, state.name, goal, locked, state.base);
+		activate(ctx, state.name, goal, locked, bases);
 	};
 
 	const blockForTamper = (ctx: ExtensionContext, goal: GoalState, changed: string) => {
@@ -348,10 +405,10 @@ export default function (pi: ExtensionAPI) {
 				return items.length > 0 ? items : null;
 			}
 			if (action !== "start" || !existsSync(goalsDir(cwd))) return null;
-			const items = readdirSync(goalsDir(cwd))
-				.filter((file) => file.endsWith(".md") && file.startsWith(namePrefix))
-				.map((file) => file.slice(0, -3))
-				.map((name) => ({ value: `start ${name}`, label: name }));
+			const names = readdirSync(goalsDir(cwd))
+				.map((entry) => entry.endsWith(".md") ? entry.slice(0, -3) : existsSync(join(goalsDir(cwd), entry, "goal.md")) ? entry : "")
+				.filter((name) => name && name.startsWith(namePrefix));
+			const items = [...new Set(names)].sort().map((name) => ({ value: `start ${name}`, label: name }));
 			return items.length > 0 ? items : null;
 		},
 		handler: async (args, ctx) => {
@@ -372,7 +429,7 @@ export default function (pi: ExtensionAPI) {
 					if (configured) await findClassifier(ctx, configured);
 					const classifiers = configured ? [configured] : await availableClassifiers(ctx);
 					if (classifiers.length === 0) throw new Error(`a goal needs a decision (classifier) model to judge it, and none has working credentials; log in to a provider that offers one (Pi docs: models.md, Use decision models), then name it in ${join(getAgentDir(), "goal.json")}`);
-					const content = interview.replaceAll("{{task}}", command.task).replaceAll("{{dir}}", `${CONFIG_DIR_NAME}/goals`).replaceAll("{{classifiers}}", classifiers.map((id) => `\`${id}\``).join(", "));
+					const content = interview.replaceAll("{{task}}", command.task).replaceAll("{{dir}}", `${CONFIG_DIR_NAME}/goals`).replaceAll("{{configDir}}", CONFIG_DIR_NAME).replaceAll("{{checkMinutes}}", String(CHECK_TIMEOUT_MS / 60000)).replaceAll("{{classifiers}}", classifiers.map((id) => `\`${id}\``).join(", "));
 					pi.sendMessage({ customType: "goal-interview", content, display: true }, { triggerTurn: true });
 				}
 				// Print and JSON modes exit when the handler returns, which would abort the run it started.

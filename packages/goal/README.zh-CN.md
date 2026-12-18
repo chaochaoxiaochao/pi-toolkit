@@ -32,7 +32,7 @@ pi update npm:@maxiaochao/pi-goal
 </details>
 
 ```text
-/goal 让 CSV 导出正确处理带引号的逗号   # 固定提问，然后写出 .pi/goals/<名>.md
+/goal 让 CSV 导出正确处理带引号的逗号   # 固定提问，然后写出 .pi/goals/<名>/
 /goal start csv-quotes                   # 先运行一次检查（必须失败），再开始
 /goal status                             # 等同于 /goal
 /goal resume                             # 继续一个 blocked 的 goal，重新计数
@@ -47,14 +47,18 @@ pi update npm:@maxiaochao/pi-goal
 
 ## Goal 文件
 
-`.pi/goals/<名>.md`，由提问环节写出，放在仓库里：
+每个 goal 是一个目录，由提问环节写出，放在仓库里：
+
+```text
+.pi/goals/csv-quotes/
+  goal.md       # 下面的 goal 文件
+  check.sh      # 验收测试，以及它需要的其他文件
+```
 
 ```markdown
 ---
-check: node tests/acceptance/csv-quotes.mjs && npm test
+check: bash .pi/goals/csv-quotes/check.sh && npm test
 publish: allowed        # 或 forbidden
-protect:
-  - tests/acceptance/csv-quotes.mjs
 judge: |                # 命令测不了的评判标准，每行一条
   README 写明怎么运行，并给出准确的输出。
 judge_model: opencode/jev-1.13-free   # 分类（decision）模型
@@ -68,9 +72,15 @@ judge_model: opencode/jev-1.13-free   # 分类（decision）模型
 上面的字段和小节都是必填的，所以提问环节漏了哪个问题，goal 就启动不了。可选字段：
 
 ```yaml
+repos: [., services/api]         # 默认 [.]；评判看得到的 Git 仓库，相对 goal 根目录
+protect: [fixtures/input.csv]    # goal 目录以外也要锁定的文件
 max_failures: 5                  # 默认 3
 pass_probability: 0.8            # 默认取 goal.json，没有则 0.9
 ```
+
+goal 根目录就是 Pi 运行的目录。检查在这里用 bash 运行，30 分钟后会被停止；项目命令需要在某个仓库里跑时，检查自己 `cd` 进去。0.1.0 的写法（单个 `.pi/goals/<名>.md`，测试列在 `protect` 里）仍然可用。
+
+**多个仓库。** 根目录是父目录、任务要改的仓库被它的 `.gitignore` 忽略，或者根目录下有好几个仓库时，把每个仓库都列在 `repos` 里。没列出的仓库评判看不到，里面的改动不算数。
 
 ## 配置
 
@@ -86,9 +96,9 @@ pass_probability: 0.8            # 默认取 goal.json，没有则 0.9
 ## 行为
 
 - **由检查判断，不由模型判断。** 模型没有任何工具能把 goal 标为完成。
-- **锁定文件。** goal 运行期间，写 goal 文件和 `protect` 里任何路径都会被拦住；每次检查前还会比对它们的 SHA-256。文件被改过，即使检查现在通过，goal 也会变为 blocked。
+- **锁定文件。** goal 运行期间，写 goal 目录和 `protect` 里任何路径都会被拦住；每次检查前还会比对它们的 SHA-256，往 goal 目录里新增文件也算改动。文件被改过，即使检查现在通过，goal 也会变为 blocked。锁定的路径被 Git 忽略时，`/goal start` 会提醒，因为这样它没法和 goal 一起提交。
 - **状态存在会话里。** 状态和失败次数是会话条目，会跟着 `/resume`、`/fork` 和 `/tree` 走。按 Esc，或者模型调用在 Pi 重试后仍然失败（限流、余额为零），都会跳过这一次检查且不计失败，goal 保持活动。
-- **评判。** 检查通过还不够：扩展另开一次全新上下文的模型调用，把评判标准和 goal 开始以来的全部改动（diff 加上改动和新增的文件）交给它，它接受才算完成。分类（decision）模型对每条标准回答一个是否问题，答案是该条成立的概率，每条都要达到 `pass_probability`。`/goal start` 会先试探一次评判模型，缺凭据在开跑前就会暴露。评判本身跑不了时，goal 直接变为 blocked，不算模型的失败次数。
+- **评判。** 检查通过还不够：扩展另开一次全新上下文的模型调用，把评判标准和 goal 开始以来每个列出仓库里的全部改动（diff 加上改动和新增的文件，路径带仓库前缀）交给它，它接受才算完成。分类（decision）模型对每条标准回答一个是否问题，答案是该条成立的概率，每条都要达到 `pass_probability`。`/goal start` 会先试探一次评判模型，缺凭据在开跑前就会暴露。评判本身跑不了时，goal 直接变为 blocked，不算模型的失败次数。
 - **每次工具调用后比对哈希。** 脚本绕过写入锁改了锁定文件，这次调用一结束 goal 就变为 blocked。
 - **发布** 只是给模型的指令，扩展不强制执行。如果很重要，用项目守卫来强制。
 

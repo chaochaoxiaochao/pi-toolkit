@@ -37,6 +37,8 @@ assert.equal(goal.passProbability, undefined, "without pass_probability the goal
 assert.equal(parseGoalFile(valid.replace("publish: forbidden\n", "publish: forbidden\npass_probability: 0.75\n")).passProbability, 0.75);
 
 assert.deepEqual(parseGoalFile(valid.replace(/protect:\n  - tests\/acceptance\/x\.mjs\n/, "")).protect, [], "protect is optional");
+assert.deepEqual(goal.repos, ["."], "repos defaults to the goal root");
+assert.deepEqual(parseGoalFile(valid.replace("publish: forbidden\n", "publish: forbidden\nrepos:\n  - .\n  - services/api\n")).repos, [".", "services/api"]);
 assert.equal(parseGoalFile(valid.replace("## Off limits", "## off LIMITS")).publish, "forbidden", "section titles ignore case");
 
 const problems = (text) => {
@@ -51,6 +53,9 @@ const problems = (text) => {
 assert.match(problems(valid.replace(/check: .*\n/, "")), /`check` must be a non-empty command/);
 assert.match(problems(valid.replace("publish: forbidden", "publish: maybe")), /`publish` must be `allowed` or `forbidden`/);
 assert.match(problems(valid.replace("  - tests/acceptance/x.mjs", "  - 3")), /`protect` must be a list of paths/);
+for (const bad of ["[]", "[/abs/repo]", "api", "[\"\"]"]) {
+	assert.match(problems(valid.replace("publish: forbidden", `publish: forbidden\nrepos: ${bad}`)), /`repos` must be a non-empty list of paths relative to the goal root/);
+}
 assert.match(problems(valid.replace("Do not touch y.\n", "")), /`## Off limits` is missing or empty/);
 assert.match(problems(valid.replace("## Report\nCommits and exit codes.\n", "")), /`## Report` is missing or empty/);
 assert.match(problems(valid.replace(/judge: \|\n(  .*\n)+/, "")), /`judge` must list at least one rubric item/, "the judge is required");

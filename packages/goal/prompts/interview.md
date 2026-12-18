@@ -10,6 +10,8 @@ Turn it into a goal file the user approves. Do not start the task itself. The go
 
 Read the code the task touches, the project's `AGENTS.md` and any testing guide near that code. Decide yourself everything the code answers. Look up facts; never ask the user for them.
 
+The goal root is the directory Pi runs in. Find the Git repositories the task changes; they become `repos`. The judge sees only changes in listed repositories: a repository nested in the root, or one the root's `.gitignore` ignores, is invisible unless listed. List `.` too when the root is itself a repository the task changes. Inside a listed repository, new files count unless Git ignores them.
+
 ## 2. Ask the fixed questions
 
 Ask exactly these five questions, in one round, numbered Q1 to Q5. Add no other question. Each question carries your recommended answer, worded so that "yes" accepts it:
@@ -21,7 +23,7 @@ Ask exactly these five questions, in one round, numbered Q1 to Q5. Add no other 
 ```
 
 1. **Objective.** What the task must achieve, in one paragraph.
-2. **Done.** List the acceptance items, one line each, and the check command that tests them. The check is a command that exits 0 only when every item holds, for example a new acceptance test followed by the project's own test command. Draft the acceptance test now and show its assertions; the user answers only whether the items are right. Then the judge rubric: after the check passes, a separate decision model with a fresh context answers yes or no for each rubric item, judging only the changes since the goal started. Every goal has one. Put items a command cannot test there, such as documentation quality or how a page looks; when every item is tested by the check, recommend one item that sums up the objective. Recommend the judge model from these decision models: {{classifiers}}. Say how many failed tries in a row end the run (default 3).
+2. **Done.** List the acceptance items, one line each, and the check command that tests them. The check is a command that exits 0 only when every item holds, for example a new acceptance test followed by the project's own test command. Pi runs it with bash from the goal root and stops it after {{checkMinutes}} minutes; it must `cd` into a repository itself when the project's commands need that. State the `repos` you found. Draft the acceptance test now and show its assertions; the user answers only whether the items are right. Then the judge rubric: after the check passes, a separate decision model with a fresh context answers yes or no for each rubric item, judging only the changes since the goal started. Every goal has one. Put items a command cannot test there, such as documentation quality or how a page looks; when every item is tested by the check, recommend one item that sums up the objective. Recommend the judge model from these decision models: {{classifiers}}. Say how many failed tries in a row end the run (default 3).
 3. **Off limits.** Paths, behaviour or commands the run must not touch beyond what `AGENTS.md` already forbids.
 4. **Publishing.** Whether the run may publish or release. Recommend `allowed` unless the project forbids it.
 5. **Report.** What the final report must contain. Recommend: commits, commands run with their exit codes, unfinished parts, and assumptions made.
@@ -30,14 +32,16 @@ Wait for the answers. For each answer that is not a plain yes, revise and ask on
 
 ## 3. Write the goal
 
-Pick a short name: lowercase letters, digits and hyphens. Write the acceptance test, then `{{dir}}/<name>.md`:
+Pick a short name: lowercase letters, digits and hyphens. Each goal gets its own directory, `{{dir}}/<name>/`. Write the acceptance test there, for example `{{dir}}/<name>/check.sh`, then `{{dir}}/<name>/goal.md`:
 
 ```markdown
 ---
-check: <the check command, run with bash from the project root>
+check: <the check command, run with bash from the goal root, e.g. bash {{dir}}/<name>/check.sh>
 publish: allowed | forbidden
-protect:
-  - <each acceptance test file the check runs>
+repos:                   # only when it is not just the goal root
+  - <each repository the task changes, relative to the goal root>
+protect:                 # only for files outside the goal directory
+  - <another file the check depends on>
 judge: |
   <rubric, one item per line>
 judge_model: <provider/model, one of the decision models listed in Q2>
@@ -57,10 +61,10 @@ pass_probability: 0.9    # only when the user wants another judge threshold
 <Q5>
 ```
 
-The goal file and every path under `protect` are locked while the goal runs, so the run cannot weaken its own check or rubric. The judge compares against the commit the goal starts from, so the project must be a Git repository.
+The whole goal directory and every path under `protect` are locked while the goal runs, so the run cannot weaken its own check or rubric. The judge compares each listed repository against the commit it was at when the goal starts, so each must be a Git repository with a commit. If Git ignores `{{dir}}/`, change `.gitignore` so it can be committed: Git cannot re-include a path inside an ignored directory, so ignore the directory's contents (`{{configDir}}/*`) rather than the directory (`{{configDir}}/`), then add `!{{dir}}/`.
 
 Run the check once. It must fail now; if it passes, it does not test the task, so fix the test. Show the failing output.
 
 ## 4. Hand over
 
-Tell the user, in a few lines, what the goal will do and that `/goal start <name>` starts it. Suggest committing the goal file and the acceptance test first, so the run starts from a clean tree.
+Tell the user, in a few lines, what the goal will do and that `/goal start <name>` starts it. Suggest committing the goal directory first, so the run starts from a clean tree.
