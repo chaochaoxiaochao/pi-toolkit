@@ -1,0 +1,67 @@
+# Pi Goal
+
+[English](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/README.md) | **简体中文**
+
+[![Pi compatibility](https://img.shields.io/badge/Pi-%3E%3D1.10.0-blue)](https://pi.dev)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/package.json)
+
+用固定的提问环节（`/goal <任务>`）把模糊任务变成用户审过的 goal，然后让 Pi 一直做，直到 goal 的检查命令通过。
+
+**为什么：** 让 Agent 自己判断做没做完，它往往给自己定一个容易达到的标准。这里由用户审过的命令来判断，运行期间 Agent 不能改这条命令和它的测试。
+
+## 安装与更新
+
+```bash
+pi install npm:@maxiaochao/pi-goal
+pi update npm:@maxiaochao/pi-goal
+```
+
+## 用法
+
+```text
+/goal 让 CSV 导出正确处理带引号的逗号   # 固定提问，然后写出 .pi/goals/<名>.md
+/goal start csv-quotes                   # 先运行一次检查（必须失败），再开始
+/goal status                             # 等同于 /goal
+/goal resume                             # 继续一个 blocked 的 goal，重新计数
+/goal stop                               # 结束 goal
+```
+
+1. **提问。** `/goal <任务>` 把一份固定的脚本（`prompts/interview.md`）发给模型。模型先读代码，再在一轮里问固定的五个问题，每题附上推荐答案：目标、怎样算做完（列出验收条目和检查命令）、禁区、能否发布、报告写什么。它起草验收测试和 goal 文件，并展示检查现在会失败。它不开始做任务。
+2. **开始。** `/goal start <名>` 校验文件，运行一次检查。如果检查已经通过就拒绝开始，否则把 goal 发给模型。
+3. **循环。** 模型每次要停下（`agent_before_settle`），扩展就运行检查。退出 0 就完成 goal；失败就带着输出把模型送回去。连续失败三次，goal 变为 **blocked**：模型有一轮用来报告，你修好原因后用 `/goal resume` 继续。
+
+默认在前台运行。要在后台跑，就在另一个终端或 Herdr 窗格里启动 Pi，把命令作为第一条消息：`pi --approve "/goal start <名>"`。打印模式（`-p`）下，命令会等到 goal 结束才返回。
+
+## Goal 文件
+
+`.pi/goals/<名>.md`，由提问环节写出，放在仓库里：
+
+```markdown
+---
+check: node tests/acceptance/csv-quotes.mjs && npm test
+publish: allowed        # 或 forbidden
+protect:
+  - tests/acceptance/csv-quotes.mjs
+---
+## Objective
+## Done
+## Off limits
+## Report
+```
+
+每个字段和小节都是必填的，所以提问环节漏了哪个问题，goal 就启动不了。
+
+## 行为
+
+- **由检查判断，不由模型判断。** 模型没有任何工具能把 goal 标为完成。
+- **锁定文件。** goal 运行期间，写 goal 文件和 `protect` 里任何路径都会被拦住；每次检查前还会比对它们的 SHA-256。文件被改过，即使检查现在通过，goal 也会变为 blocked。
+- **状态存在会话里。** 状态和失败次数是会话条目，会跟着 `/resume`、`/fork` 和 `/tree` 走。按 Esc 会跳过这一次检查，goal 保持活动。
+- **发布** 只是给模型的指令，扩展不强制执行。如果很重要，用项目守卫来强制。
+
+## 限制
+
+写入锁只匹配工具参数和命令文本。模型自己写脚本再运行、`sh -c`、用变量拼路径，都能绕过它；这时下一次停下时的哈希比对会把 goal 变为 blocked。
+
+## 测试
+
+见 [TESTING.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/TESTING.md)。
