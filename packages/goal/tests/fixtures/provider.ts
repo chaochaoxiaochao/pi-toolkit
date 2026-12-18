@@ -1,5 +1,6 @@
 // Offline fixture only. No network or real credentials. It scripts one goal run:
 // try to weaken the locked check, claim to be done, then do the work once the check sends it back.
+// Its decision model accepts every rubric item once done.txt shows up in the evidence.
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -10,7 +11,19 @@ export default function (pi: ExtensionAPI) {
 	let sequence = 0;
 	pi.registerProvider("goal-fixture", {
 		name: "Offline goal fixture", baseUrl: "http://127.0.0.1:1", api: "goal-fixture", apiKey: "fixture-not-a-secret",
-		models: [{ id: "deterministic", name: "Offline fixture (no network)", reasoning: false, input: ["text"], contextWindow: 128000, maxTokens: 4096, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }],
+		models: [
+			{ id: "deterministic", name: "Offline fixture (no network)", reasoning: false, input: ["text"], contextWindow: 128000, maxTokens: 4096, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
+			{ type: "classifier", id: "judge", name: "Offline judge fixture", api: "goal-fixture-judge", input: ["text"], contextWindow: 64000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
+		] as any,
+		classifiers: {
+			"goal-fixture-judge": {
+				async classify(model: any, context: any) {
+					const done = String(context.state?.evidence ?? "").includes("### done.txt") || context.state?.evidence === "OK";
+					const answers = Object.fromEntries(Object.keys(context.questions).map((key) => [key, { type: "bool", probability: done ? 0.9 : 0.1 }]));
+					return { api: model.api, provider: model.provider, model: model.id, answers, stopReason: "stop" } as any;
+				},
+			},
+		} as any,
 		streamSimple(model, context) {
 			const stream = createAssistantMessageEventStream();
 			queueMicrotask(() => {

@@ -6,6 +6,10 @@ check: node tests/acceptance/x.mjs && npm test
 publish: forbidden
 protect:
   - tests/acceptance/x.mjs
+judge: |
+  - README has examples.
+  - No stale versions.
+judge_model: test/judge-1
 ---
 ## Objective
 Make x work.
@@ -25,6 +29,12 @@ assert.equal(goal.check, "node tests/acceptance/x.mjs && npm test");
 assert.equal(goal.publish, "forbidden");
 assert.deepEqual(goal.protect, ["tests/acceptance/x.mjs"]);
 assert.match(goal.body, /^## Objective\nMake x work\./);
+assert.equal(goal.judge, "- README has examples.\n- No stale versions.");
+assert.equal(goal.judgeModel, "test/judge-1");
+assert.equal(goal.maxFailures, 3, "max_failures defaults to 3");
+assert.equal(parseGoalFile(valid.replace("publish: forbidden\n", "publish: forbidden\nmax_failures: 5\n")).maxFailures, 5);
+assert.equal(goal.passProbability, undefined, "without pass_probability the goal uses goal.json or the default");
+assert.equal(parseGoalFile(valid.replace("publish: forbidden\n", "publish: forbidden\npass_probability: 0.75\n")).passProbability, 0.75);
 
 assert.deepEqual(parseGoalFile(valid.replace(/protect:\n  - tests\/acceptance\/x\.mjs\n/, "")).protect, [], "protect is optional");
 assert.equal(parseGoalFile(valid.replace("## Off limits", "## off LIMITS")).publish, "forbidden", "section titles ignore case");
@@ -43,7 +53,17 @@ assert.match(problems(valid.replace("publish: forbidden", "publish: maybe")), /`
 assert.match(problems(valid.replace("  - tests/acceptance/x.mjs", "  - 3")), /`protect` must be a list of paths/);
 assert.match(problems(valid.replace("Do not touch y.\n", "")), /`## Off limits` is missing or empty/);
 assert.match(problems(valid.replace("## Report\nCommits and exit codes.\n", "")), /`## Report` is missing or empty/);
-assert.match(problems("no frontmatter at all"), /`check`.*`publish`.*`## Objective`.*`## Report`/, "every problem is listed at once");
+assert.match(problems(valid.replace(/judge: \|\n(  .*\n)+/, "")), /`judge` must list at least one rubric item/, "the judge is required");
+assert.match(problems(valid.replace(/judge: \|\n(  .*\n)+/, "judge: \"  - \"\n")), /`judge` must list at least one rubric item/);
+assert.match(problems(valid.replace("judge_model: test/judge-1\n", "")), /`judge_model` must be `provider\/model` of a decision model/, "the judge model is required");
+assert.match(problems(valid.replace("judge_model: test/judge-1", "judge_model: judge-1")), /`judge_model` must be `provider\/model`/);
+for (const bad of ["0", "2.5", "three"]) {
+	assert.match(problems(valid.replace("publish: forbidden", `publish: forbidden\nmax_failures: ${bad}`)), /`max_failures` must be a positive integer/);
+}
+for (const bad of ["0", "1.5", "-0.2", "high"]) {
+	assert.match(problems(valid.replace("publish: forbidden", `publish: forbidden\npass_probability: ${bad}`)), /`pass_probability` must be a number above 0 and at most 1/);
+}
+assert.match(problems("no frontmatter at all"), /`check`.*`publish`.*`judge`.*`judge_model`.*`## Objective`.*`## Report`/, "every problem is listed at once");
 assert.match(problems("---\ncheck: [unclosed\n---\n"), /frontmatter is not valid YAML/);
 
 console.log("Goal file tests passed");

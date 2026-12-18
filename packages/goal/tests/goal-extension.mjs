@@ -4,7 +4,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
-import registerGoal, { MAX_FAILURES, parseCommand } from "../extensions/goal.ts";
+import registerGoal, { parseCommand } from "../extensions/goal.ts";
+
+const MAX_FAILURES = 3;
 
 const project = mkdtempSync(join(tmpdir(), "pi-goal-"));
 const goalsDir = join(project, CONFIG_DIR_NAME, "goals");
@@ -12,12 +14,17 @@ const goalFile = `${CONFIG_DIR_NAME}/goals/demo.md`;
 const acceptance = "tests/acceptance/demo.sh";
 mkdirSync(goalsDir, { recursive: true });
 mkdirSync(join(project, "tests/acceptance"), { recursive: true });
-writeFileSync(join(project, acceptance), "test -f done.txt || { echo 'done.txt is missing'; exit 1; }\n");
+const checkScript = "test -f done.txt || { echo 'done.txt is missing'; exit 1; }\n";
+writeFileSync(join(project, acceptance), checkScript);
 const goalText = `---
 check: bash ${acceptance}
 publish: forbidden
 protect:
   - ${acceptance}
+judge: |
+  - README.md has a usage example.
+  - README.md names the output.
+judge_model: test/judge-1
 ---
 ## Objective
 Create done.txt.
@@ -32,7 +39,11 @@ Nothing else.
 Commits and exit codes.
 `;
 writeFileSync(join(goalsDir, "demo.md"), goalText);
+const git = (...args) => assert.equal(spawnSync("git", args, { cwd: project }).status, 0, `git ${args.join(" ")}`);
 writeFileSync(join(goalsDir, "broken.md"), "---\ncheck: true\npublish: allowed\n---\n## Objective\nx\n");
+git("init", "-q");
+git("add", "-A");
+git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base");
 const markDone = () => writeFileSync(join(project, "done.txt"), "");
 const markUndone = () => rmSync(join(project, "done.txt"), { force: true });
 
@@ -52,9 +63,22 @@ const pi = {
 		return { code: result.status, stdout: result.stdout, stderr: result.stderr, killed: false };
 	},
 };
+const judgeModel = { type: "classifier", provider: "test", id: "judge-1" };
+const knownClassifiers = { "test/judge-1": judgeModel };
+const classifyCalls = [];
+const classifyReplies = [];
 const ctx = {
 	cwd: project,
 	hasUI: true,
+	modelRegistry: {
+		async getAvailableOfType(type) { return type === "classifier" ? Object.values(knownClassifiers) : []; },
+		findOfType(type, provider, id) { return type === "classifier" ? knownClassifiers[`${provider}/${id}`] : undefined; },
+		async classify(model, context) {
+			classifyCalls.push({ model, context });
+			const allPass = Object.fromEntries(Object.keys(context.questions).map((key) => [key, { type: "bool", probability: 0.9 }]));
+			return classifyReplies.shift() ?? { stopReason: "stop", answers: allPass };
+		},
+	},
 	ui: {
 		notify(message, level) { notifications.push({ message, level }); },
 		setStatus(key, value) { if (value === undefined) statuses.delete(key); else statuses.set(key, value); },
@@ -86,6 +110,12 @@ try {
 	assert.equal(await settle(), undefined, "without a goal, settling is untouched");
 	assert.equal(await toolCall("write", { path: goalFile, content: "x" }), undefined, "without a goal, the interview may write the goal file");
 
+	delete knownClassifiers["test/judge-1"];
+	await run("把 X 改成 Y");
+	assert.match(lastNotice().message, /needs a decision \(classifier\) model to judge it, and none has working credentials/);
+	assert.equal(messages.length, 0, "without a decision model the interview does not start");
+	knownClassifiers["test/judge-1"] = judgeModel;
+
 	await run("把 X 改成 Y");
 	assert.equal(messages.length, 1);
 	assert.equal(messages[0].message.customType, "goal-interview");
@@ -93,7 +123,36 @@ try {
 	assert.match(messages[0].message.content, /> 把 X 改成 Y/);
 	assert.match(messages[0].message.content, new RegExp(`${CONFIG_DIR_NAME}/goals/<name>\\.md`));
 	assert.match(messages[0].message.content, /Ask exactly these five questions/);
+	assert.match(messages[0].message.content, /these decision models: `test\/judge-1`\./, "the interview offers the decision models that can run, not a fixed one");
 	assert.doesNotMatch(messages[0].message.content, /\{\{/);
+
+	const agentDir = join(project, "agent");
+	mkdirSync(agentDir);
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = agentDir;
+	try {
+		knownClassifiers["test/judge-2"] = { type: "classifier", provider: "test", id: "judge-2" };
+		await run("task with two decision models");
+		assert.match(messages.at(-1).message.content, /these decision models: `test\/judge-1`, `test\/judge-2`\./, "without goal.json every available decision model is offered");
+		writeFileSync(join(agentDir, "goal.json"), JSON.stringify({ judgeModel: "test/judge-2" }));
+		await run("task with a configured judge");
+		assert.match(messages.at(-1).message.content, /these decision models: `test\/judge-2`\./, "goal.json names the only judge offered");
+		writeFileSync(join(agentDir, "goal.json"), JSON.stringify({ judgeModel: "test/missing" }));
+		const before = messages.length;
+		await run("task with a wrong judge");
+		assert.match(lastNotice().message, /judge model test\/missing is not a known decision model; available: test\/judge-1, test\/judge-2/);
+		writeFileSync(join(agentDir, "goal.json"), JSON.stringify({ judgeModel: "judge-2" }));
+		await run("task with a malformed judge");
+		assert.match(lastNotice().message, /goal\.json: judgeModel must be `provider\/model`/);
+		writeFileSync(join(agentDir, "goal.json"), "{");
+		await run("task with broken json");
+		assert.match(lastNotice().message, /goal\.json is not valid JSON/);
+		assert.equal(messages.length, before, "a bad goal.json stops the interview");
+	} finally {
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+		delete knownClassifiers["test/judge-2"];
+	}
 
 	await run("start missing");
 	assert.match(lastNotice().message, /missing\.md does not exist/);
@@ -111,13 +170,18 @@ try {
 	await run("start demo");
 	assert.equal(branch.at(-1).data.status, "active");
 	assert.deepEqual(Object.keys(branch.at(-1).data.locked), [goalFile, acceptance]);
-	assert.equal(statuses.get("goal"), `🎯 demo · check failures 0/${MAX_FAILURES}`);
+	assert.equal(statuses.get("goal"), `🎯 demo · failures 0/${MAX_FAILURES}`);
 	const started = messages.at(-1);
 	assert.equal(started.message.customType, "goal-start");
 	assert.deepEqual(started.options, { triggerTurn: true });
 	assert.match(started.message.content, /^\[Goal: demo\]/);
 	assert.match(started.message.content, new RegExp(`Pi runs \`bash ${acceptance}\``));
+	assert.match(started.message.content, /then a separate decision model judges the change against the rubric below/);
+	assert.match(started.message.content, /## Judge rubric\n- README\.md has a usage example\./);
 	assert.match(started.message.content, /Publishing and releasing are not allowed/);
+	assert.match(started.message.content, /Nobody will answer questions while the goal runs\./);
+	assert.match(started.message.content, /needs something the goal does not allow .* do not do it; stop and say so in your report/);
+	assert.match(branch.at(-1).data.base, /^[0-9a-f]{40}$/, "the goal records the commit it started from");
 	assert.match(started.message.content, /## Objective\nCreate done\.txt\./);
 
 	await run("another task");
@@ -143,13 +207,13 @@ try {
 	assert.equal(first.continue, true);
 	assert.equal(first.entries[0].content, "keep me", "earlier settle entries are preserved");
 	assert.equal(first.entries[1].customType, "goal-check");
-	assert.match(first.entries[1].content, /exited 1 \(failure 1 of 3 in a row\)/);
+	assert.match(first.entries[1].content, /is not done \(failure 1 of 3 in a row\)\.\nReason: the check script failed: .* exited 1\./);
 	assert.match(first.entries[1].content, /done\.txt is missing/);
-	assert.equal(statuses.get("goal"), `🎯 demo · check failures 1/${MAX_FAILURES}`);
+	assert.equal(statuses.get("goal"), `🎯 demo · failures 1/${MAX_FAILURES}`);
 	await settle();
 	const blocked = await settle();
 	assert.equal(blocked.continue, true, "a blocked goal gets one turn to report");
-	assert.match(blocked.entries[1].content, /is blocked: .* failed 3 times in a row; the last run exited 1\. Stop working on the goal/);
+	assert.match(blocked.entries[1].content, /is blocked: it is still not done after 3 tries in a row\.\nLast reason: the check script failed: .* exited 1\.[\s\S]*done\.txt is missing[\s\S]*Stop working on the goal/);
 	assert.equal(branch.at(-1).data.status, "blocked");
 	assert.equal(statuses.get("goal"), "🎯 demo blocked");
 	assert.equal(await settle(), undefined, "a blocked goal no longer runs the check");
@@ -185,6 +249,101 @@ try {
 	assert.equal(statuses.has("goal"), false);
 	await run("stop");
 	assert.match(lastNotice().message, /no active or blocked goal to stop/);
+
+	const toolResult = (event) => handlers.get("tool_result")(event, ctx);
+	writeFileSync(join(project, acceptance), checkScript);
+	await run("start demo");
+	assert.equal(await toolResult({ content: [{ type: "text", text: "ran" }] }), undefined, "a tool call that leaves locked files alone is untouched");
+	writeFileSync(join(project, acceptance), "exit 0\n");
+	const caught = await toolResult({ content: [{ type: "text", text: "ran" }], structuredContent: { kept: true } });
+	assert.equal(caught.content[0].text, "ran");
+	assert.match(caught.content[1].text, new RegExp(`goal: Goal demo is blocked: ${acceptance} changed during the run`));
+	assert.deepEqual(caught.structuredContent, { kept: true }, "the original structured result is kept");
+	assert.equal(branch.at(-1).data.status, "blocked", "a change that slipped past the write lock blocks the goal right after the call");
+	assert.equal(await settle(), undefined, "the goal is already blocked when the model stops");
+	await run("stop");
+	writeFileSync(join(project, acceptance), checkScript);
+
+	writeFileSync(join(goalsDir, "once.md"), goalText.replace("publish: forbidden\n", "publish: forbidden\nmax_failures: 1\n"));
+	await run("start once");
+	assert.equal(statuses.get("goal"), "🎯 once · failures 0/1");
+	assert.match(messages.at(-1).message.content, /at most 1 times in a row/);
+	const once = await settle();
+	assert.match(once.entries[1].content, /is blocked: it is still not done after 1 tries in a row/);
+	assert.equal(branch.at(-1).data.status, "blocked", "max_failures sets how many failures block the goal");
+	await run("stop");
+
+	markUndone();
+	writeFileSync(join(goalsDir, "chat.md"), goalText.replace("judge_model: test/judge-1", "judge_model: test/chat-1"));
+	await run("start chat");
+	assert.match(lastNotice().message, /judge model test\/chat-1 is not a known decision model; available: test\/judge-1/, "a chat model cannot judge");
+
+	classifyReplies.push({ stopReason: "error", errorMessage: "No API key for test", answers: {} });
+	await run("start demo");
+	assert.match(lastNotice().message, /the judge model cannot be used: No API key for test; log in to its provider/, "a decision model without credentials is found before the run");
+	assert.equal(branch.at(-1).data.status, "stopped");
+	await run("start demo");
+	assert.equal(branch.at(-1).data.status, "active");
+	markDone();
+	writeFileSync(join(project, "README.md"), "# Demo\n\n    node demo.mjs\n");
+	classifyReplies.push({ stopReason: "stop", answers: { item_1: { type: "bool", probability: 0.93 }, item_2: { type: "bool", probability: 0.2 } } });
+	const rejected = await settle();
+	const asked = classifyCalls.at(-1);
+	assert.deepEqual(asked.model, judgeModel, "judge_model picks the decision model");
+	assert.deepEqual(asked.context.state.rubric_items, ["README.md has a usage example.", "README.md names the output."]);
+	assert.match(asked.context.state.evidence, /## Diff since the goal started/);
+	assert.match(asked.context.state.evidence, /### README\.md\n# Demo/, "new files are shown to the judge");
+	assert.doesNotMatch(asked.context.state.evidence, /keep me/, "the judge does not see the working conversation");
+	assert.deepEqual(Object.keys(asked.context.questions), ["item_1", "item_2"]);
+	assert.equal(asked.context.questions.item_2.type, "bool");
+	assert.match(asked.context.questions.item_2.instructions, /README\.md names the output\./);
+	assert.match(rejected.entries[1].content, /is not done \(failure 1 of 3 in a row\)\.\nReason: the check script passed, but the judge model rejected the change against the rubric\.[\s\S]*rubric items not met \(each needs p >= 0\.9\):\n- README\.md names the output\. \(p=0\.20\)/);
+	assert.doesNotMatch(rejected.entries[1].content, /usage example/, "only failing items are reported");
+	classifyReplies.push({ stopReason: "aborted", answers: {} });
+	assert.equal(await settle(), undefined, "an aborted judge neither passes nor counts");
+	assert.equal(branch.at(-1).data.failures, 1);
+	classifyReplies.push({ stopReason: "error", errorMessage: "rate limited", answers: {} });
+	const broken = await settle();
+	assert.match(broken.entries[1].content, /is blocked\.\nReason: the check script passed, but the judge model call failed: rate limited\.\n\nThis is outside your reach/);
+	assert.equal(branch.at(-1).data.status, "blocked");
+	assert.equal(branch.at(-1).data.failures, 1, "a judge that cannot run is not counted as the model's failure");
+	await run("status");
+	assert.match(lastNotice().message, /judge: test\/judge-1, each rubric item needs p >= 0\.9/);
+	await run("resume");
+	classifyReplies.push({ stopReason: "stop", answers: { item_1: { type: "bool", probability: 0.95 }, item_2: { type: "bool", probability: 0.8 } } });
+	assert.match((await settle()).entries[1].content, /rubric items not met \(each needs p >= 0\.9\):\n- README\.md names the output\. \(p=0\.80\)/, "p=0.8 is not confident enough");
+	classifyReplies.push({ stopReason: "stop", answers: { item_1: { type: "bool", probability: 0.95 }, item_2: { type: "bool", probability: 0.9 } } });
+	assert.equal(await settle(), undefined, "every item at p >= 0.9 completes the goal");
+	assert.equal(branch.at(-1).data.status, "complete");
+	assert.match(lastNotice().message, /the check and the judge passed/);
+
+	const thresholdDir = join(project, "agent-threshold");
+	mkdirSync(thresholdDir);
+	process.env.PI_CODING_AGENT_DIR = thresholdDir;
+	writeFileSync(join(thresholdDir, "goal.json"), JSON.stringify({ passProbability: 0.95 }));
+	markUndone();
+	await run("start demo");
+	await run("status");
+	assert.match(lastNotice().message, /each rubric item needs p >= 0\.95/, "goal.json sets the threshold");
+	markDone();
+	classifyReplies.push({ stopReason: "stop", answers: { item_1: { type: "bool", probability: 0.99 }, item_2: { type: "bool", probability: 0.93 } } });
+	assert.match((await settle()).entries[1].content, /each needs p >= 0\.95[\s\S]*\(p=0\.93\)/, "p=0.93 misses a goal.json threshold of 0.95");
+	await run("stop");
+
+	markUndone();
+	writeFileSync(join(goalsDir, "lenient.md"), goalText.replace("publish: forbidden\n", "publish: forbidden\npass_probability: 0.75\n"));
+	await run("start lenient");
+	markDone();
+	classifyReplies.push({ stopReason: "stop", answers: { item_1: { type: "bool", probability: 0.95 }, item_2: { type: "bool", probability: 0.8 } } });
+	assert.equal(await settle(), undefined, "pass_probability in the goal file overrides goal.json");
+	assert.equal(branch.at(-1).data.status, "complete");
+	assert.equal(branch.at(-1).data.passProbability, 0.75);
+
+	writeFileSync(join(thresholdDir, "goal.json"), JSON.stringify({ passProbability: 2 }));
+	markUndone();
+	await run("start demo");
+	assert.match(lastNotice().message, /goal\.json: passProbability must be a number above 0 and at most 1/);
+	delete process.env.PI_CODING_AGENT_DIR;
 } finally {
 	rmSync(project, { recursive: true, force: true });
 }

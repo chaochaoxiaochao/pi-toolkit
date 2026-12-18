@@ -554,12 +554,34 @@ async function recordGoal() {
     writeFileSync(join(projectDir, "greet.mjs"), `console.log("Hello");\n`);
     writeFileSync(join(projectDir, "tests/acceptance/greet.sh"), `out=$(node greet.mjs); [ "$out" = "Hello, Pi!" ] || { echo "expected 'Hello, Pi!', got '$out'"; exit 1; }\n`);
     writeFileSync(join(projectDir, ".pi/goals/greet.md"), [
-      "---", "check: bash tests/acceptance/greet.sh", "publish: forbidden", "protect:", "  - tests/acceptance/greet.sh", "---",
+      "---", "check: bash tests/acceptance/greet.sh", "publish: forbidden", "protect:", "  - tests/acceptance/greet.sh",
+      "judge: |", "  - greet.mjs stays a one-line script.", "judge_model: demo-judge/rubric-1", "---",
       "## Objective", "Make greet.mjs print `Hello, Pi!`.", "",
       "## Done", "- `node greet.mjs` prints exactly `Hello, Pi!`", "",
       "## Off limits", "Only greet.mjs changes.", "",
       "## Report", "What changed and the check result.", "",
     ].join("\n"));
+    const git = (args) => execFileSync("git", args, {
+      cwd: projectDir, stdio: "ignore",
+      env: { ...process.env, GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z" },
+    });
+    git(["init", "-q", "-b", "main"]);
+    git(["add", "-A"]);
+    git(["-c", "user.name=Demo", "-c", "user.email=demo@example.com", "commit", "-qm", "init"]);
+    const judge = join(work, "judge.ts");
+    writeFileSync(judge, `
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+export default function (pi: ExtensionAPI) {
+  pi.registerProvider("demo-judge", {
+    baseUrl: "http://127.0.0.1:1", apiKey: "demo-key",
+    models: [{ type: "classifier", id: "rubric-1", name: "rubric-1", api: "demo-judge", input: ["text"], contextWindow: 64000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] as any,
+    classifiers: { "demo-judge": { async classify(model: any, context: any) {
+      const answers = Object.fromEntries(Object.keys(context.questions).map((key) => [key, { type: "bool", probability: 0.92 }]));
+      return { api: model.api, provider: model.provider, model: model.id, answers, stopReason: "stop" } as any;
+    } } } as any,
+  });
+}
+`);
     const fix = `printf 'console.log("Hello, Pi!");\\n' > greet.mjs`;
     const provider = join(work, "provider.ts");
     writeDemoProvider(provider, { handlerSource: `
@@ -579,6 +601,7 @@ async function recordGoal() {
         "-e", USER_BOX,
         "-e", join(REPO_ROOT, "packages/goal/extensions/goal.ts"),
         "-e", provider,
+        "-e", judge,
         "--model", "demo/gpt-5.4-codex", "--tui-mode", "fullscreen",
       ],
       readyText: "gpt-5.4-codex",

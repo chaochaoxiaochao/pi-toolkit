@@ -1,10 +1,10 @@
-import { CONFIG_DIR_NAME, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { CONFIG_DIR_NAME, getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { GOAL_NAME, parseGoalFile, type GoalFile } from "../src/goal-file.ts";
+import { GOAL_NAME, isProbability, parseGoalFile, type GoalFile } from "../src/goal-file.ts";
+import { classifierQuestions, classifierVerdict, collectEvidence, DEFAULT_PASS_PROBABILITY, rubricItems } from "../src/judge.ts";
 
-export const MAX_FAILURES = 3;
 // A project gate such as a full test suite plus a first-time dependency install.
 export const CHECK_TIMEOUT_MS = 30 * 60 * 1000;
 const OUTPUT_TAIL_CHARS = 8000;
@@ -20,7 +20,14 @@ export interface GoalState {
 	name: string;
 	status: GoalStatus;
 	check: string;
+	judge: string;
+	judgeModel: string;
+	// Probability each rubric item needs; older sessions saved none.
+	passProbability?: number;
+	// Commit the goal started from; the judge sees every change since.
+	base: string;
 	failures: number;
+	maxFailures: number;
 	// Repository paths of the goal file and its protected files, with their SHA-256 at start.
 	locked: Record<string, string>;
 	reason?: string;
@@ -43,6 +50,27 @@ export function parseCommand(args: string): Command {
 
 const goalsDir = (cwd: string) => join(cwd, CONFIG_DIR_NAME, "goals");
 
+interface GoalConfig {
+	// A provider can list decision models the account cannot call, so the user names the one that works.
+	judgeModel?: string;
+	passProbability?: number;
+}
+
+export function readGoalConfig(): GoalConfig {
+	const file = join(getAgentDir(), "goal.json");
+	if (!existsSync(file)) return {};
+	let config: { judgeModel?: unknown; passProbability?: unknown };
+	try {
+		config = JSON.parse(readFileSync(file, "utf8"));
+	} catch (error) {
+		throw new Error(`${file} is not valid JSON (${error instanceof Error ? error.message : String(error)})`);
+	}
+	const { judgeModel, passProbability } = config;
+	if (judgeModel !== undefined && (typeof judgeModel !== "string" || !/^[^/\s]+\/\S+$/.test(judgeModel))) throw new Error(`${file}: judgeModel must be \`provider/model\` of a decision model`);
+	if (passProbability !== undefined && !isProbability(passProbability)) throw new Error(`${file}: passProbability must be a number above 0 and at most 1`);
+	return { judgeModel: judgeModel as string | undefined, passProbability: passProbability as number | undefined };
+}
+
 function repoPath(cwd: string, path: string): string {
 	return relative(cwd, isAbsolute(path) ? path : resolve(cwd, path.replace(/^@/, ""))).split("\\").join("/");
 }
@@ -53,6 +81,10 @@ function fingerprint(cwd: string, path: string): string {
 	} catch {
 		return "missing";
 	}
+}
+
+function changedLock(cwd: string, goal: GoalState): string | undefined {
+	return Object.entries(goal.locked).find(([path, hash]) => fingerprint(cwd, path) !== hash)?.[0];
 }
 
 function patchPaths(patch: string): string[] {
@@ -86,10 +118,12 @@ function tail(text: string): string {
 
 function startMessage(name: string, goal: GoalFile, locked: string[]): string {
 	return [
-		`[Goal: ${name}] Work on the goal below until its check passes. Each time you stop, Pi runs \`${goal.check}\` and sends you back while it fails, at most ${MAX_FAILURES} times in a row.`,
+		`[Goal: ${name}] Work on the goal below until it is done. Each time you stop, Pi runs \`${goal.check}\`, then a separate decision model judges the change against the rubric below, and sends you back while either fails, at most ${goal.maxFailures} times in a row.`,
 		`- ${locked.join(", ")} decide whether the goal is done and are locked while it runs. If the check or the goal is wrong, stop and say so instead of working around it.`,
 		`- Publishing and releasing are ${goal.publish === "allowed" ? "allowed" : "not allowed"}.`,
-		"- Do not stop to ask what the goal already answers. Where it is ambiguous, choose a defensible reading, continue, and list it in your report.",
+		"- Nobody will answer questions while the goal runs. Where the goal is ambiguous, choose the reading it supports best, continue, and list that choice in your report.",
+		"- If the next step needs something the goal does not allow (Off limits, publishing), do not do it; stop and say so in your report.",
+		"", "## Judge rubric", goal.judge,
 		"",
 		goal.body,
 	].join("\n");
@@ -102,7 +136,7 @@ export default function (pi: ExtensionAPI) {
 
 	const showStatus = (ctx: ExtensionContext) => {
 		if (!ctx.hasUI) return;
-		const text = state?.status === "active" ? `🎯 ${state.name} · check failures ${state.failures}/${MAX_FAILURES}`
+		const text = state?.status === "active" ? `🎯 ${state.name} · failures ${state.failures}/${state.maxFailures}`
 			: state?.status === "blocked" ? `🎯 ${state.name} blocked`
 			: undefined;
 		ctx.ui.setStatus(STATUS_KEY, text);
@@ -143,6 +177,51 @@ export default function (pi: ExtensionAPI) {
 
 	const runCheck = (ctx: ExtensionContext, check: string) => pi.exec("bash", ["-c", check], { cwd: ctx.cwd, timeout: CHECK_TIMEOUT_MS });
 
+	const headCommit = async (ctx: ExtensionContext): Promise<string> => {
+		const result = await pi.exec("git", ["rev-parse", "HEAD"], { cwd: ctx.cwd });
+		if (result.code !== 0) throw new Error("a goal needs a Git repository with at least one commit, so the judge can see what changed");
+		return result.stdout.trim();
+	};
+
+	type JudgeOutcome = { kind: "verdict"; pass: boolean; reason: string } | { kind: "aborted" } | { kind: "broken"; reason: string };
+
+	const availableClassifiers = async (ctx: ExtensionContext) =>
+		(await ctx.modelRegistry.getAvailableOfType("classifier")).map((model) => `${model.provider}/${model.id}`);
+
+	const findClassifier = async (ctx: ExtensionContext, judgeModel: string) => {
+		const [provider = "", ...rest] = judgeModel.split("/");
+		const model = ctx.modelRegistry.findOfType("classifier", provider, rest.join("/"));
+		if (model) return model;
+		const available = await availableClassifiers(ctx);
+		throw new Error(`judge model ${judgeModel} is not a known decision model; available: ${available.join(", ") || "none"}`);
+	};
+
+	// A decision model answers typed questions instead of chatting: one yes/no question per rubric item.
+	const askJudge = async (ctx: ExtensionContext, judgeModel: string, rubric: string, evidence: string, passProbability?: number): Promise<JudgeOutcome> => {
+		const items = rubricItems(rubric);
+		const result = await ctx.modelRegistry.classify(await findClassifier(ctx, judgeModel), { state: { rubric_items: items, evidence }, questions: classifierQuestions(items) }, { signal: ctx.signal });
+		if (result.stopReason === "aborted") return { kind: "aborted" };
+		if (result.stopReason === "error") return { kind: "broken", reason: `the judge model call failed: ${result.errorMessage ?? "unknown error"}` };
+		return { kind: "verdict", ...classifierVerdict(items, result.answers, passProbability) };
+	};
+
+	// Missing credentials show up before a long run, not after the first check passes.
+	const probeJudge = async (ctx: ExtensionContext, goal: GoalFile) => {
+		const outcome = await askJudge(ctx, goal.judgeModel, "The evidence says OK.", "OK");
+		if (outcome.kind === "broken") throw new Error(`the judge model cannot be used: ${outcome.reason.replace(/^the judge model call failed: /, "")}; log in to its provider or set judge_model to another decision model`);
+	};
+
+	// A separate model call with a fresh context: it sees the rubric and the changes, not the working model's claims.
+	// `broken` means the judge itself could not run, which the working model cannot fix.
+	const runJudge = async (ctx: ExtensionContext, goal: GoalState): Promise<JudgeOutcome> => {
+		try {
+			const evidence = await collectEvidence((command, args) => pi.exec(command, args, { cwd: ctx.cwd }), ctx.cwd, goal.base);
+			return await askJudge(ctx, goal.judgeModel, goal.judge, evidence, goal.passProbability);
+		} catch (error) {
+			return { kind: "broken", reason: `the judge model could not run: ${error instanceof Error ? error.message : String(error)}` };
+		}
+	};
+
 	const requireNoGoal = () => {
 		if (state?.status === "active" || state?.status === "blocked") {
 			throw new Error(`goal ${state.name} is ${state.status}; run /goal stop first`);
@@ -152,27 +231,40 @@ export default function (pi: ExtensionAPI) {
 	const describe = (): string => {
 		if (!state) return "No goal in this session. Run /goal <task> to set one up.";
 		const lines = [`Goal ${state.name}: ${state.status}`, `check: ${state.check}`];
-		if (state.status === "active") lines.push(`check failures in a row: ${state.failures}/${MAX_FAILURES}`);
+		lines.push(`judge: ${state.judgeModel}, each rubric item needs p >= ${state.passProbability ?? DEFAULT_PASS_PROBABILITY}`);
+		if (state.status === "active") lines.push(`failures in a row: ${state.failures}/${state.maxFailures}`);
 		if (state.reason) lines.push(`reason: ${state.reason}`);
 		return lines.join("\n");
+	};
+
+	const activate = (ctx: ExtensionContext, name: string, goal: GoalFile, locked: Record<string, string>, base: string) => {
+		save(ctx, { name, status: "active", check: goal.check, judge: goal.judge, judgeModel: goal.judgeModel, passProbability: goal.passProbability ?? readGoalConfig().passProbability ?? DEFAULT_PASS_PROBABILITY, base, failures: 0, maxFailures: goal.maxFailures, locked });
+		pi.sendMessage({ customType: "goal-start", content: startMessage(name, goal, Object.keys(locked)), display: true }, { triggerTurn: true });
 	};
 
 	const start = async (ctx: ExtensionContext, name: string) => {
 		requireNoGoal();
 		const { goal, locked } = readGoal(ctx, name);
+		const base = await headCommit(ctx);
 		ctx.ui.notify(`Running the check once; it must fail before goal ${name} starts.`, "info");
 		const result = await runCheck(ctx, goal.check);
 		if (result.killed) throw new Error(`the check did not finish within ${CHECK_TIMEOUT_MS / 60000} minutes; fix it before starting`);
 		if (result.code === 0) throw new Error("the check already passes, so it does not test the goal; fix the acceptance test first");
-		save(ctx, { name, status: "active", check: goal.check, failures: 0, locked });
-		pi.sendMessage({ customType: "goal-start", content: startMessage(name, goal, Object.keys(locked)), display: true }, { triggerTurn: true });
+		await probeJudge(ctx, goal);
+		activate(ctx, name, goal, locked, base);
 	};
 
-	const resume = (ctx: ExtensionContext) => {
+	const resume = async (ctx: ExtensionContext) => {
 		if (state?.status !== "blocked") throw new Error("no blocked goal to resume");
 		const { goal, locked } = readGoal(ctx, state.name);
-		save(ctx, { name: state.name, status: "active", check: goal.check, failures: 0, locked });
-		pi.sendMessage({ customType: "goal-start", content: startMessage(state.name, goal, Object.keys(locked)), display: true }, { triggerTurn: true });
+		await probeJudge(ctx, goal);
+		activate(ctx, state.name, goal, locked, state.base);
+	};
+
+	const blockForTamper = (ctx: ExtensionContext, goal: GoalState, changed: string) => {
+		save(ctx, { ...goal, status: "blocked", reason: `${changed} changed during the run` });
+		ctx.ui.notify(`Goal ${goal.name} is blocked: ${changed} changed during the run.`, "error");
+		return `Goal ${goal.name} is blocked: ${changed} changed during the run, and it decides whether the goal is done. Stop working on the goal and report what changed it and why, following the goal's Report section.`;
 	};
 
 	pi.on("session_start", async (_event, ctx) => restore(ctx));
@@ -184,6 +276,15 @@ export default function (pi: ExtensionAPI) {
 		if (hit) return { block: true, reason: `goal: ${hit} decides whether goal ${state.name} is done and is locked while it runs; if it is wrong, stop and tell the user` };
 	});
 
+	// The write lock matches command text, so a script can get past it. Catch that right after the call.
+	pi.on("tool_result", async (event, ctx) => {
+		if (state?.status !== "active") return;
+		const changed = changedLock(ctx.cwd, state);
+		if (!changed) return;
+		const notice = blockForTamper(ctx, state, changed);
+		return { content: [...event.content, { type: "text" as const, text: `\n\ngoal: ${notice}` }], structuredContent: event.structuredContent };
+	});
+
 	pi.on("agent_before_settle", async (event, ctx) => {
 		if (state?.status !== "active") return;
 		const goal = state;
@@ -192,30 +293,44 @@ export default function (pi: ExtensionAPI) {
 			continue: true,
 		});
 
-		const changed = Object.entries(goal.locked).find(([path, hash]) => fingerprint(ctx.cwd, path) !== hash)?.[0];
-		if (changed) {
-			save(ctx, { ...goal, status: "blocked", reason: `${changed} changed during the run` });
-			ctx.ui.notify(`Goal ${goal.name} is blocked: ${changed} changed during the run.`, "error");
-			return sendBack(`Goal ${goal.name} is blocked: ${changed} changed during the run, and it decides whether the goal is done. Stop working on the goal and report what changed it and why, following the goal's Report section.`);
-		}
+		const changed = changedLock(ctx.cwd, goal);
+		if (changed) return sendBack(blockForTamper(ctx, goal, changed));
 
 		const result = await runCheck(ctx, goal.check);
-		if (result.code === 0) {
+		let failure: string;
+		if (result.code !== 0) {
+			const outcome = result.killed ? `did not finish within ${CHECK_TIMEOUT_MS / 60000} minutes` : `exited ${result.code}`;
+			failure = `the check script failed: \`${goal.check}\` ${outcome}.`;
+			failure += `\n\n${tail(`${result.stdout}\n${result.stderr}`.trim())}`;
+		} else {
+			const verdict = await runJudge(ctx, goal);
+			if (verdict.kind === "aborted") return;
+			if (verdict.kind === "broken") {
+				save(ctx, { ...goal, status: "blocked", reason: verdict.reason });
+				ctx.ui.notify(`Goal ${goal.name} is blocked: ${verdict.reason}`, "error");
+				return sendBack(`Goal ${goal.name} is blocked.\nReason: the check script passed, but ${verdict.reason}.\n\nThis is outside your reach; stop working on the goal and report, following the goal's Report section.`);
+			}
+			if (verdict.pass) failure = "";
+			else failure = `the check script passed, but the judge model rejected the change against the rubric.\n\n${verdict.reason}`;
+		}
+
+		if (!failure) {
 			save(ctx, { ...goal, status: "complete" });
-			ctx.ui.notify(`Goal ${goal.name} is complete: the check passed.`, "info");
+			ctx.ui.notify(`Goal ${goal.name} is complete: the check and the judge passed.`, "info");
 			return;
 		}
 
 		const failures = goal.failures + 1;
-		const outcome = result.killed ? `did not finish within ${CHECK_TIMEOUT_MS / 60000} minutes` : `exited ${result.code}`;
-		const output = tail(`${result.stdout}\n${result.stderr}`.trim());
-		if (failures >= MAX_FAILURES) {
-			save(ctx, { ...goal, status: "blocked", failures, reason: `the check failed ${MAX_FAILURES} times in a row` });
-			ctx.ui.notify(`Goal ${goal.name} is blocked: the check failed ${MAX_FAILURES} times in a row. Fix the cause, then run /goal resume.`, "warning");
-			return sendBack(`Goal ${goal.name} is blocked: the check \`${goal.check}\` failed ${MAX_FAILURES} times in a row; the last run ${outcome}. Stop working on the goal and report what blocks you, following the goal's Report section.\n\n${output}`);
+		const [summary, ...detail] = failure.split("\n\n");
+		const details = detail.length ? `\n\n${detail.join("\n\n")}` : "";
+		if (failures >= goal.maxFailures) {
+			save(ctx, { ...goal, status: "blocked", failures, reason: `not done after ${goal.maxFailures} tries in a row` });
+			ctx.ui.notify(`Goal ${goal.name} is blocked: not done after ${goal.maxFailures} tries in a row. Last reason: ${summary} Fix the cause, then run /goal resume.`, "warning");
+			return sendBack(`Goal ${goal.name} is blocked: it is still not done after ${goal.maxFailures} tries in a row.\nLast reason: ${summary}${details}\n\nStop working on the goal and report what blocks you, following the goal's Report section.`);
 		}
 		save(ctx, { ...goal, failures });
-		return sendBack(`Goal ${goal.name} is not done: the check \`${goal.check}\` ${outcome} (failure ${failures} of ${MAX_FAILURES} in a row). Keep working until it passes. If the check or the goal is wrong, or something outside your reach blocks you, stop and say so instead of working around it.\n\n${output}`);
+		ctx.ui.notify(`Goal ${goal.name} is not done (failure ${failures} of ${goal.maxFailures}): ${summary}`, "warning");
+		return sendBack(`Goal ${goal.name} is not done (failure ${failures} of ${goal.maxFailures} in a row).\nReason: ${summary}${details}\n\nKeep working until both the check script and the judge model pass. Nobody will answer questions; follow the rules from the goal start. If the check, the rubric or the goal is wrong, or something outside your reach blocks you, stop and say so instead of working around it.`);
 	});
 
 	pi.registerCommand("goal", {
@@ -245,10 +360,14 @@ export default function (pi: ExtensionAPI) {
 				}
 				await ctx.waitForIdle();
 				if (command.kind === "start") await start(ctx, command.name);
-				else if (command.kind === "resume") resume(ctx);
+				else if (command.kind === "resume") await resume(ctx);
 				else {
 					requireNoGoal();
-					const content = interview.replaceAll("{{task}}", command.task).replaceAll("{{dir}}", `${CONFIG_DIR_NAME}/goals`);
+					const configured = readGoalConfig().judgeModel;
+					if (configured) await findClassifier(ctx, configured);
+					const classifiers = configured ? [configured] : await availableClassifiers(ctx);
+					if (classifiers.length === 0) throw new Error(`a goal needs a decision (classifier) model to judge it, and none has working credentials; log in to a provider that offers one (Pi docs: models.md, Use decision models), then name it in ${join(getAgentDir(), "goal.json")}`);
+					const content = interview.replaceAll("{{task}}", command.task).replaceAll("{{dir}}", `${CONFIG_DIR_NAME}/goals`).replaceAll("{{classifiers}}", classifiers.map((id) => `\`${id}\``).join(", "));
 					pi.sendMessage({ customType: "goal-interview", content, display: true }, { triggerTurn: true });
 				}
 				// Print and JSON modes exit when the handler returns, which would abort the run it started.

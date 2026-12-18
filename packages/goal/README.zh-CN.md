@@ -41,7 +41,7 @@ pi update npm:@maxiaochao/pi-goal
 
 1. **提问。** `/goal <任务>` 把一份固定的脚本（`prompts/interview.md`）发给模型。模型先读代码，再在一轮里问固定的五个问题，每题附上推荐答案：目标、怎样算做完（列出验收条目和检查命令）、禁区、能否发布、报告写什么。它起草验收测试和 goal 文件，并展示检查现在会失败。它不开始做任务。
 2. **开始。** `/goal start <名>` 校验文件，运行一次检查。如果检查已经通过就拒绝开始，否则把 goal 发给模型。
-3. **循环。** 模型每次要停下（`agent_before_settle`），扩展就运行检查。退出 0 就完成 goal；失败就带着输出把模型送回去。连续失败三次，goal 变为 **blocked**：模型有一轮用来报告，你修好原因后用 `/goal resume` 继续。
+3. **循环。** 模型每次要停下（`agent_before_settle`），扩展就运行检查。退出 0 后再由分类模型按评判标准审改动，两者都通过才完成 goal。没通过就把模型送回去，并写明原因：检查脚本失败（附输出），或判定模型否决了改动（附没被接受的评判条目）。goal 会告诉模型运行期间没人回答问题，有歧义的地方它自己决定，并写进报告。连续失败三次，goal 变为 **blocked**：模型有一轮用来报告，你修好原因后用 `/goal resume` 继续。
 
 默认在前台运行。要在后台跑，就在另一个终端或 Herdr 窗格里启动 Pi，把命令作为第一条消息：`pi --approve "/goal start <名>"`。打印模式（`-p`）下，命令会等到 goal 结束才返回。
 
@@ -55,6 +55,9 @@ check: node tests/acceptance/csv-quotes.mjs && npm test
 publish: allowed        # 或 forbidden
 protect:
   - tests/acceptance/csv-quotes.mjs
+judge: |                # 命令测不了的评判标准，每行一条
+  README 写明怎么运行，并给出准确的输出。
+judge_model: opencode/jev-1.13-free   # 分类（decision）模型
 ---
 ## Objective
 ## Done
@@ -62,13 +65,31 @@ protect:
 ## Report
 ```
 
-每个字段和小节都是必填的，所以提问环节漏了哪个问题，goal 就启动不了。
+上面的字段和小节都是必填的，所以提问环节漏了哪个问题，goal 就启动不了。可选字段：
+
+```yaml
+max_failures: 5                  # 默认 3
+pass_probability: 0.8            # 默认取 goal.json，没有则 0.9
+```
+
+## 配置
+
+`~/.pi/agent/goal.json`，可选：
+
+```json
+{ "judgeModel": "opencode/jev-1.13-free", "passProbability": 0.9 }
+```
+
+- `judgeModel`：提问环节提供的分类模型。提供方可能列出你的账号调不了的分类模型；不设置时，提问环节会列出所有可用的。
+- `passProbability`：每条评判标准需要的概率，大于 0、不超过 1。goal 文件里的 `pass_probability` 会覆盖它。
 
 ## 行为
 
 - **由检查判断，不由模型判断。** 模型没有任何工具能把 goal 标为完成。
 - **锁定文件。** goal 运行期间，写 goal 文件和 `protect` 里任何路径都会被拦住；每次检查前还会比对它们的 SHA-256。文件被改过，即使检查现在通过，goal 也会变为 blocked。
 - **状态存在会话里。** 状态和失败次数是会话条目，会跟着 `/resume`、`/fork` 和 `/tree` 走。按 Esc 会跳过这一次检查，goal 保持活动。
+- **评判。** 检查通过还不够：扩展另开一次全新上下文的模型调用，把评判标准和 goal 开始以来的全部改动（diff 加上改动和新增的文件）交给它，它接受才算完成。分类（decision）模型对每条标准回答一个是否问题，答案是该条成立的概率，每条都要达到 `pass_probability`。`/goal start` 会先试探一次评判模型，缺凭据在开跑前就会暴露。评判本身跑不了时，goal 直接变为 blocked，不算模型的失败次数。
+- **每次工具调用后比对哈希。** 脚本绕过写入锁改了锁定文件，这次调用一结束 goal 就变为 blocked。
 - **发布** 只是给模型的指令，扩展不强制执行。如果很重要，用项目守卫来强制。
 
 ## 限制

@@ -41,7 +41,7 @@ pi update npm:@maxiaochao/pi-goal
 
 1. **Interview.** `/goal <task>` sends the model a fixed script (`prompts/interview.md`). It reads the code, then asks exactly five questions in one round, each with a recommended answer: objective, what done means (shown as acceptance items and a check command), off-limits, whether publishing is allowed, and what the report contains. It drafts the acceptance test and the goal file, and shows that the check fails now. It does not start the work.
 2. **Start.** `/goal start <name>` validates the file, runs the check once and refuses to start if it already passes, then sends the goal to the model.
-3. **Loop.** Each time the model stops (`agent_before_settle`), the extension runs the check. Exit 0 completes the goal. A failure sends the model back with the output. After three failures in a row the goal is **blocked**: the model gets one turn to report, and `/goal resume` continues once you have fixed the cause.
+3. **Loop.** Each time the model stops (`agent_before_settle`), the extension runs the check. If it exits 0, a decision model judges the change against the rubric; the goal completes only when both pass. A failure sends the model back with its reason: the check script failed (with its output), or the judge rejected the change (with the rubric items it did not accept). The goal tells the model that nobody answers questions while it runs, so it decides ambiguous points itself and lists them in its report. After three failures in a row the goal is **blocked**: the model gets one turn to report, and `/goal resume` continues once you have fixed the cause.
 
 It runs in the foreground by default. For a background run, start Pi in another terminal or Herdr pane with the command as its first message: `pi --approve "/goal start <name>"`. In print mode (`-p`) the command waits until the goal settles.
 
@@ -55,6 +55,9 @@ check: node tests/acceptance/csv-quotes.mjs && npm test
 publish: allowed        # or forbidden
 protect:
   - tests/acceptance/csv-quotes.mjs
+judge: |                # rubric for what a command cannot test, one item per line
+  README shows how to run it, with the exact output.
+judge_model: opencode/jev-1.13-free   # a decision (classifier) model
 ---
 ## Objective
 ## Done
@@ -62,13 +65,31 @@ protect:
 ## Report
 ```
 
-Every field and section is required, so a skipped interview question stops the goal from starting.
+Every field and section above is required, so a skipped interview question stops the goal from starting. Optional fields:
+
+```yaml
+max_failures: 5                  # default: 3
+pass_probability: 0.8            # default: goal.json, else 0.9
+```
+
+## Configuration
+
+`~/.pi/agent/goal.json`, optional:
+
+```json
+{ "judgeModel": "opencode/jev-1.13-free", "passProbability": 0.9 }
+```
+
+- `judgeModel`: the decision model the interview offers. A provider can list decision models your account cannot call; without this setting the interview offers every available one.
+- `passProbability`: the probability each rubric item needs, above 0 and at most 1. A goal's `pass_probability` overrides it.
 
 ## Semantics
 
 - **The check decides, not the model.** The model has no tool to mark a goal done.
 - **Locked files.** While a goal is active, writes to the goal file and every `protect` path are blocked, and their SHA-256 is compared before each check. A changed file blocks the goal even if the check now passes.
 - **Session state.** Status and failure count are session entries, so they follow `/resume`, `/fork` and `/tree`. Pressing Escape skips the check for that stop; the goal stays active.
+- **Judge.** A passing check is not enough: a separate model call with a fresh context gets the rubric and every change since the goal started (diff plus changed and new files) and must accept it. The decision (classifier) model answers one yes/no question per rubric item. Its answer is the probability that the item holds, and each item needs at least `pass_probability`. `/goal start` probes the judge once, so missing credentials show up before the run. A judge that cannot run blocks the goal instead of counting against the model.
+- **Tamper check after every tool call.** A locked file changed by a script that got past the write lock blocks the goal right after that call.
 - **Publishing** is an instruction to the model, not enforced by the extension. Enforce it with a project guard if it matters.
 
 ## Limits
