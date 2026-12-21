@@ -8,7 +8,7 @@
 
 [pi.dev package](https://pi.dev/packages/@maxiaochao/pi-toolkit) · [npm](https://www.npmjs.com/package/@maxiaochao/pi-toolkit) · [Changelog](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/CHANGELOG.md)
 
-Extend [Pi](https://pi.dev) with background tasks, independent goal reviews, multi-agent panes and Git worktrees. Install the [full toolkit](#full-toolkit) or [pick individual packages](#standalone-packages) for just the features you need. [Three integrations](#optional-integrations) are always separate.
+Extend [Pi](https://pi.dev) with background tasks, independent goal reviews, multi-agent panes and Git worktrees. Install the [full toolkit](#full-toolkit) or [pick individual packages](#standalone-packages) for just the features you need. [Four integrations](#optional-integrations) are always separate.
 
 ![pi-toolkit overview](docs/screenshot.png)
 
@@ -72,6 +72,7 @@ These packages are **not included** in the full toolkit. Install them on their o
 | Package & guide | What it does | Standalone install |
 |---|---|---|
 | [ACP](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/README.md) | Run an authenticated `agy` in Pi. Requires Pi 1.10+ and Node.js 22.19+. **Trusted workspaces only**: passes `--dangerously-skip-permissions`. | `pi install npm:@maxiaochao/pi-acp` |
+| [AGY Account Pool](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/agy-account-pool/README.md) | Switch Linux `agy` logins manually with `agy-pool` or `/agy_pool`. Pi ACP reconnects on the next turn. | `pi install npm:@maxiaochao/pi-agy-account-pool` |
 | [Claude Cage](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/claude-cage/README.md) | Run Claude Code in a Linux Cage VM with tools on the host. Requires Pi 1.6+ and Node.js 22.19+. See the VM setup guide before installing. | `pi install npm:@maxiaochao/pi-claude-cage` |
 | [OpenAI Account Pool](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/openai-account-pool/README.md) | Enroll ChatGPT Plus/Pro accounts with `/codex_pool` for automatic `openai-codex` failover. | `pi install npm:@maxiaochao/pi-openai-account-pool` |
 

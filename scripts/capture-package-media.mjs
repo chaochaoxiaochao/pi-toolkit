@@ -19,6 +19,7 @@ const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const selected = process.argv.slice(2);
 const targets = selected.length > 0 ? selected : [
   "acp",
+  "agy-account-pool",
   "background-tasks",
   "cache-export",
   "claude-cage",

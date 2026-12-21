@@ -15,7 +15,7 @@ bash scripts/check.sh
 ## 包结构
 
 - `packages/<slug>/` 是子包的唯一源码。根 manifest 直接加载内嵌子包的路径，所以根 tarball 不依赖已发布的子包版本。
-- 默认内嵌：cache-export、codex-edit、herdr-subagents、scheduler、goal、background-tasks、worktree。ACP、Claude Cage、OpenAI Account Pool 单独安装，不进根 tarball 和 `load-test`；内嵌子包与完整工具包同时安装会重复注册。`tests/package-layout.mjs` 强制检查这些。
+- 默认内嵌：cache-export、codex-edit、herdr-subagents、scheduler、goal、background-tasks、worktree。ACP、AGY Account Pool、Claude Cage、OpenAI Account Pool 单独安装，不进根 tarball 和 `load-test`；内嵌子包与完整工具包同时安装会重复注册。`tests/package-layout.mjs` 强制检查这些。
 - `extensions/` 只放主包独有功能（BTW、用户消息框、按模型家族指令、OpenAI 12 小时缓存），不拆成子包。
 - `common/toolkit-core` 只放至少有两个真实调用方的运行时代码。它通过 `bundledDependencies` 内嵌、不单独发布，所以打包用 `node scripts/pack-package.mjs`，不用 `npm pack`。
 - Pi 内置包（`@earendil-works/pi-*`、`typebox`）放 `peerDependencies`，由宿主 Pi 提供；装第二份会过期。这也是 `check.sh` 用 `--legacy-peer-deps` 安装的原因。
@@ -64,6 +64,7 @@ pi update npm:@maxiaochao/pi-toolkit
 
 ```bash
 pi install npm:@maxiaochao/pi-acp
+pi install npm:@maxiaochao/pi-agy-account-pool
 pi install npm:@maxiaochao/pi-claude-cage
 pi install npm:@maxiaochao/pi-cache-export
 pi install npm:@maxiaochao/pi-codex-edit
@@ -74,6 +75,7 @@ pi install npm:@maxiaochao/pi-goal
 pi install npm:@maxiaochao/pi-background-tasks
 pi install npm:@maxiaochao/pi-worktree
 pi update npm:@maxiaochao/pi-acp
+pi update npm:@maxiaochao/pi-agy-account-pool
 pi update npm:@maxiaochao/pi-claude-cage
 pi update npm:@maxiaochao/pi-cache-export
 pi update npm:@maxiaochao/pi-codex-edit

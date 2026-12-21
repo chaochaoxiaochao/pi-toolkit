@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import type { Message } from '@earendil-works/pi-ai';
 import type { ContentBlock } from '@agentclientprotocol/sdk/unstable';
 
-export type Checkpoint = { sessionId: string; count: number; hash: string; reply: string };
-export type ForkPoint = { sessionId: string; messageId: string };
+export type Checkpoint = { sessionId: string; count: number; hash: string; reply: string; generation?: string };
+export type ForkPoint = { sessionId: string; messageId: string; generation?: string };
 
 // Resolve only a locally recorded, unchanged branch tip. Never trust a native session ID
 // supplied by an imported Pi transcript, or reuse a fork across workspaces.
@@ -19,8 +19,9 @@ function digest(messages: Message[]) {
   return hash.digest('hex');
 }
 
-export function checkpoint(history: Message[], sessionId: string, reply: string): Checkpoint {
-  return { sessionId, count: history.length, hash: digest(history), reply };
+export function checkpoint(history: Message[], sessionId: string, reply: string, generation?: string): Checkpoint {
+  return generation ? { sessionId, count: history.length, hash: digest(history), reply, generation }
+    : { sessionId, count: history.length, hash: digest(history), reply };
 }
 
 export function unseen(history: Message[], saved?: Checkpoint) {

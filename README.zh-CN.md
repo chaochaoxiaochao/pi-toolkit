@@ -8,7 +8,7 @@
 
 [pi.dev 商店页](https://pi.dev/packages/@maxiaochao/pi-toolkit) · [npm](https://www.npmjs.com/package/@maxiaochao/pi-toolkit) · [更新日志](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/CHANGELOG.md)
 
-给 [Pi](https://pi.dev) 增加后台任务、独立验收、分屏协作和 Git 工作树等能力。可以[全量安装](#全量安装)，也可以[只装需要的功能](#按需安装)。[三个外部集成](#独立选装)始终单独安装。
+给 [Pi](https://pi.dev) 增加后台任务、独立验收、分屏协作和 Git 工作树等能力。可以[全量安装](#全量安装)，也可以[只装需要的功能](#按需安装)。[四个外部集成](#独立选装)始终单独安装。
 
 ![pi-toolkit 全家桶总览](docs/screenshot.png)
 
@@ -67,11 +67,12 @@ pi install npm:@maxiaochao/pi-toolkit
 
 ## 独立选装
 
-以下 3 个包**不包含在全量安装中**，可以独立使用，也可以与主包或上面的子包搭配。
+以下 4 个包**不包含在全量安装中**，可以独立使用，也可以与主包或上面的子包搭配。
 
 | 功能与文档 | 用途与入口 | 单独安装命令 |
 |---|---|---|
 | [ACP](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/README.zh-CN.md) | 在 Pi 中运行已登录的 `agy`。需 Pi 1.10+ 和 Node.js 22.19+。会传入 `--dangerously-skip-permissions`，**仅限可信工作区**。 | `pi install npm:@maxiaochao/pi-acp` |
+| [AGY Account Pool](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/agy-account-pool/README.zh-CN.md) | Linux 下用 `agy-pool` 或 `/agy_pool` 手动切换 `agy` 账号，Pi ACP 下一轮重连。 | `pi install npm:@maxiaochao/pi-agy-account-pool` |
 | [Claude Cage](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/claude-cage/README.zh-CN.md) | 在 Linux Cage 虚拟机中运行 Claude Code，工具在宿主机执行。需 Pi 1.6+ 和 Node.js 22.19+，安装前请查看虚拟机配置说明。 | `pi install npm:@maxiaochao/pi-claude-cage` |
 | [OpenAI Account Pool](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/openai-account-pool/README.zh-CN.md) | 用 `/codex_pool` 添加多个 ChatGPT Plus/Pro 账号，在配额用尽或授权失效时自动切换。 | `pi install npm:@maxiaochao/pi-openai-account-pool` |
 
@@ -87,7 +88,7 @@ pi update npm:@maxiaochao/pi-toolkit
 pi update npm:@maxiaochao/pi-goal
 ```
 
-从单装改为全量安装时，先用 `pi list` 查看已安装的包，再移除与主包重复的子包。例如，单装过 Goal 就执行 `pi remove npm:@maxiaochao/pi-goal`。独立选装的 3 个包不用移除。
+从单装改为全量安装时，先用 `pi list` 查看已安装的包，再移除与主包重复的子包。例如，单装过 Goal 就执行 `pi remove npm:@maxiaochao/pi-goal`。独立选装的 4 个包不用移除。
 
 ## 在 Pi 中试用
 

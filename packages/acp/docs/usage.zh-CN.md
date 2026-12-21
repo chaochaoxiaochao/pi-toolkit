@@ -13,6 +13,7 @@
 ## 核心机制与 Herdr 集成
 
 - **会话续跑与交接：** 匹配会话优先走 `session/resume`，旧版使用 `session/load`。同一工作目录下，AGY 1.5.28+ 可通过 `session/fork` 从已验证的回复分叉。没有匹配的步骤时，改为交接最近约 32k 字符可见历史。`acp-sessions/` 只保存本地会话与步骤 ID、指纹，不保存消息正文。
+- **手动切号：** 可选的 `pi-agy-account-pool` 在 Linux 上收录或切号后，默认 `agy` Provider 会在下一轮检查 `~/.gemini/pi-agy-generation`，重启 `agy acp` 并新建原生会话，不再续跑或分叉旧账号的原生会话。新账号会收到最近约 32k 字符的文本历史；若不想跨账号传递历史，请先 `/new`。
 - **手动压缩：** AGY 回复后，即使 Pi 本地历史很短，也可用 `/compact`。仅当前 ACP 提供商绕过 `keepRecentTokens` 门槛，不改磁盘设置。摘要由 AGY 保管，Pi 保留本地历史。AGY 会把附加文字当成新任务，因此扩展会提示并忽略附加指令。
 - **模型与思考档位：** 建立会话前使用 `agy models` 缓存。连接后优先使用 ACP 的 `models`，按当前会话的 `configOptions` 设置模型和 `thought_level`。没有模型选择项的旧版服务仍使用 `session/set_model`。AGY 可能已经执行工具，断连等错误不会交给 Pi 自动重试。
 - **边界：** 自动压缩由 AGY 负责。ACP 模型上禁用 Pi 自动压缩与 `/btw`。单个常驻 `agy acp` 进程在 `/reload`、`/new`、`/resume`、fork、退出或回合失败时关闭。

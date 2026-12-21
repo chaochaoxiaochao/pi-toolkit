@@ -172,7 +172,7 @@ export function toolkitOverviewHtml() {
   <div class="header">
     <div class="title-group">
       <h1>pi-toolkit <span class="pill pill-cyan">All-in-One Pi Distribution</span> <span class="pill pill-blue">Pi 1.3+</span></h1>
-      <p>One install enables 6 bundled packages, toolkit-only workflow extensions, Night Owl theme, and 7 skills—plus 3 optional companions</p>
+      <p>One install enables 6 bundled packages, toolkit-only workflow extensions, Night Owl theme, and 7 skills—plus 4 optional companions</p>
     </div>
     <span class="code-chip">$ pi install npm:@maxiaochao/pi-toolkit</span>
   </div>
@@ -200,11 +200,11 @@ export function toolkitOverviewHtml() {
     </div>
 
     <div class="box panel" style="border-color:#6d4b94;">
-      <div class="box-title" style="color:#c792ea;"><span>3 Optional Companions</span><span class="mono">Standalone</span></div>
+      <div class="box-title" style="color:#c792ea;"><span>4 Optional Companions</span><span class="mono">Standalone</span></div>
       <div class="card"><div class="card-head"><strong>Pi ACP</strong><code>agy</code></div><p>Run official Antigravity CLI over ACP with native Pi tool cards, <code>ask_question</code> dialogs, and Herdr reporting.</p></div>
       <div class="card"><div class="card-head"><strong>Claude Cage</strong><code>Linux Cage VM</code></div><p>Bridge guest Claude Code over persistent stdio with full host Pi tools and preemptible 1h cache warming.</p></div>
       <div class="card"><div class="card-head"><strong>OpenAI Account Pool</strong><code>/codex_pool</code></div><p>Pool multiple ChatGPT Plus/Pro OAuth accounts behind <code>openai-codex</code> with automatic quota failover.</p></div>
-      <div class="card" style="margin-top:auto;border-style:dashed;border-color:#4b3d66;background:rgba(199,146,234,0.06);"><p style="color:#c9b8e8;">Optional companions are <b>not</b> bundled in the root tarball—install any of them freely alongside <code>@maxiaochao/pi-toolkit</code>.</p></div>
+      <div class="card"><div class="card-head"><strong>AGY Account Pool</strong><code>/agy_pool</code></div><p>Switch Linux AGY accounts manually. Pi ACP reconnects on the next turn.</p></div>
     </div>
   </div>
 

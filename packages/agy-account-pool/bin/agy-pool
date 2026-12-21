@@ -1,0 +1,161 @@
+#!/usr/bin/python3 -I
+import argparse
+import fcntl
+import json
+import math
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import uuid
+
+ROOT = Path.home() / '.gemini'
+MARKER = ROOT / 'pi-agy-generation'
+POOL = 'pi-agy-account-pool'
+
+
+class PoolError(Exception):
+    pass
+
+
+def slot():
+    return 'antigravity-unified' if (ROOT / 'antigravity-unified-session').exists() else 'antigravity'
+
+
+def identity(raw):
+    data = json.loads(raw)
+    email = data.get('id_token_email', '')
+    token = (data.get('token') or {}).get('refresh_token')
+    if not token or not re.fullmatch(r'[\w.+-]+@[\w.-]+', email):
+        raise PoolError('Unsupported login. Run agy login with a current AGY version first.')
+    return email.lower(), token
+
+
+def publish(value):
+    temp = ROOT / ('.pi-agy-' + uuid.uuid4().hex)
+    with temp.open('x') as stream:
+        stream.write(value)
+    temp.replace(MARKER)
+
+
+def quota():
+    try:
+        result = subprocess.run(['agy', 'usage', '--json'], capture_output=True, timeout=15, check=True)
+        groups = json.loads(result.stdout)['command']['data']['groups']
+        lines = []
+        for group in groups:
+            for bucket in group['buckets']:
+                fraction = bucket.get('remaining_fraction')
+                if isinstance(fraction, (int, float)) and math.isfinite(fraction) and 0 <= fraction <= 1:
+                    name = f"{group['name']} / {bucket['name']}"
+                    if name.isprintable():
+                        lines.append(f'{name}: {fraction:.0%} remaining')
+        return lines
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, AttributeError, KeyError):
+        return []
+
+
+def execute(collection, action, target):
+    mode = slot()
+    pool = {'service': POOL, 'slot': mode}
+    active = {'service': 'gemini', 'username': mode}
+    accounts = {}
+    for item in collection.search_items(pool):
+        email = item.get_attributes()['username']
+        if email in accounts or not re.fullmatch(r'[\w.+-]+@[\w.-]+', email):
+            raise PoolError('Invalid or duplicate account in keyring.')
+        accounts[email] = item
+    names = sorted(accounts)
+    if action == 'list':
+        return '\n'.join(names)
+
+    def login():
+        items = list(collection.search_items(active))
+        if len(items) != 1 or mode != slot():
+            raise PoolError('Expected one AGY login. Run agy login and retry.')
+        raw = items[0].get_secret()
+        return items[0], raw, identity(raw)
+
+    def save(email, raw):
+        item = collection.create_item('Pi AGY: ' + email, dict(pool, username=email), raw, replace=True)
+        if item.get_secret() != raw:
+            raise PoolError('Account backup verification failed.')
+
+    if action in ('use', 'remove'):
+        if not names:
+            raise PoolError('No saved accounts. Run agy-pool add first.')
+        if not target:
+            if not sys.stdin.isatty():
+                raise PoolError('Specify an account number or email.')
+            for i, name in enumerate(names, 1):
+                print(f'{i}. {name}', file=sys.stderr)
+            target = input(f'{action} account: ').strip()
+        if target.isdecimal() and 1 <= int(target) <= len(names):
+            target = names[int(target) - 1]
+        target = target.lower()
+        if target not in accounts:
+            raise PoolError('Unknown account. Check agy-pool status.')
+        if action == 'remove':
+            accounts[target].delete()
+            return f'Removed {target} from the pool only.'
+
+    item, raw, (current, _) = login()
+    if action == 'status':
+        lines = [f'Active: {current}', 'Saved accounts:']
+        lines.extend(f'{i}. {name}' for i, name in enumerate(names, 1))
+        return '\n'.join(lines + ['Active quota:'] + (quota() or ['Unavailable']))
+    if action == 'add':
+        save(current, raw)
+        publish(uuid.uuid4().hex)
+        return f'Saved {current}.'
+    if current not in accounts:
+        raise PoolError('Current login is not saved. Run agy-pool add before switching.')
+    if target != current:
+        replacement = accounts[target].get_secret()
+        expected = identity(replacement)
+        if expected[0] != target:
+            raise PoolError('Saved login does not match its account.')
+        save(current, raw)
+        if login()[1] != raw:
+            raise PoolError('Login changed during switch. Retry.')
+        # A crash between the keyring write and verification must not resume the old ACP session.
+        publish('pending')
+        item.set_secret(replacement)
+        if login()[2] != expected:
+            raise PoolError('Switch not verified. Check status before retrying use.')
+    publish(uuid.uuid4().hex)
+    return f'Active: {target}. Pi ACP reconnects on the next turn.'
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Save the current AGY login or select a saved account.')
+    parser.add_argument('action', choices=['status', 'add', 'use', 'remove', 'list'], nargs='?', default='status')
+    parser.add_argument('target', nargs='?')
+    args = parser.parse_args()
+    if args.target and args.action not in ('use', 'remove'):
+        parser.error('Only use and remove accept an account.')
+    if sys.platform != 'linux' or any(os.getenv(k) for k in ('SSH_CONNECTION', 'SSH_CLIENT', 'SSH_TTY')):
+        raise PoolError('Requires local Linux AGY with Secret Service, not SSH or file login.')
+    import secretstorage
+    ROOT.mkdir(mode=0o700, exist_ok=True)
+    lock = os.open(ROOT, os.O_RDONLY | os.O_DIRECTORY)
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    bus = secretstorage.dbus_init()
+    collection = secretstorage.Collection(bus, '/org/freedesktop/secrets/collection/login')
+    if collection.is_locked():
+        raise PoolError('Unlock the login keyring first.')
+    print(execute(collection, args.action, args.target))
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except PoolError as error:
+        sys.exit(str(error))
+    except BlockingIOError:
+        sys.exit('Another account operation is running. Retry shortly.')
+    except ImportError:
+        sys.exit('Install python3-secretstorage first.')
+    except Exception:
+        sys.exit('AGY operation failed. Check the Linux login keyring and run agy-pool status.')

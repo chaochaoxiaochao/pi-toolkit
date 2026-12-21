@@ -1,3 +1,7 @@
+## Unreleased
+
+- Add optional `pi-agy-account-pool` for manual Linux AGY account switching and next-turn session reconnection in `pi-acp`.
+
 ## 2026-12-21 - v0.18.11
 
 - goal v0.1.10: Show a green completion message below the worker's last reply and keep a green complete status in the footer

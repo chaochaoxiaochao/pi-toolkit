@@ -1,3 +1,7 @@
+## Unreleased
+
+- Reconnect the default `agy` provider on the next turn after a manual account switch (`~/.gemini/pi-agy-generation`), without resuming or forking the old account's native session.
+
 ## 2026-12-16 - v0.1.6
 
 - Default omitted is_multi_select in ask_question to single-select

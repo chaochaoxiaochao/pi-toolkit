@@ -1,0 +1,26 @@
+{
+  "name": "@maxiaochao/pi-agy-account-pool",
+  "version": "0.1.0",
+  "description": "Manually switch Linux Antigravity CLI accounts from agy-pool or Pi /agy_pool.",
+  "type": "module",
+  "keywords": ["pi-package", "pi-extension", "antigravity", "agy", "account-pool"],
+  "bin": { "agy-pool": "bin/agy-pool" },
+  "files": ["bin", "extensions", "docs", "README.zh-CN.md", "TESTING.md", "CHANGELOG.md"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chaochaoxiaochao/pi-toolkit.git",
+    "directory": "packages/agy-account-pool"
+  },
+  "homepage": "https://github.com/chaochaoxiaochao/pi-toolkit/tree/main/packages/agy-account-pool#readme",
+  "pi": {
+    "image": "https://raw.githubusercontent.com/chaochaoxiaochao/pi-toolkit/main/packages/agy-account-pool/docs/screenshot.png",
+    "video": "https://github.com/chaochaoxiaochao/pi-toolkit/raw/refs/heads/main/packages/agy-account-pool/docs/demo.mp4",
+    "extensions": ["./extensions/agy-account-pool.ts"]
+  },
+  "peerDependencies": { "@earendil-works/pi-coding-agent": "*" },
+  "scripts": {
+    "test": "python3 -I tests/test.py",
+    "load-test": "bash tests/isolated.sh node tests/load.mjs"
+  },
+  "publishConfig": { "access": "public" }
+}

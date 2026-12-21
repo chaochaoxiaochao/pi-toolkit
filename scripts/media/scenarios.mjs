@@ -1123,7 +1123,42 @@ print(json.dumps({"total": idx, "heroIdx": hero_idx, "frames": kept}))
   }
 }
 
+async function recordAgyPool() {
+  const work = mkdtempSync(join(tmpdir(), "media-agy-"));
+  const pkg = join(REPO_ROOT, "packages/agy-account-pool");
+  const agentDir = join(work, "agent");
+  const provider = join(work, "provider.ts");
+  const original = process.env.PI_TEST_BINARY;
+  try {
+    initNightOwlAgentDir(agentDir);
+    writeDemoProvider(provider, { handlerSource: `await streamText(stream, "Ready.");` });
+    const wrapper = join(work, "pi-isolated");
+    writeFileSync(wrapper, `#!/bin/sh\nexec bash "$ISOLATE" env PI_CODING_AGENT_DIR="$PI_CODING_AGENT_DIR" "$REAL_PI" "$@"\n`, { mode: 0o700 });
+    process.env.PI_TEST_BINARY = wrapper;
+    await recordPiSession({
+      cols: 112, rows: 24, cwd: work, agentDir,
+      env: { PI_OFFLINE: "1", ISOLATE: join(pkg, "tests/isolated.sh"), REAL_PI: original || "pi" },
+      piArgs: ["-ne", "-ns", "--no-context-files", "--offline", "--no-session", "-e", provider,
+        "-e", join(pkg, "extensions/agy-account-pool.ts"), "--model", "demo/gpt-5.4-codex", "--tui-mode", "fullscreen"],
+      readyText: "gpt-5.4-codex", outDir: join(pkg, "docs"),
+      async run(s) {
+        await s.type("/agy_pool status", { chunkSize: 3, delayMs: 80 });
+        await s.waitFor("86% remaining");
+        await s.snap("screenshot", 1600);
+        await s.type("/agy_pool use 2", { chunkSize: 3, delayMs: 80 });
+        await s.waitFor("Active: bob@example.com");
+        await s.hold(1900);
+      },
+    });
+  } finally {
+    if (original === undefined) delete process.env.PI_TEST_BINARY;
+    else process.env.PI_TEST_BINARY = original;
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
 export const SCENARIOS = {
+  "agy-account-pool": recordAgyPool,
   acp: recordAcp,
   "background-tasks": recordBackgroundTasks,
   "codex-edit": recordCodexEdit,

@@ -7,8 +7,10 @@ import { join, resolve } from 'node:path';
 
 const cwd = mkdtempSync(join(tmpdir(), 'pi-acp-load-'));
 const log = join(cwd, 'fixture.log');
-const env = { ...process.env, PI_CODING_AGENT_DIR: cwd, ACP_LOG: log, ACP_ARGV_LOG: join(cwd, 'argv.log'), ACP_MODELS_LOG: join(cwd, 'models.log') };
+const env = { ...process.env, HOME: cwd, PI_CODING_AGENT_DIR: cwd, ACP_LOG: log, ACP_ARGV_LOG: join(cwd, 'argv.log'), ACP_MODELS_LOG: join(cwd, 'models.log') };
 delete env.PI_HERDR_SUBAGENTS_CHILD;
+mkdirSync(join(cwd, '.gemini'));
+const generation = join(cwd, '.gemini', 'pi-agy-generation');
 // Pi 1.10 can resolve the startup model before an extension provider's catalog is published
 // (earendil-works/pi#8810). Retry a launch once only for that failure; every other failure still fails.
 const startupRace = /Model "[^"]+" not found|No models available|No API key found for the selected model/;
@@ -80,6 +82,24 @@ try {
   assert.equal(fork.params._meta.jetbrains.air.fork.messageId, 'step-1');
   assert.notEqual(forked.at(-1).params.sessionId, fork.params.sessionId);
   assert.deepEqual(forked.at(-1).params.prompt, [{ type: 'text', text: 'branch' }]);
+  // Account switch invalidates both persisted resume and pre-switch fork points.
+  writeFileSync(generation, 'a'.repeat(32));
+  const beforeSwitch = forked.length;
+  assert.match(run(['--approve', '-c', '-p', 'switched']), /All three checks passed/);
+  const switched = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)).slice(beforeSwitch);
+  assert.deepEqual(switched.map(r => r.method), ['initialize', 'session/new', 'session/set_config_option', 'session/set_config_option', 'session/prompt']);
+  assert.match(switched.at(-1).params.prompt[0].resource.text, /branch/);
+  const beforeForkSwitch = beforeSwitch + switched.length;
+  assert.match(run(['--approve', '--fork', snapshot, '-p', 'fork-after-switch']), /All three checks passed/);
+  const forkSwitched = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)).slice(beforeForkSwitch);
+  assert.deepEqual(forkSwitched.map(r => r.method), ['initialize', 'session/new', 'session/set_config_option', 'session/set_config_option', 'session/prompt']);
+  assert.match(forkSwitched.at(-1).params.prompt[0].resource.text, /inspect/);
+  // An incomplete switch marker blocks AGY turns instead of silently resuming.
+  writeFileSync(generation, 'pending');
+  const blocked = reply(turnEvents('blocked'));
+  assert.equal(blocked.stopReason, 'error');
+  assert.match(blocked.errorMessage, /AGY switch incomplete/);
+  writeFileSync(generation, 'a'.repeat(32));
   // A steer sent during a long AGY turn ends it after the running tool and continues the same ACP session.
   async function steerSession() {
     const pi = spawn(process.env.PI_TEST_BINARY || 'pi', ['-ne', '--no-session', '--no-mcp', '-e', resolve('extensions/acp.ts'), '--model', 'agy/fixture', '--mode', 'rpc'],
@@ -99,6 +119,7 @@ try {
     // truncated turn must not start overflow compaction.
     const prompts = ['steer', 'think', 'long', 'truncate'];
     let compacted;
+    let switchedLive = false;
     send({ type: 'prompt', message: prompts.shift() });
     for await (const line of createInterface({ input: pi.stdout })) {
       const event = JSON.parse(line);
@@ -123,7 +144,13 @@ try {
       }
       if (event.type !== 'agent_settled') continue;
       if (!sent || replies.at(-1)?.stopReason === 'error') break;
-      if (compacted) {
+      if (compacted && !switchedLive) {
+        switchedLive = true;
+        writeFileSync(generation, 'b'.repeat(32));
+        send({ type: 'prompt', message: 'switched-live' });
+        continue;
+      }
+      if (switchedLive) {
         send({ type: 'prompt', message: 'disconnect' });
         continue;
       }
@@ -147,24 +174,28 @@ try {
   assert.equal(session.stats.contextUsage.contextWindow, 1048576);
   assert.equal(session.retriedTurn, false);
   assert.match(session.replies.at(-1).errorMessage, /Automatic replay disabled/);
-  assert.deepEqual(ended, [...Array(8).fill([['user', undefined], ['assistant', 'stop']]).flat(), ['user', undefined], ['assistant', 'error']]);
+  assert.deepEqual(ended, [...Array(9).fill([['user', undefined], ['assistant', 'stop']]).flat(), ['user', undefined], ['assistant', 'error']]);
   assert.equal(session.replies[0].usage.totalTokens, 800);
   assert.equal(session.replies[0].acpTurnUsage.totalTokens, 824);
   assert.equal(session.replies[0].content.at(-1).acp.status, 'completed');
   assert.equal(session.replies[1].content.map(b => b.text).join(''), 'Moving on.Steered: after steer');
   assert.equal(session.replies[2].content.at(-1).text, 'Original answer.');
   const logged = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line));
-  const last = logged.filter(r => r.method === 'session/prompt').slice(-4, -1);
-  assert.equal(new Set(last.map(r => r.params.sessionId)).size, 1);
-  assert.deepEqual(last.map(r => r.params.prompt), ['truncate', '/compact', 'after compact'].map(text => [{ type: 'text', text }]));
+  const compactPrompts = logged.filter(r => r.method === 'session/prompt').slice(-5, -2);
+  assert.equal(new Set(compactPrompts.map(r => r.params.sessionId)).size, 1);
+  assert.deepEqual(compactPrompts.map(r => r.params.prompt), ['truncate', '/compact', 'after compact'].map(text => [{ type: 'text', text }]));
   assert.ok(!logged.some(r => r.method === 'session/cancel'));
   const start = logged.findIndex(r => r.params?.prompt?.at(-1)?.text === 'steer');
   const steered = logged.slice(start, start + 2);
   assert.deepEqual(steered.map(r => r.method), ['session/prompt', 'session/prompt']);
   assert.equal(new Set(steered.map(r => r.params.sessionId)).size, 1);
-  assert.deepEqual(logged.slice(start).filter(r => r.method === 'session/prompt').map(r => r.params.prompt),
-    ['steer', 'after steer', 'think', 'after thinking', 'last follow-up', 'long', 'truncate', '/compact', 'after compact', 'disconnect']
-      .map(text => [{ type: 'text', text }]));
+  assert.deepEqual(logged.slice(start).filter(r => r.method === 'session/prompt').map(r => r.params.prompt.at(-1).text),
+    ['steer', 'after steer', 'think', 'after thinking', 'last follow-up', 'long', 'truncate', '/compact', 'after compact', 'switched-live', 'disconnect']);
+  const liveSwitchStart = logged.findIndex(r => r.params?.prompt?.at(-1)?.text === 'switched-live');
+  assert.deepEqual(logged.slice(liveSwitchStart - 4, liveSwitchStart + 1).map(r => r.method),
+    ['initialize', 'session/new', 'session/set_config_option', 'session/set_config_option', 'session/prompt']);
+  assert.notEqual(logged[liveSwitchStart].params.sessionId, compactPrompts.at(-1).params.sessionId);
+  assert.match(logged[liveSwitchStart].params.prompt[0].resource.text, /after compact/);
   if (retried.length) console.log(`retried after Pi startup race (earendil-works/pi#8810): ${retried.join(', ')}`);
   console.log('PASS Pi discovery, tool projection, no tool replay, no Pi system injection, restore, missing-session recovery, cached model catalog, context usage and steering');
 } finally { rmSync(cwd, { recursive: true, force: true }); }

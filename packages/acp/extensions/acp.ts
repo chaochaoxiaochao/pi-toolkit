@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { homedir } from 'node:os';
 import { convertToLlm, getAgentDir, SettingsManager, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent';
 import type { Api, Message, Model, Provider, StreamOptions, TranscriptContext } from '@earendil-works/pi-ai';
 import { settings, discover, sessionModels } from '../src/catalog.ts';
@@ -11,6 +12,19 @@ import { output } from '../src/stream.ts';
 import { herdrChild, worktreeBridge } from '../src/bridges.ts';
 import { answerQuestions } from '../src/questions.ts';
 import { questionDialog } from '../src/question-ui.ts';
+
+function accountGeneration() {
+  const file = join(homedir(), '.gemini', 'pi-agy-generation');
+  let value: string;
+  try {
+    value = readFileSync(file, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+  if (!/^[0-9a-f]{32}$/.test(value)) throw new Error('AGY switch incomplete. Check agy-pool status and retry use.');
+  return value;
+}
 
 function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
   let catalog: Model<'pi-acp'>[] = [];
@@ -109,9 +123,10 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
     if (event.reason !== 'manual' || busy || process.env.PI_HERDR_SUBAGENTS_CHILD === '1') return { cancel: true };
     busy = true;
     try {
+      const generation = provider === 'agy' ? accountGeneration() : undefined;
       const { saved } = state(host);
       const history = projection(host);
-      if (!saved || !history.length || unseen(history, saved) !== history.length) {
+      if (!saved || saved.generation !== generation || !history.length || unseen(history, saved) !== history.length) {
         throw new Error('Send a message to AGY before compacting this branch.');
       }
       const connection = await open(host, false, saved.sessionId, event.signal);
@@ -153,7 +168,7 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
     if (entry?.type !== 'compaction' || (entry.details as { acpProvider?: string } | undefined)?.acpProvider !== provider) return;
     // Pi prepends a timestamped summary. Bind the checkpoint to that new prefix, not the pre-compact one.
     const { saved, save } = state(host);
-    if (saved && current === saved.sessionId) save(checkpoint(projection(host).slice(0, -1), current, saved.reply));
+    if (saved && current === saved.sessionId) save(checkpoint(projection(host).slice(0, -1), current, saved.reply, saved.generation));
   });
   function stream(model: Model<Api>, context: TranscriptContext, options: StreamOptions & { reasoning?: unknown } = {}) {
     const writer = output(model, options);
@@ -168,9 +183,11 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
         const history = context.messages.filter(m => m.role !== 'system');
         const delegated = process.env.PI_HERDR_SUBAGENTS_CHILD === '1';
         const { saved, save, invalidate, forkPoint } = state(host, delegated);
-        let start = unseen(history, saved);
+        const generation = provider === 'agy' ? accountGeneration() : undefined;
+        let start = saved?.generation === generation ? unseen(history, saved) : 0;
         options.signal?.throwIfAborted();
-        const point = !start ? forkPoint(history.slice(0, -1)) : undefined;
+        const candidate = !start ? forkPoint(history.slice(0, -1)) : undefined;
+        const point = candidate?.generation === generation ? candidate : undefined;
         const connection = await open(host, delegated, start && !delegated ? saved?.sessionId : undefined, options.signal, point);
         if (point && connection.forked) start = history.length - 1;
         else if (current !== saved?.sessionId) start = 0;
@@ -208,12 +225,12 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
         });
         if (result.stopReason === 'cancelled' && !switching) throw new DOMException('Cancelled', 'AbortError');
         if (result.stopReason === 'refusal') throw new Error('Antigravity refused this request');
-        const next = checkpoint(history, current!, writer.message.responseId!);
+        const next = checkpoint(history, current!, writer.message.responseId!, generation);
         // An in-flight native request is safe to continue here, but not to restore after a crash.
         if (connection.awaitingSteer) memory = next;
         else {
           if (messageId && /^step-\d+$/.test(messageId) && result.stopReason === 'end_turn' && !switching) {
-            forkPoint([...history, writer.message], { sessionId: next.sessionId, messageId });
+            forkPoint([...history, writer.message], generation ? { sessionId: next.sessionId, messageId, generation } : { sessionId: next.sessionId, messageId });
           }
           save(next);
         }
