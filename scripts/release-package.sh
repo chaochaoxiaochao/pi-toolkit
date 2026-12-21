@@ -88,4 +88,6 @@ echo "==> 6/6 atomic push"
 git push --atomic origin main "$CHILD_TAG" "$ROOT_TAG"
 echo "$CHILD_TAG and $ROOT_TAG point to the same commit"
 echo "publish.yml will verify once and publish both npm packages idempotently"
-echo "post-release check: npm run release:check -- $ROOT_TAG"
+trap - ERR
+echo "If verification fails, do not release again. Retry only: npm run release:check -- $ROOT_TAG"
+npm run release:check -- "$ROOT_TAG"

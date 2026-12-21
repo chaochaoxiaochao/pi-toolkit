@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -266,7 +266,6 @@ assert.match(releaseScript, /git restore -- package\.json package-lock\.json CHA
 assert.match(releaseScript, /git add package\.json package-lock\.json CHANGELOG\.md/);
 assert.match(releaseScript, /release checks changed unexpected file/);
 assert.match(releaseScript, /update-release-changelog\.mjs/);
-assert.match(releaseScript, /npm run release:check -- \$ROOT_TAG/);
 assert.match(releaseScript, /CHANGELOG\.md "\$ROOT_VERSION" "\$SLUG v\$CHILD_VERSION: \$NOTE"/, "the root release note must not claim every child is bundled");
 const rootReleaseScript = readFileSync("scripts/release.sh", "utf8");
 const releaseCheckScript = readFileSync("scripts/release-check.sh", "utf8");
@@ -279,7 +278,21 @@ assert.ok(rootReleaseScript.indexOf("npm version") < rootReleaseScript.indexOf("
 assert.match(rootReleaseScript, /trap rollback_release_metadata ERR/);
 assert.match(rootReleaseScript, /git restore -- package\.json package-lock\.json CHANGELOG\.md/);
 assert.match(rootReleaseScript, /git add package\.json package-lock\.json CHANGELOG\.md/);
-assert.match(rootReleaseScript, /npm run release:check -- v\$\{VERSION\}/);
+for (const script of [rootReleaseScript, releaseScript]) {
+  const afterPush = script.slice(script.indexOf("git push --atomic"));
+  for (const status of [0, 7]) {
+    const result = spawnSync("bash", ["-euc", `
+      VERSION=1.2.3 ROOT_TAG=v1.2.3 CHILD_TAG=demo-v0.1.0
+      git() { echo "$1"; }
+      npm() { echo "Verified $*"; return ${status}; }
+      trap 'exit 99' ERR
+      ${afterPush}
+    `], { encoding: "utf8", timeout: 3000 });
+    assert.equal(result.status, status, "verification must propagate its exit code without rolling back a pushed tag");
+    assert.deepEqual(result.stdout.match(/^(push|Verified .*)$/gm), ["push", "Verified run release:check -- v1.2.3"]);
+    assert.match(result.stdout, /Retry only: npm run release:check -- v1\.2\.3/);
+  }
+}
 assert.equal(root.scripts["release:check"], "node scripts/post-release-check.mjs");
 for (const name of ["test", "test:root"]) assert.match(root.scripts[name], /node tests\/post-release-check\.mjs/);
 assert.match(rootReleaseScript, /release checks changed unexpected file/);
