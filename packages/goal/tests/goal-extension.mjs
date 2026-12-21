@@ -286,6 +286,7 @@ try {
 	assert.equal(branch.at(-1).data.status, "active");
 	assert.equal(branch.at(-1).data.failures, 0, "resume starts a fresh count");
 	assert.equal(messages.at(-1).message.customType, "goal-start");
+	assert.match(messages.at(-1).message.content, /resumed this goal[\s\S]*out of date; the review agent is now \S+\/\S+/, "a resumed run discards earlier errors");
 
 	await settle();
 	assert.equal(branch.at(-1).data.failures, 1);

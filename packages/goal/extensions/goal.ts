@@ -135,9 +135,11 @@ function tail(text: string): string {
 	return text.length > OUTPUT_TAIL_CHARS ? `…${text.slice(-OUTPUT_TAIL_CHARS)}` : text;
 }
 
-function startMessage(name: string, goal: GoalFile, locked: string[], repos: string[], escalate: string): string {
+function startMessage(name: string, goal: GoalFile, locked: string[], repos: string[], escalate: string, resumed: boolean): string {
 	return [
 		`[Goal: ${name}] Work on the goal below until it is done. Each time you stop, Pi runs \`${goal.check}\`, then a separate review agent judges the change against the rubric below, and sends you back while either fails, at most ${goal.maxFailures} times in a row.`,
+		...(resumed ? [`- The user resumed this goal after fixing the block. Earlier check results, review errors and block reasons in this conversation are out of date; the review agent is now ${goal.judgeModel}. Do not block again on them.`] : []),
+		"- Pi runs the check and the review itself. A failing check or a review agent error is not a reason to block: stop, and Pi reruns both and reports the outcome.",
 		`- ${locked.join(", ")} decide whether the goal is done and are locked while it runs. If the check, the rubric or the goal is wrong or harmful, ${escalate} instead of working around it.`,
 		`- Pi collects the diff from these Git repositories: ${repos.join(", ")}. Work outside them does not count.`,
 		`- Publishing and releasing are ${goal.publish === "allowed" ? "allowed" : "not allowed"}.`,
@@ -327,7 +329,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		const resumed = state?.status === "blocked";
 		save(ctx, { name, status: "active", check: goal.check, judge: goal.judge, judgeModel: goal.judgeModel, judgeThinking: goal.judgeThinking ?? readGoalConfig().judgeThinking, bases, failures: 0, maxFailures: goal.maxFailures, locked });
 		ctx.ui.notify(`Goal ${name} ${resumed ? "resumed with the original Git baseline" : "started"}. Failures: 0/${goal.maxFailures}.`, "info");
-		pi.sendMessage({ customType: "goal-start", content: startMessage(name, goal, Object.keys(locked), Object.keys(bases), escalate()), display: false }, { triggerTurn: true });
+		pi.sendMessage({ customType: "goal-start", content: startMessage(name, goal, Object.keys(locked), Object.keys(bases), escalate(), resumed), display: false }, { triggerTurn: true });
 	};
 
 	const start = async (ctx: ExtensionContext, name: string) => {
@@ -386,7 +388,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 	pi.registerTool({
 		name: BLOCK_TOOL,
 		label: "Goal block",
-		description: "Stop the active goal and hand it back to the user. Call it when the locked goal, check or rubric is wrong or harmful, when the next step needs something the goal forbids (Off limits, publishing), or when something outside your reach blocks you. Do not call it only because the work is hard or slow. After it returns, stop and write the report the goal asks for.",
+		description: "Stop the active goal and hand it back to the user. Call it when the locked goal, check or rubric is wrong or harmful, when the next step needs something the goal forbids (Off limits, publishing), or when something outside your reach blocks you. Do not call it only because the work is hard or slow, or because the check failed or the review agent errored earlier; Pi reruns both each time you stop. After it returns, stop and write the report the goal asks for.",
 		parameters: Type.Object({
 			reason: Type.String({ minLength: 1, description: "What blocks the goal, with the evidence, and what the user must fix or decide" }),
 		}),
