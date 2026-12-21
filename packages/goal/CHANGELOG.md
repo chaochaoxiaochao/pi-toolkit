@@ -1,3 +1,7 @@
+## 2026-12-21 - v0.1.8
+
+- Identify the independent evaluator in goal feedback and include the review.log path.
+
 ## 2026-12-21 - v0.1.7
 
 - Stream the goal check and review agent to tail-able logs; kill the whole check process group on timeout or Escape
