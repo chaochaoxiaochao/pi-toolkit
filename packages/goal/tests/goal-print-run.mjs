@@ -10,6 +10,7 @@ const project = mkdtempSync(join(tmpdir(), "pi-goal-run-"));
 const acceptance = ".pi/goals/demo/check.sh";
 const check = "test -f done.txt || { echo 'done.txt is missing'; exit 1; }\n";
 try {
+	writeFileSync(join(project, ".gitignore"), "*.jsonl\nagent/\n");
 	mkdirSync(join(project, ".pi/goals/demo"), { recursive: true });
 	writeFileSync(join(project, acceptance), check);
 	writeFileSync(join(project, ".pi/goals/demo/goal.md"), `---
@@ -31,23 +32,26 @@ Nothing else.
 ## Report
 What changed.
 `);
+	mkdirSync(join(project, ".pi/goals/stuck"), { recursive: true });
+	writeFileSync(join(project, ".pi/goals/stuck/check.sh"), "echo check >> stuck-runs.txt\ntest -f other.txt\n");
+	writeFileSync(join(project, ".pi/goals/stuck/goal.md"), readFileSync(join(project, ".pi/goals/demo/goal.md"), "utf8").replace(acceptance, ".pi/goals/stuck/check.sh"));
 	const git = (...args) => execFileSync("git", args, { cwd: project, stdio: "ignore" });
 	git("init", "-q");
 	git("add", "-A");
 	git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base");
-	const runPi = (sessionFile, prompt) => execFileSync(piBinary, [
+	const runPi = (sessionFile, prompt, tools = []) => execFileSync(piBinary, [
 		"--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files", "--offline", "--approve",
 		"--session", sessionFile,
 		"-e", fileURLToPath(new URL("../extensions/goal.ts", import.meta.url)),
 		"-e", fileURLToPath(new URL("fixtures/provider.ts", import.meta.url)),
-		"--tools", "bash,write", "--model", "goal-fixture/deterministic", "-p", prompt,
+		...tools, "--model", "goal-fixture/deterministic", "-p", prompt,
 	], { cwd: project, encoding: "utf8", timeout: 60000,
 		env: { ...process.env, PI_CODING_AGENT_DIR: join(project, "agent"), PI_OFFLINE: "1" }, stdio: ["ignore", "pipe", "pipe"] });
 
 	assert.match(runPi(join(project, "interview.jsonl"), "/goal Create done.txt"), /Nothing to do\./, "print mode waits for the interview reply");
 
 	const sessionFile = join(project, "session.jsonl");
-	const output = runPi(sessionFile, "/goal start demo");
+	const output = runPi(sessionFile, "/goal start demo", ["--tools", "bash,write"]);
 
 	assert.match(output, /Created done\.txt\./, "the run ends with the reply after the work, not the premature claim");
 	assert.equal(existsSync(join(project, "done.txt")), true);
@@ -62,6 +66,43 @@ What changed.
 	const sentBack = entries.filter((entry) => entry.type === "custom_message" && entry.customType === "goal-check");
 	assert.equal(sentBack.length, 1);
 	assert.match(sentBack[0].content, /is not done \(failure 1 of 3 in a row\)\.\nReason: the check script failed: .* exited 1\.[\s\S]*done\.txt is missing/);
+
+	const stuckFile = join(project, "stuck.jsonl");
+	assert.match(runPi(stuckFile, "/goal start stuck"), /Reported the broken check\./, "the model reports after blocking the goal");
+	assert.equal(readFileSync(join(project, "stuck-runs.txt"), "utf8"), "check\n", "only the startup check ran");
+	const stuck = readFileSync(stuckFile, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+	const stuckStates = stuck.filter((entry) => entry.type === "custom" && entry.customType === "goal-state").map((entry) => [entry.data.status, entry.data.failures]);
+	assert.deepEqual(stuckStates, [["active", 0], ["blocked", 0]], "goal_block blocks the goal without a failure");
+	assert.equal(stuck.find((entry) => entry.customType === "goal-state" && entry.data.status === "blocked").data.reason, "blocked by the model: check.sh tests a file the goal never asks for");
+	const results = stuck.filter((entry) => entry.type === "message" && entry.message.role === "toolResult");
+	assert.deepEqual(results.map((entry) => entry.message.toolName), ["goal_block"], "one block, then a report without tools");
+	assert.notEqual(results[0].message.isError, true, "Pi offers goal_block while the goal is active");
+	assert.equal(stuck.some((entry) => entry.type === "custom_message" && entry.customType === "goal-check"), false, "the check is not run after the model blocks the goal");
+
+	const template = readFileSync(join(project, ".pi/goals/demo/goal.md"), "utf8")
+		.replace("goal-fixture/judge", "agent:goal-fixture/deterministic").replace(acceptance, ".pi/goals/review/check.sh");
+	mkdirSync(join(project, ".pi/goals/review"));
+	writeFileSync(join(project, ".pi/goals/review/check.sh"), check);
+	for (const name of ["review", "defective", "silent", "invalid"]) {
+		rmSync(join(project, "done.txt"), { force: true });
+		writeFileSync(join(project, name === "review" ? ".pi/goals/review/goal.md" : `.pi/goals/${name}.md`), template);
+		const file = join(project, `${name}.jsonl`);
+		runPi(file, `/goal start ${name}`);
+		const records = readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+		const state = records.filter((entry) => entry.customType === "goal-state").at(-1)?.data;
+		const verdicts = records.filter((entry) => entry.customType === "goal-verdict").map((entry) => entry.data);
+		assert.equal(state?.status, name === "review" ? "complete" : "blocked", `${name}: ${JSON.stringify(state)}`);
+		if (name === "review") {
+			assert.deepEqual(verdicts.map((item) => item.decision), ["continue", "complete"]);
+			assert.notEqual(verdicts[0].attemptId, verdicts[1].attemptId);
+		} else if (name === "defective") {
+			assert.match(state.reason, /fix_verify/);
+			assert.equal(state.failures, 0);
+		} else {
+			assert.match(state.reason, /missing_verdict/);
+			assert.deepEqual(verdicts, []);
+		}
+	}
 } finally {
 	rmSync(project, { recursive: true, force: true });
 }

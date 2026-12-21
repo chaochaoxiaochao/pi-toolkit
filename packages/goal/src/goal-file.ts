@@ -21,7 +21,7 @@ export interface GoalFile {
 	// root's own repository ignores or nests is invisible unless listed.
 	repos: string[];
 	judge: string;
-	// `provider/model` of a decision (classifier) model with working credentials.
+	// `provider/model` for a classifier, `agent:provider/model` for a read-only review session.
 	judgeModel: string;
 	maxFailures: number;
 	// Overrides goal.json `passProbability` for this goal.

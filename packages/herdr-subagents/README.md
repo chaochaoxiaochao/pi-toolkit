@@ -75,4 +75,6 @@ Selectors reject `npm:`, `git:`, URLs, versions, and filesystem paths; disabled 
 
 ## Testing & Architecture
 
+Herdr and Goal share the bundled Core report protocol. An idle child is not a result: only the current attempt's validated report counts.
+
 See [TESTING.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/TESTING.md) and [ARCHITECTURE.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/ARCHITECTURE.md).

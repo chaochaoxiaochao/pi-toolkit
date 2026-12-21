@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 const {createAgentSession,DefaultResourceLoader,ModelRuntime,SessionManager,SettingsManager}=await import('@earendil-works/pi-coding-agent');
 const {createAssistantMessageEventStream}=await import('@earendil-works/pi-ai');
-const {default:childReport}=await import('../extensions/subagent-report.ts');
+const childReport=join(import.meta.dirname,'../extensions/subagent-report.ts');
 // Real Pi lifecycle, offline provider. No Herdr panes, no delegated model, no network.
 delete process.env.HERDR_ENV;delete process.env.HERDR_SOCKET_PATH;
 const root=mkdtempSync(join(tmpdir(),'pi-native-settled-review-'));
@@ -38,7 +38,7 @@ try{
    }
   });
   const settingsManager=SettingsManager.inMemory({retry:{enabled:true,maxRetries:1,baseDelayMs:1,maxDelayMs:1},compaction:{enabled:false},cacheWarming:'off'});
-  const loader=new DefaultResourceLoader({cwd:dir,agentDir:dir,settingsManager,noExtensions:true,noSkills:true,noPromptTemplates:true,noThemes:true,noContextFiles:true,extensionFactories:[childReport,pi=>{
+  const loader=new DefaultResourceLoader({cwd:dir,agentDir:dir,settingsManager,noExtensions:true,noSkills:true,noPromptTemplates:true,noThemes:true,noContextFiles:true,additionalExtensionPaths:[childReport],extensionFactories:[pi=>{
    pi.on('before_agent_start',()=>trace.push('before_agent_start'));
    pi.on('agent_start',()=>trace.push('agent_start'));
    pi.on('agent_end',()=>{trace.push('agent_end');ended++;if(scenario==='queued_followup'&&ended===1)pi.sendUserMessage('Queued followup',{deliverAs:'followUp'});});
@@ -46,6 +46,7 @@ try{
    pi.on('agent_settled',(event,ctx)=>{settled++;trace.push('agent_settled:'+event.aborted);states.push({aborted:event.aborted,idle:ctx.isIdle(),file:JSON.parse(readFileSync(statePath,'utf8')),requests});if(scenario==='settled_hook_new_prompt'&&settled===1)pi.sendUserMessage('New prompt from settlement hook');});
   }]});
   await loader.reload();
+  assert.deepEqual(loader.getExtensions().errors, []);
   session=(await createAgentSession({cwd:dir,agentDir:dir,modelRuntime:runtime,model:runtime.getModel('review','offline'),resourceLoader:loader,settingsManager,sessionManager:SessionManager.create(dir,dir),tools:['subagent_report']})).session;
   session.extensionRunner.onError(e=>errors.push(e));
   try{

@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { publishReport, registerAgentReport, writeAtomic } from "@maxiaochao/pi-toolkit-core/agent-report";
 import net from "node:net";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
@@ -40,15 +41,7 @@ const ReportParams = Type.Object({
 	error: Type.Optional(Type.String({ minLength: 1, description: "Failure detail when status is failed." })),
 }, { additionalProperties: false });
 
-function writeAtomic(path: string, content: string): void {
-	mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-	const temporary = `${path}.tmp-${process.pid}`;
-	writeFileSync(temporary, content, { encoding: "utf8", mode: 0o600 });
-	renameSync(temporary, path);
-}
-
 function saveReport(taskDirectory: string, attemptId: string, params: Static<typeof ReportParams>) {
-	mkdirSync(taskDirectory, { recursive: true, mode: 0o700 });
 	const resultPath = resultPathForAttemptId(taskDirectory, attemptId);
 	const reportPath = attemptReportPath(taskDirectory, attemptId);
 	const documents = (params.documents ?? []).map((document) => ({
@@ -64,19 +57,8 @@ function saveReport(taskDirectory: string, attemptId: string, params: Static<typ
 		summary: params.summary,
 		documents,
 		...(params.error ? { error: params.error } : {}),
-		reportedAt: new Date().toISOString(),
 	};
-	if (existsSync(reportPath)) {
-		const existing = JSON.parse(readFileSync(reportPath, "utf8")) as Record<string, unknown>;
-		const comparable = ({ reportedAt: _reportedAt, ...value }: Record<string, unknown>) => value;
-		const sameReport = JSON.stringify(comparable(existing)) === JSON.stringify(comparable(report));
-		const sameResult = existsSync(resultPath) && readFileSync(resultPath, "utf8") === params.result;
-		if (!sameReport || !sameResult) throw new Error("Conflicting subagent_report already exists for this task.");
-	} else {
-		writeAtomic(resultPath, params.result);
-		writeAtomic(reportPath, `${JSON.stringify(report, null, 2)}\n`);
-	}
-	return report;
+	return publishReport("subagent_report", reportPath, report, { path: resultPath, content: params.result });
 }
 
 function currentAttemptId(taskDirectory: string): string {
@@ -148,48 +130,13 @@ export default function (pi: ExtensionAPI) {
 	pi.on("agent_end", (event) => {
 		providerDiagnostic = latestProviderError(event.messages);
 	});
-	pi.on("agent_before_settle", (event, ctx) => {
+	function currentAttempt() {
 		const taskDirectory = process.env.PI_HERDR_SUBAGENTS_TASK_DIR?.trim();
 		if (!taskDirectory) return;
 		const attemptId = activeAttemptId ?? currentAttemptId(taskDirectory);
-		const reportPath = attemptReportPath(taskDirectory, attemptId);
-		if (existsSync(reportPath)) {
-			const report = parseReport(JSON.parse(readFileSync(reportPath, "utf8")), reportPath);
-			if (report.attemptId !== attemptId || report.status === "blocked") throw new Error("Invalid terminal attempt report.");
-			return; // A valid failed report is terminal too. Never ask for it again.
-		}
-		if (event.outcome === "completed") {
-			const reminderPath = resolve(taskDirectory, "attempts", `${attemptId}.reminded`);
-			mkdirSync(dirname(reminderPath), { recursive: true, mode: 0o700 });
-			try {
-				// Persist before continuing. Neither a new round nor /reload resets this budget.
-				writeFileSync(reminderPath, new Date().toISOString(), { flag: "wx", mode: 0o600 });
-				return {
-					entries: [...event.entries, {
-						type: "custom_message" as const,
-						customType: "herdr-subagents-missing-report",
-						content: "Do not redo the task. Submit the results you already have with subagent_report now. If you cannot confirm completion, report failed and explain what is unconfirmed.",
-						display: true,
-					}],
-					continue: true,
-				};
-			} catch (error) {
-				if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-			}
-		}
-		// Esc normally skips this boundary; if it lands mid-boundary, still let the user steer.
-		if (event.outcome === "aborted") return;
-		if (event.outcome === "error") {
-			const diagnostic = providerDiagnostic ??
-				"Provider request failed. Inspect the child session, correct the provider, and retry this task.";
-			waitingForInteraction = true;
-			providerDiagnostic = diagnostic;
-			writeAttemptState(taskDirectory, attemptId, "waiting_interaction", diagnostic);
-			reportHerdrState("blocked", diagnostic);
-			return;
-		}
-		saveUnconfirmed(taskDirectory, attemptId, "missing_report", ctx.sessionManager.getSessionFile());
-	});
+		return { taskDirectory, attemptId, reportPath: attemptReportPath(taskDirectory, attemptId),
+			reminderPath: resolve(taskDirectory, "attempts", `${attemptId}.reminded`) };
+	}
 	pi.on("agent_settled", (event, ctx) => {
 		const taskDirectory = process.env.PI_HERDR_SUBAGENTS_TASK_DIR?.trim();
 		if (event.aborted && taskDirectory && activeAttemptId) {
@@ -254,7 +201,7 @@ export default function (pi: ExtensionAPI) {
 			},
 		});
 	});
-	pi.registerTool({
+	registerAgentReport(pi, {
 		name: "subagent_report",
 		label: "Subagent Report",
 		description: "Finish this delegated task by saving its complete result and returning only a compact structured report to the parent.",
@@ -280,8 +227,27 @@ export default function (pi: ExtensionAPI) {
 			return {
 				content: [{ type: "text" as const, text: `${params.status}: ${params.summary}` }],
 				details: report,
-				terminate: true,
 			};
+		},
+	}, {
+		attempt: currentAttempt,
+		validate(record, path) {
+			if (parseReport(record, path).status === "blocked") throw new Error("Invalid terminal attempt report.");
+		},
+		reminder: {
+			customType: "herdr-subagents-missing-report",
+			content: "Do not redo the task. Submit the results you already have with subagent_report now. If you cannot confirm completion, report failed and explain what is unconfirmed.",
+		},
+		onMissing(ctx) {
+			const { taskDirectory, attemptId } = currentAttempt()!;
+			saveUnconfirmed(taskDirectory, attemptId, "missing_report", ctx.sessionManager.getSessionFile());
+		},
+		onError() {
+			const { taskDirectory, attemptId } = currentAttempt()!;
+			providerDiagnostic ??= "Provider request failed. Inspect the child session, correct the provider, and retry this task.";
+			waitingForInteraction = true;
+			writeAttemptState(taskDirectory, attemptId, "waiting_interaction", providerDiagnostic);
+			reportHerdrState("blocked", providerDiagnostic);
 		},
 	});
 }

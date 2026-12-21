@@ -34,8 +34,13 @@
       "./extensions/goal.ts"
     ]
   },
+  "dependencies": {
+    "@maxiaochao/pi-toolkit-core": "0.1.0"
+  },
+  "bundledDependencies": ["@maxiaochao/pi-toolkit-core"],
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": "*"
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
   },
   "scripts": {
     "test": "node --experimental-strip-types --import ../background-tasks/tests/runtime.mjs tests/goal-file.mjs && node --experimental-strip-types --import ../background-tasks/tests/runtime.mjs tests/goal-extension.mjs && node --experimental-strip-types --import ../background-tasks/tests/runtime.mjs tests/goal-print-run.mjs",

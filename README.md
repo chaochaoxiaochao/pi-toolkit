@@ -71,7 +71,7 @@ Every bundled package is also published standalone—click any package for full 
 | [`@maxiaochao/pi-cache-export`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/cache-export/README.md) | Offline Tau-style HTML cache dashboard with AGY whole-turn usage | `/cache_export [--open]` |
 | [`@maxiaochao/pi-worktree`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/worktree/README.md) | `pi-worktree` CLI, bash completion, agent tool & live in-session branch switching | `/worktree start`, `pi-worktree` |
 | [`@maxiaochao/pi-scheduler`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/scheduler/README.md) | Session-scoped recurring prompts delivered at safe turn boundaries (`followUp`) | `/schedule`, `schedule` |
-| [`@maxiaochao/pi-goal`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/README.md) | Turn a vague task into a reviewed goal through a fixed interview, then keep working until its check command passes | `/goal` |
+| [`@maxiaochao/pi-goal`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/README.md) | Require a check and an independent judge. Choose a classifier or a read-only reviewer with a mandatory verdict. Resume a blocked goal without resetting its Git baseline. | `/goal`, `goal_block` |
 
 ## Optional Companion Packages
 

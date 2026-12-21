@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { stagePackage } from "../scripts/pack-package.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const temporary = mkdtempSync(join(tmpdir(), "pi-toolkit-core-pack-"));
 const coreVersion = JSON.parse(readFileSync(join(root, "common", "toolkit-core", "package.json"), "utf8")).version;
 const targets = [
+	{ name: "goal", source: "packages/goal", packageName: "pi-goal", extension: "extensions/goal.ts" },
 	{ name: "root", source: ".", packageName: "pi-toolkit", extension: "packages/background-tasks/extensions/background-tasks.ts" },
 	{ name: "background", source: "packages/background-tasks", packageName: "pi-background-tasks", extension: "extensions/background-tasks.ts" },
 	{ name: "herdr", source: "packages/herdr-subagents", packageName: "pi-herdr-subagents", extension: "extensions/herdr-subagents.ts" },
@@ -53,6 +54,7 @@ try {
 
 		const installedCore = join(packageRoot, "node_modules", "@maxiaochao", "pi-toolkit-core", "src", "session-jobs", "index.ts");
 		assert.equal(existsSync(installedCore), true, `${target.name} must resolve the bundled Core dependency`);
+		assert.ok(existsSync(join(dirname(installedCore), "../agent-report/index.ts")));
 		const manifest = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"));
 		assert.equal(manifest.dependencies["@maxiaochao/pi-toolkit-core"], coreVersion);
 		const env = target.name === "background"

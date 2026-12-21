@@ -41,9 +41,11 @@ pi update npm:@maxiaochao/pi-goal
 
 1. **Interview.** `/goal <task>` sends the model a fixed script (`prompts/interview.md`). It reads the code, then asks exactly five questions in one round, each with a recommended answer: objective, what done means (shown as acceptance items and a check command), off-limits, whether publishing is allowed, and what the report contains. It drafts the acceptance test and the goal file, and shows that the check fails now. It does not start the work.
 2. **Start.** `/goal start <name>` validates the file, runs the check once and refuses to start if it already passes, then sends the goal to the model.
-3. **Loop.** Each time the model stops (`agent_before_settle`), the extension runs the check. If it exits 0, a decision model judges the change against the rubric; the goal completes only when both pass. A failure sends the model back with its reason: the check script failed (with its output), or the judge rejected the change (with the rubric items it did not accept). The goal tells the model that nobody answers questions while it runs, so it decides ambiguous points itself and lists them in its report. After three failures in a row the goal is **blocked**: the model gets one turn to report, and `/goal resume` continues once you have fixed the cause.
+3. **Loop.** Each time the model stops (`agent_before_settle`), the extension runs the check. A classifier reviews only passing checks; an optional read-only evaluator reviews both outcomes. Completion requires both the check and the judge to pass. The worker gets the failure reason, including the check output or rejected rubric items. After three consecutive failures by default the goal is **blocked**. Fix the cause and run `/goal resume`.
 
 It runs in the foreground by default. For a background run, start Pi in another terminal or Herdr pane with the command as its first message: `pi --approve "/goal start <name>"`. In print mode (`-p`) the command waits until the goal settles.
+
+**After a pause**, fix the cause and use `/goal resume`. For a blocked goal, `/goal start <same-name>` does the same: reload the files, reset the failure count, keep existing Git baselines and skip the initial check. Do not stop first. `/goal stop` ends the run; a subsequent start records new baselines. A fresh start can spend up to 30 minutes checking whether the goal is already met. Use `/goal status` to see progress. The worker receives the full instructions without printing them in the terminal.
 
 ## Goal file
 
@@ -93,9 +95,19 @@ The goal root is the directory Pi runs in. The check runs there with bash and is
 - `judgeModel`: the decision model the interview offers. A provider can list decision models your account cannot call; without this setting the interview offers every available one.
 - `passProbability`: the probability each rubric item needs, above 0 and at most 1. A goal's `pass_probability` overrides it.
 
+### Read-only evaluator
+
+To review failed checks too, set `judge_model: agent:provider/model` in the goal, or `judgeModel` with the same prefix for the interview. Use a chat model that supports Pi side sessions and tools. This replaces the classifier for that goal; probability thresholds apply only to classifiers. The startup check still runs before work begins.
+
+After each work round, a fresh Pi session receives the objective, rubric, Git changes, check result and recent worker activity (last 8,000 characters each for output and activity). It can read files under the goal root, including ignored files. Use a trusted provider and keep sensitive data out of the workspace and logs. The reviewer cannot run shell commands or edit files.
+
+Only `goal_verdict` counts. `complete` requires a passing check. `continue` returns evidence to the worker. `fix_verify` and `blocked` pause for review; neither edits the check. One missing verdict gets one reminder. A second omission, a provider error or a five-minute review timeout blocks the goal. The session stores accepted verdicts with their attempt IDs.
+
 ## Semantics
 
 - **The check decides, not the model.** The model has no tool to mark a goal done.
+- **Hand back a blocked goal.** Only active goals offer `goal_block(reason)`. The model can call it before any failure if a locked check or requirement is faulty or unsafe, proceeding requires a forbidden action, or an external dependency prevents progress. Ordinary test failures still call for a fix. The tool sets `blocked` without counting a failure or running the check or judge again. `/goal status` shows the reason. The rest of the run is for reporting only, with no further tools. Review the issue, fix it yourself or ask the model in a new turn, then `/goal resume` to lock the updated files and continue.
+- **Limits on blocking.** Review the check before starting: the initial check still runs. If you use a `--tools` allowlist, include `goal_block`. Without it, a text report alone does not prevent automatic retries.
 - **Locked files.** While a goal is active, writes to the goal directory and every `protect` path are blocked, and their SHA-256 is compared before each check; adding a file to the goal directory counts as a change. A changed file blocks the goal even if the check now passes. `/goal start` warns when Git ignores a locked path, because then it cannot be committed with the goal.
 - **Session state.** Status and failure count are session entries, so they follow `/resume`, `/fork` and `/tree`. Pressing Escape, or a model call that fails after Pi's retries (rate limit, empty balance), skips the check for that stop without counting a failure; the goal stays active.
 - **Judge.** A passing check is not enough: a separate model call with a fresh context gets the rubric and every change since the goal started in each listed repository (diff plus changed and new files, paths prefixed with the repository) and must accept it. The decision (classifier) model answers one yes/no question per rubric item. Its answer is the probability that the item holds, and each item needs at least `pass_probability`. `/goal start` probes the judge once, so missing credentials show up before the run. A judge that cannot run blocks the goal instead of counting against the model.

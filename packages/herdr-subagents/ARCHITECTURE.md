@@ -98,6 +98,8 @@ One Herdr batch is one finite Session Job. The Job has the shared status `runnin
 
 ## Child boundary
 
+`@maxiaochao/pi-toolkit-core/agent-report` handles publication, attempt checks and the single durable reminder for both Herdr and Goal. Herdr owns the report schema, MCP bridge, pane state, provider recovery and cancellation grace.
+
 Each task owns one Herdr pane and one single-task Pi process. Herdr first starts and detects the interactive Pi, then submits the prompt exactly once. At Pi’s final `agent_settled` boundary, the child extension records settled state but leaves the interactive process alive. The atomic report remains the authoritative task result. Early-finishing children remain visible while sibling tasks continue. Once the whole run settles, the orchestrator closes an unfocused owned tab immediately and defers a focused tab until the user leaves it, so Pi can restore the terminal normally.
 
 Before creating records or panes, the parent resolves the selected Persona against its own enabled resource catalog. It never installs or resolves a source for the child. Selected packages expand into their enabled Extensions, Skills, prompt templates, and themes. Individual Extensions and effective Skills resolve to absolute local paths. The child disables automatic resources, built-in tools, and MCP, then receives only those paths, any parent default extension that answers `provider-instructions:extension-request` on `pi.events`, and the selected built-in tools. `task.json` preserves the Persona selectors, package identities and versions, resolved loadout paths, and project-trust decision for continuation and diagnosis.

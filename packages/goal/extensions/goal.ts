@@ -2,6 +2,8 @@ import { CONFIG_DIR_NAME, getAgentDir, type ExtensionAPI, type ExtensionContext 
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { Type } from "typebox";
+import { evaluate, findEvaluator, recentActivity } from "../src/evaluator.ts";
 import { GOAL_NAME, isProbability, parseGoalFile, type GoalFile } from "../src/goal-file.ts";
 import { classifierQuestions, classifierVerdict, collectEvidence, DEFAULT_PASS_PROBABILITY, rubricItems, type EvidenceRepo } from "../src/judge.ts";
 
@@ -10,6 +12,9 @@ export const CHECK_TIMEOUT_MS = 30 * 60 * 1000;
 const OUTPUT_TAIL_CHARS = 8000;
 const STATE_ENTRY = "goal-state";
 const STATUS_KEY = "goal";
+const BLOCK_TOOL = "goal_block";
+const RESUME_HINT = "After fixing the cause, run /goal resume to keep the original Git baseline.";
+const REPORT_HINT = "Tell the user to run /goal resume after the fix. Do not recommend stopping or starting a new run.";
 const SUBCOMMANDS = ["start", "status", "resume", "stop"];
 const WRITE_TOOLS = new Set(["write", "edit", "apply_patch", "multi_edit", "notebook_edit"]);
 const USAGE = "usage: /goal <task> | start <name> | status | resume | stop";
@@ -132,14 +137,14 @@ function tail(text: string): string {
 	return text.length > OUTPUT_TAIL_CHARS ? `…${text.slice(-OUTPUT_TAIL_CHARS)}` : text;
 }
 
-function startMessage(name: string, goal: GoalFile, locked: string[], repos: string[]): string {
+function startMessage(name: string, goal: GoalFile, locked: string[], repos: string[], escalate: string): string {
 	return [
-		`[Goal: ${name}] Work on the goal below until it is done. Each time you stop, Pi runs \`${goal.check}\`, then a separate decision model judges the change against the rubric below, and sends you back while either fails, at most ${goal.maxFailures} times in a row.`,
-		`- ${locked.join(", ")} decide whether the goal is done and are locked while it runs. If the check or the goal is wrong, stop and say so instead of working around it.`,
+		`[Goal: ${name}] Work on the goal below until it is done. Each time you stop, Pi runs \`${goal.check}\`, then a separate ${goal.judgeModel.startsWith("agent:") ? "review agent" : "decision model"} judges the change against the rubric below, and sends you back while either fails, at most ${goal.maxFailures} times in a row.`,
+		`- ${locked.join(", ")} decide whether the goal is done and are locked while it runs. If the check, the rubric or the goal is wrong or harmful, ${escalate} instead of working around it.`,
 		`- The judge sees only changes in these Git repositories: ${repos.join(", ")}. Work outside them does not count.`,
 		`- Publishing and releasing are ${goal.publish === "allowed" ? "allowed" : "not allowed"}.`,
 		"- Nobody will answer questions while the goal runs. Where the goal is ambiguous, choose the reading it supports best, continue, and list that choice in your report.",
-		"- If the next step needs something the goal does not allow (Off limits, publishing), do not do it; stop and say so in your report.",
+		`- If the next step needs something the goal does not allow (Off limits, publishing), or something outside your reach blocks you, do not do it; ${escalate}.`,
 		"", "## Judge rubric", goal.judge,
 		"",
 		goal.body,
@@ -149,30 +154,49 @@ function startMessage(name: string, goal: GoalFile, locked: string[], repos: str
 export default function (pi: ExtensionAPI) {
 	const interview = readFileSync(new URL("../prompts/interview.md", import.meta.url), "utf8");
 	let state: GoalState | undefined;
+	let reportingBlock = false;
+	let pending: string | undefined;
 	let cwd = process.cwd();
 
 	const showStatus = (ctx: ExtensionContext) => {
 		if (!ctx.hasUI) return;
-		const text = state?.status === "active" ? `🎯 ${state.name} · failures ${state.failures}/${state.maxFailures}`
-			: state?.status === "blocked" ? `🎯 ${state.name} blocked`
+		const text = pending ? `🎯 ${pending}`
+			: state?.status === "active" ? `🎯 ${state.name} · failures ${state.failures}/${state.maxFailures}`
+			: state?.status === "blocked" ? `🎯 ${state.name} blocked · /goal resume`
 			: undefined;
 		ctx.ui.setStatus(STATUS_KEY, text);
+	};
+
+	// A `--tools` allowlist that does not name goal_block keeps it from registering at all.
+	const escalate = () => pi.getActiveTools().includes(BLOCK_TOOL)
+		? `call ${BLOCK_TOOL} with the reason`
+		: "stop and say so in your report";
+
+	// The model sees goal_block only while a goal is active, so other sessions carry no extra tool.
+	const syncBlockTool = () => {
+		const active = pi.getActiveTools();
+		const want = state?.status === "active";
+		if (want === active.includes(BLOCK_TOOL)) return;
+		pi.setActiveTools(want ? [...active, BLOCK_TOOL] : active.filter((name) => name !== BLOCK_TOOL));
 	};
 
 	const save = (ctx: ExtensionContext, next: GoalState) => {
 		state = next;
 		pi.appendEntry(STATE_ENTRY, next);
 		showStatus(ctx);
+		syncBlockTool();
 	};
 
 	const restore = (ctx: ExtensionContext) => {
 		cwd = ctx.cwd;
+		reportingBlock = false;
 		state = undefined;
 		for (const entry of ctx.sessionManager.getBranch()) {
 			if (entry.type === "custom" && entry.customType === STATE_ENTRY) state = entry.data as GoalState;
 		}
 		if (state && !state.bases) state = { ...state, bases: state.base ? { ".": state.base } : {} };
 		showStatus(ctx);
+		syncBlockTool();
 	};
 
 	// A goal is `<name>/goal.md` with its acceptance files beside it, or a lone `<name>.md` from 0.1.0.
@@ -258,41 +282,64 @@ export default function (pi: ExtensionAPI) {
 
 	// Missing credentials show up before a long run, not after the first check passes.
 	const probeJudge = async (ctx: ExtensionContext, goal: GoalFile) => {
+		if (goal.judgeModel.startsWith("agent:")) {
+			findEvaluator(ctx, goal.judgeModel);
+			return;
+		}
 		const outcome = await askJudge(ctx, goal.judgeModel, "The evidence says OK.", "OK");
 		if (outcome.kind === "broken") throw new Error(`the judge model cannot be used: ${outcome.reason.replace(/^the judge model call failed: /, "")}; log in to its provider or set judge_model to another decision model`);
 	};
 
-	// A separate model call with a fresh context: it sees the rubric and the changes, not the working model's claims.
-	// `broken` means the judge itself could not run, which the working model cannot fix.
-	const runJudge = async (ctx: ExtensionContext, goal: GoalState): Promise<JudgeOutcome> => {
+	const runJudge = async (ctx: ExtensionContext, goal: GoalState, check: Awaited<ReturnType<typeof runCheck>>): Promise<JudgeOutcome> => {
 		try {
 			const root = realpathSync(ctx.cwd);
 			const repos: EvidenceRepo[] = Object.entries(goal.bases).map(([label, base]) => ({ dir: resolve(root, label), label, base }));
 			const evidence = await collectEvidence((command, args, dir) => pi.exec(command, args, { cwd: dir }), repos);
+			if (goal.judgeModel.startsWith("agent:")) {
+				const { body, publish } = readGoal(ctx, goal.name).goal;
+				const prompt = [
+					`Goal ${goal.name} (publish: ${publish})`, body, `Rubric:\n${goal.judge}`,
+					`Check: ${goal.check}`, `Exit: ${check.code} (killed: ${check.killed})`, tail(check.stdout + "\n" + check.stderr),
+					`Recent worker activity:\n${recentActivity(ctx)}`, evidence,
+				].join("\n");
+				const verdict = await evaluate(ctx, goal.judgeModel, prompt, check.code === 0 && !check.killed);
+				pi.appendEntry("goal-verdict", verdict);
+				const reason = [verdict.decision + ": " + verdict.summary, ...verdict.evidence, verdict.next_action].filter(Boolean).join("\n");
+				if (verdict.decision === "blocked" || verdict.decision === "fix_verify") return { kind: "broken", reason };
+				return { kind: "verdict", pass: verdict.decision === "complete", reason };
+			}
 			return await askJudge(ctx, goal.judgeModel, goal.judge, evidence, goal.passProbability);
 		} catch (error) {
+			if (ctx.signal?.aborted) return { kind: "aborted" };
 			return { kind: "broken", reason: `the judge model could not run: ${error instanceof Error ? error.message : String(error)}` };
 		}
 	};
 
 	const requireNoGoal = () => {
-		if (state?.status === "active" || state?.status === "blocked") {
+		if (state?.status === "blocked") {
+			throw new Error(`Goal ${state.name} is paused. ${RESUME_HINT} Use /goal stop only to abandon this run.`);
+		}
+		if (state?.status === "active") {
 			throw new Error(`goal ${state.name} is ${state.status}; run /goal stop first`);
 		}
 	};
 
 	const describe = (): string => {
+		if (pending) return `Goal ${pending}`;
 		if (!state) return "No goal in this session. Run /goal <task> to set one up.";
 		const lines = [`Goal ${state.name}: ${state.status}`, `check: ${state.check}`, `repos: ${Object.keys(state.bases).join(", ")}`];
-		lines.push(`judge: ${state.judgeModel}, each rubric item needs p >= ${state.passProbability ?? DEFAULT_PASS_PROBABILITY}`);
+		lines.push(state.judgeModel.startsWith("agent:") ? `judge: ${state.judgeModel}` : `judge: ${state.judgeModel}, each rubric item needs p >= ${state.passProbability ?? DEFAULT_PASS_PROBABILITY}`);
 		if (state.status === "active") lines.push(`failures in a row: ${state.failures}/${state.maxFailures}`);
 		if (state.reason) lines.push(`reason: ${state.reason}`);
+		if (state.status === "blocked") lines.push(RESUME_HINT);
 		return lines.join("\n");
 	};
 
 	const activate = (ctx: ExtensionContext, name: string, goal: GoalFile, locked: Record<string, string>, bases: Record<string, string>) => {
+		const resumed = state?.status === "blocked";
 		save(ctx, { name, status: "active", check: goal.check, judge: goal.judge, judgeModel: goal.judgeModel, passProbability: goal.passProbability ?? readGoalConfig().passProbability ?? DEFAULT_PASS_PROBABILITY, bases, failures: 0, maxFailures: goal.maxFailures, locked });
-		pi.sendMessage({ customType: "goal-start", content: startMessage(name, goal, Object.keys(locked), Object.keys(bases)), display: true }, { triggerTurn: true });
+		ctx.ui.notify(`Goal ${name} ${resumed ? "resumed with the original Git baseline" : "started"}. Failures: 0/${goal.maxFailures}.`, "info");
+		pi.sendMessage({ customType: "goal-start", content: startMessage(name, goal, Object.keys(locked), Object.keys(bases), escalate()), display: false }, { triggerTurn: true });
 	};
 
 	const start = async (ctx: ExtensionContext, name: string) => {
@@ -300,10 +347,14 @@ export default function (pi: ExtensionAPI) {
 		const { goal, locked } = readGoal(ctx, name);
 		const bases = await headCommits(ctx, goal.repos);
 		await warnUncommittable(ctx, Object.keys(locked));
-		ctx.ui.notify(`Running the check once; it must fail before goal ${name} starts.`, "info");
+		pending = `${name} · initial check: ${goal.check}`;
+		showStatus(ctx);
+		ctx.ui.notify(`Starting ${name}: checking whether the goal is already met. This can take up to ${CHECK_TIMEOUT_MS / 60000} minutes. No action needed.`, "info");
 		const result = await runCheck(ctx, goal.check);
 		if (result.killed) throw new Error(`the check did not finish within ${CHECK_TIMEOUT_MS / 60000} minutes; fix it before starting`);
-		if (result.code === 0) throw new Error("the check already passes, so it does not test the goal; fix the acceptance test first");
+		if (result.code === 0) throw new Error("the check already passes. Review the goal and check before starting a new run.");
+		pending = `${name} · checking judge availability`;
+		showStatus(ctx);
 		await probeJudge(ctx, goal);
 		activate(ctx, name, goal, locked, bases);
 	};
@@ -313,7 +364,8 @@ export default function (pi: ExtensionAPI) {
 	const resume = async (ctx: ExtensionContext) => {
 		if (state?.status !== "active" && state?.status !== "blocked") throw new Error("no active or blocked goal to resume");
 		if (state.status === "active") {
-			pi.sendMessage({ customType: "goal-resume", content: `[Goal: ${state.name}] Continue working on the goal until both the check script and the judge model pass. Follow the rules from the goal start.`, display: true }, { triggerTurn: true });
+			ctx.ui.notify(`Continuing ${state.name}. Failures: ${state.failures}/${state.maxFailures}.`, "info");
+			pi.sendMessage({ customType: "goal-resume", content: `[Goal: ${state.name}] Continue working on the goal until both the check script and the judge model pass. Follow the rules from the goal start. If the check is wrong or unsafe, ${escalate()}.`, display: false }, { triggerTurn: true });
 			return;
 		}
 		const { goal, locked } = readGoal(ctx, state.name);
@@ -325,17 +377,52 @@ export default function (pi: ExtensionAPI) {
 
 	const blockForTamper = (ctx: ExtensionContext, goal: GoalState, changed: string) => {
 		save(ctx, { ...goal, status: "blocked", reason: `${changed} changed during the run` });
-		ctx.ui.notify(`Goal ${goal.name} is blocked: ${changed} changed during the run.`, "error");
-		return `Goal ${goal.name} is blocked: ${changed} changed during the run, and it decides whether the goal is done. Stop working on the goal and report what changed it and why, following the goal's Report section.`;
+		ctx.ui.notify(`Goal ${goal.name} is blocked: ${changed} changed during the run. ${RESUME_HINT}`, "error");
+		return `Goal ${goal.name} is blocked: ${changed} changed during the run, and it decides whether the goal is done. Stop working on the goal and report what changed it and why, following the goal's Report section. ${REPORT_HINT}`;
 	};
 
 	pi.on("session_start", async (_event, ctx) => restore(ctx));
 	pi.on("session_tree", async (_event, ctx) => restore(ctx));
+	pi.on("agent_settled", () => { reportingBlock = false; });
+	pi.on("before_agent_start", (event) => {
+		if (state?.status !== "blocked") return;
+		return { systemPrompt: `${event.systemPrompt}\n\nGoal ${state.name} is paused. ${REPORT_HINT} A clean Git working tree is not required to resume.` };
+	});
 
 	pi.on("tool_call", async (event, ctx) => {
+		// Blocking must not let the same run edit a now-unlocked check or invoke it by hand.
+		if (reportingBlock) return { block: true, terminate: true, reason: "Goal blocked. Report the blocker without further tools." };
 		if (state?.status !== "active") return;
 		const hit = lockedWrite(event.toolName, event.input as Record<string, unknown>, ctx.cwd, Object.keys(state.locked));
-		if (hit) return { block: true, reason: `goal: ${hit} decides whether goal ${state.name} is done and is locked while it runs; if it is wrong, stop and tell the user` };
+		if (hit) return { block: true, reason: `goal: ${hit} decides whether goal ${state.name} is done and is locked while it runs; if it is wrong or harmful, ${escalate()}` };
+	});
+
+	pi.registerTool({
+		name: BLOCK_TOOL,
+		label: "Goal block",
+		description: "Stop the active goal and hand it back to the user. Call it when the locked goal, check or rubric is wrong or harmful, when the next step needs something the goal forbids (Off limits, publishing), or when something outside your reach blocks you. Do not call it only because the work is hard or slow. After it returns, stop and write the report the goal asks for.",
+		parameters: Type.Object({
+			reason: Type.String({ minLength: 1, description: "What blocks the goal, with the evidence, and what the user must fix or decide" }),
+		}),
+		defaultActive: false,
+		exposure: "model-only",
+		executionMode: "sequential",
+		async execute(_toolCallId, { reason }, _signal, _onUpdate, ctx) {
+			if (state?.status !== "active") {
+				return { content: [{ type: "text" as const, text: "Error: no goal is active." }], details: { blocked: false }, isError: true };
+			}
+			const text = reason.trim();
+			if (!text) {
+				return { content: [{ type: "text" as const, text: "Error: give a concrete reason for blocking the goal." }], details: { blocked: false }, isError: true };
+			}
+			reportingBlock = true;
+			save(ctx, { ...state, status: "blocked", reason: `blocked by the model: ${text}` });
+			ctx.ui.notify(`Goal ${state.name} is blocked by the model: ${text}\nIts files are unlocked; fix the cause, then run /goal resume.`, "warning");
+			return {
+				content: [{ type: "text" as const, text: `Goal ${state.name} is blocked and its files are unlocked for the user. Stop working on the goal now. Without calling more tools, write a report following the goal's Report section. Include the evidence, what the user must fix or decide, and a proposed correction if the check is defective. Do not apply it. ${REPORT_HINT}` }],
+				details: { blocked: true, reason: text },
+			};
+		},
 	});
 
 	// The write lock matches command text, so a script can get past it. Catch that right after the call.
@@ -364,21 +451,28 @@ export default function (pi: ExtensionAPI) {
 		if (changed) return sendBack(blockForTamper(ctx, goal, changed));
 
 		const result = await runCheck(ctx, goal.check);
-		let failure: string;
-		if (result.code !== 0) {
+		if (state !== goal || ctx.signal?.aborted) return;
+		const afterCheck = changedLock(ctx.cwd, goal);
+		if (afterCheck) return sendBack(blockForTamper(ctx, goal, afterCheck));
+		let failure = "";
+		if (result.code !== 0 || result.killed) {
 			const outcome = result.killed ? `did not finish within ${CHECK_TIMEOUT_MS / 60000} minutes` : `exited ${result.code}`;
 			failure = `the check script failed: \`${goal.check}\` ${outcome}.`;
 			failure += `\n\n${tail(`${result.stdout}\n${result.stderr}`.trim())}`;
-		} else {
-			const verdict = await runJudge(ctx, goal);
+		}
+		if (!failure || goal.judgeModel.startsWith("agent:")) {
+			const verdict = await runJudge(ctx, goal, result);
+			if (state !== goal || ctx.signal?.aborted) return;
+			const afterReview = changedLock(ctx.cwd, goal);
+			if (afterReview) return sendBack(blockForTamper(ctx, goal, afterReview));
 			if (verdict.kind === "aborted") return;
 			if (verdict.kind === "broken") {
 				save(ctx, { ...goal, status: "blocked", reason: verdict.reason });
-				ctx.ui.notify(`Goal ${goal.name} is blocked: ${verdict.reason}`, "error");
-				return sendBack(`Goal ${goal.name} is blocked.\nReason: the check script passed, but ${verdict.reason}.\n\nThis is outside your reach; stop working on the goal and report, following the goal's Report section.`);
+				ctx.ui.notify(`Goal ${goal.name} is blocked: ${verdict.reason}\n${RESUME_HINT}`, "error");
+				reportingBlock = true;
+				return sendBack(`Goal ${goal.name} is blocked.\nReason: ${failure || "the check script passed, but"} ${verdict.reason}.\n\nThis is outside your reach; stop working and report without further tools, following the goal's Report section. ${REPORT_HINT}`);
 			}
-			if (verdict.pass) failure = "";
-			else failure = `the check script passed, but the judge model rejected the change against the rubric.\n\n${verdict.reason}`;
+			if (!verdict.pass) failure = `${failure || "the check script passed, but the judge model rejected the change against the rubric."}\n\n${verdict.reason}`;
 		}
 
 		if (!failure) {
@@ -392,12 +486,12 @@ export default function (pi: ExtensionAPI) {
 		const details = detail.length ? `\n\n${detail.join("\n\n")}` : "";
 		if (failures >= goal.maxFailures) {
 			save(ctx, { ...goal, status: "blocked", failures, reason: `not done after ${goal.maxFailures} tries in a row` });
-			ctx.ui.notify(`Goal ${goal.name} is blocked: not done after ${goal.maxFailures} tries in a row. Last reason: ${summary} Fix the cause, then run /goal resume.`, "warning");
-			return sendBack(`Goal ${goal.name} is blocked: it is still not done after ${goal.maxFailures} tries in a row.\nLast reason: ${summary}${details}\n\nStop working on the goal and report what blocks you, following the goal's Report section.`);
+			ctx.ui.notify(`Goal ${goal.name} paused (${failures}/${goal.maxFailures}). ${RESUME_HINT}\nLast reason: ${summary}`, "warning");
+			return sendBack(`Goal ${goal.name} is blocked: it is still not done after ${goal.maxFailures} tries in a row.\nLast reason: ${summary}${details}\n\nStop working on the goal and report what blocks you, following the goal's Report section. ${REPORT_HINT}`);
 		}
 		save(ctx, { ...goal, failures });
 		ctx.ui.notify(`Goal ${goal.name} is not done (failure ${failures} of ${goal.maxFailures}): ${summary}`, "warning");
-		return sendBack(`Goal ${goal.name} is not done (failure ${failures} of ${goal.maxFailures} in a row).\nReason: ${summary}${details}\n\nKeep working until both the check script and the judge model pass. Nobody will answer questions; follow the rules from the goal start. If the check, the rubric or the goal is wrong, or something outside your reach blocks you, stop and say so instead of working around it.`);
+		return sendBack(`Goal ${goal.name} is not done (failure ${failures} of ${goal.maxFailures} in a row).\nReason: ${summary}${details}\n\nKeep working until both the check script and the judge model pass. Nobody will answer questions; follow the rules from the goal start. If the check, the rubric or the goal is wrong or harmful, or something outside your reach blocks you, ${escalate()} instead of working around it.`);
 	});
 
 	pi.registerCommand("goal", {
@@ -420,21 +514,37 @@ export default function (pi: ExtensionAPI) {
 			try {
 				const command = parseCommand(args);
 				if (command.kind === "status") return ctx.ui.notify(describe(), "info");
+				if (pending) return ctx.ui.notify(`Goal ${pending}. Please wait; no need to repeat the command.`, "info");
 				if (command.kind === "stop") {
 					if (state?.status !== "active" && state?.status !== "blocked") throw new Error("no active or blocked goal to stop");
 					save(ctx, { ...state, status: "stopped", reason: "stopped by the user" });
 					return ctx.ui.notify(`Goal ${state.name} stopped.`, "info");
 				}
-				await ctx.waitForIdle();
-				if (command.kind === "start") await start(ctx, command.name);
-				else if (command.kind === "resume") await resume(ctx);
-				else {
+				if (command.kind === "start" || command.kind === "resume") {
+					const same = command.kind === "start" && state?.name === command.name;
+					if (same && state?.status === "active") return ctx.ui.notify(`goal ${state.name} is active. To continue after an interruption, run /goal resume.`, "info");
+					pending = `${command.kind === "start" ? command.name : state?.name ?? ""} · waiting for Pi`;
+					showStatus(ctx);
+					try {
+						await ctx.waitForIdle();
+						if (command.kind === "resume" || (same && state?.status === "blocked")) await resume(ctx);
+						else await start(ctx, command.name);
+					} finally {
+						pending = undefined;
+						showStatus(ctx);
+					}
+				} else {
+					await ctx.waitForIdle();
 					requireNoGoal();
 					const configured = readGoalConfig().judgeModel;
-					if (configured) await findClassifier(ctx, configured);
+					if (configured?.startsWith("agent:")) findEvaluator(ctx, configured);
+					else if (configured) await findClassifier(ctx, configured);
 					const classifiers = configured ? [configured] : await availableClassifiers(ctx);
 					if (classifiers.length === 0) throw new Error(`a goal needs a decision (classifier) model to judge it, and none has working credentials; log in to a provider that offers one (Pi docs: models.md, Use decision models), then name it in ${join(getAgentDir(), "goal.json")}`);
-					const content = interview.replaceAll("{{task}}", command.task).replaceAll("{{dir}}", `${CONFIG_DIR_NAME}/goals`).replaceAll("{{configDir}}", CONFIG_DIR_NAME).replaceAll("{{checkMinutes}}", String(CHECK_TIMEOUT_MS / 60000)).replaceAll("{{classifiers}}", classifiers.map((id) => `\`${id}\``).join(", "));
+					const judgeInstructions = configured?.startsWith("agent:")
+						? `Use \`${configured}\` for judge_model. Explain that after each check, successful or not, a read-only agent reviews the goal, recent worker activity, check output and changes. It may read files under the goal root. Do not set pass_probability.`
+						: `After the check passes, a separate decision model answers yes or no for each item using only changes since the goal started. Recommend one of these decision models: ${classifiers.map((id) => `\`${id}\``).join(", ")}.`;
+					const content = interview.replaceAll("{{task}}", command.task).replaceAll("{{dir}}", `${CONFIG_DIR_NAME}/goals`).replaceAll("{{configDir}}", CONFIG_DIR_NAME).replaceAll("{{checkMinutes}}", String(CHECK_TIMEOUT_MS / 60000)).replaceAll("{{judgeInstructions}}", judgeInstructions);
 					pi.sendMessage({ customType: "goal-interview", content, display: true }, { triggerTurn: true });
 				}
 				// Print and JSON modes exit when the handler returns, which would abort the run it started.

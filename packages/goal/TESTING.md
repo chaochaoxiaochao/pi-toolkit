@@ -4,6 +4,7 @@ Run from the repository root:
 
 ```bash
 npm --prefix packages/goal test
+npm --prefix packages/goal run load-test
 node scripts/pack-package.mjs ./packages/goal --dry-run
 ```
 
@@ -17,8 +18,11 @@ node scripts/pack-package.mjs ./packages/goal --dry-run
 - The settle loop: each send-back names its reason (the check script failed, or the judge model rejected the change with the failing rubric items and their probabilities), `max_failures` failures block the goal, an aborted run or a failed model call skips the check without counting, resume continues an active goal with its count intact or restarts a blocked goal with a fresh count, and a passing check plus judge completes it. State is rebuilt from the session branch; stop ends the goal.
 - Goal directories and repositories: a parent folder whose `.gitignore` hides a nested repository. `<name>/goal.md` is found and completed by name, and conflicts with a lone `<name>.md`; a `repos` path that is not a repository is refused; each listed repository records its own commit; the judge sees the nested repository's diff and new files with its path prefix, and names an unlisted nested repository instead of reading it as a deleted file. The whole goal directory is locked (writes into it, `rm -rf`, a file added by a script), while a sibling that only shares the prefix stays writable. An ignored goal directory is reported with the `.gitignore` fix, and a session saved before `repos` existed still judges the root repository.
 - The judge: it sees the diff and new files but not the conversation; an aborted call neither passes nor counts; a failed call blocks the goal without counting as the model's failure; the pass threshold defaults to 0.9, `goal.json` `passProbability` changes it, and the goal's `pass_probability` overrides that.
+- `goal_block`: only active goals expose the tool, including after session restore. Other tools are preserved. Calls without an active goal or a nonblank reason fail. Blocking records the reason, preserves the failure count and disables further tools until the report settles. The next user turn can repair the check; `/goal resume` locks the updated files. Test the prompt fallback when a `--tools` allowlist excludes the tool.
 
-`tests/goal-print-run.mjs` runs the installed Pi headless (`-p "/goal start demo"`) in a Git repository with a goal directory (`.pi/goals/demo/goal.md` and its `check.sh`), an offline scripted model and an offline decision model (`tests/fixtures/provider.ts`). The model tries to overwrite the locked acceptance test, claims to be done, is sent back because the check script failed, then creates the file, and the judge passes it. The test asserts the blocked write, one send-back with its reason, the final reply, and the recorded states. It also proves the extension loads in a real Pi; `pi -ne -e <entry>` alone exits 0 even for an extension that fails to load.
+`tests/goal-print-run.mjs` runs the installed Pi headless with an offline scripted model and an offline decision model (`tests/fixtures/provider.ts`). The `demo` goal verifies a blocked write to the acceptance test, one send-back with its reason, the fix and the final state. The `stuck` goal has a defective check. Count actual script executions: only the startup check may run. Expect one successful `goal_block`, a report without further tools, and `active → blocked` with the reason and zero failures.
+
+The offline evaluator fixture uses real Pi side sessions. Verify a read-only tool set, one reminder, separate attempt IDs, failure then success, `fix_verify`, a missing verdict and a rejected `complete` after a failed check. Extension tests also cover overlapping start requests, hidden full prompts and same-name resume after HEAD advances.
 
 For a manual TUI check, run Pi with `-e ./packages/goal/extensions/goal.ts` in a scratch Git repository with at least one decision model available, run `/goal <a small task>`, answer the five questions, then `/goal start <name>`. Confirm the footer status shows the failure count, each send-back says whether the check script or the judge model failed, and the goal completes when both pass.
 

@@ -75,4 +75,6 @@ pi update npm:@maxiaochao/pi-herdr-subagents
 
 ## 测试与架构
 
+Herdr 和 Goal 共用内嵌 Core 的报告协议。子 Agent 空闲不等于任务完成，只接受本次尝试中通过校验的报告。
+
 详见 [TESTING.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/TESTING.md) 与 [ARCHITECTURE.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/ARCHITECTURE.md)。

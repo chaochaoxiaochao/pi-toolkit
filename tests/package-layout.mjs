@@ -38,7 +38,7 @@ for (const [slug] of children) {
   const manifest = JSON.parse(readFileSync(join("packages", slug, "package.json"), "utf8"));
   assert.equal(lock.packages[`packages/${slug}`].version, manifest.version, `${slug} lockfile version mismatch`);
 }
-for (const manifestPath of ["package.json", "packages/background-tasks/package.json", "packages/herdr-subagents/package.json"]) {
+for (const manifestPath of ["package.json", "packages/background-tasks/package.json", "packages/herdr-subagents/package.json", "packages/goal/package.json"]) {
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
   assert.equal(manifest.dependencies["@maxiaochao/pi-toolkit-core"], core.version, `${manifestPath} core dependency mismatch`);
   assert.equal(manifest.bundledDependencies.includes("@maxiaochao/pi-toolkit-core"), true, `${manifestPath} must bundle core`);

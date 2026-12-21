@@ -542,24 +542,32 @@ async function recordScheduler() {
   }
 }
 
-/** @maxiaochao/pi-goal (offline scripted model: premature claim, sent back by the check, then the fix) */
+/** @maxiaochao/pi-goal: retry a failed check, then hand back a defective check. */
 async function recordGoal() {
   const work = mkdtempSync(join(tmpdir(), "media-goal-"));
   try {
     const projectDir = join(work, "greet");
     const agentDir = join(work, "agent");
-    mkdirSync(join(projectDir, ".pi/goals"), { recursive: true });
-    mkdirSync(join(projectDir, "tests/acceptance"), { recursive: true });
+    mkdirSync(join(projectDir, ".pi/goals/greet"), { recursive: true });
+    mkdirSync(join(projectDir, ".pi/goals/docs"), { recursive: true });
     initNightOwlAgentDir(agentDir);
     writeFileSync(join(projectDir, "greet.mjs"), `console.log("Hello");\n`);
-    writeFileSync(join(projectDir, "tests/acceptance/greet.sh"), `out=$(node greet.mjs); [ "$out" = "Hello, Pi!" ] || { echo "expected 'Hello, Pi!', got '$out'"; exit 1; }\n`);
-    writeFileSync(join(projectDir, ".pi/goals/greet.md"), [
-      "---", "check: bash tests/acceptance/greet.sh", "publish: forbidden", "protect:", "  - tests/acceptance/greet.sh",
-      "judge: |", "  - greet.mjs stays a one-line script.", "judge_model: demo-judge/rubric-1", "---",
+    writeFileSync(join(projectDir, ".pi/goals/greet/check.sh"), `out=$(node greet.mjs); [ "$out" = "Hello, Pi!" ] || { echo "expected 'Hello, Pi!', got '$out'"; exit 1; }\n`);
+    writeFileSync(join(projectDir, ".pi/goals/greet/goal.md"), [
+      "---", "check: bash .pi/goals/greet/check.sh", "publish: forbidden",
+      "judge: |", "  - greet.mjs stays a one-line script.", "judge_model: agent:demo/gpt-5.4-codex", "---",
       "## Objective", "Make greet.mjs print `Hello, Pi!`.", "",
       "## Done", "- `node greet.mjs` prints exactly `Hello, Pi!`", "",
       "## Off limits", "Only greet.mjs changes.", "",
       "## Report", "What changed and the check result.", "",
+    ].join("\n"));
+    writeFileSync(join(projectDir, ".pi/goals/docs/goal.md"), [
+      "---", "check: test -f manual.txt", "publish: forbidden",
+      "judge: README.md describes the greeting.", "judge_model: demo-judge/rubric-1", "---",
+      "## Objective", "Document the greeting in README.md.",
+      "## Done", "README.md includes the output.",
+      "## Off limits", "Only README.md may change.",
+      "## Report", "Report any conflict.", "",
     ].join("\n"));
     const git = (args) => execFileSync("git", args, {
       cwd: projectDir, stdio: "ignore",
@@ -586,9 +594,18 @@ export default function (pi: ExtensionAPI) {
     const provider = join(work, "provider.ts");
     writeDemoProvider(provider, { handlerSource: `
         const textOf = (m: any) => typeof m?.content === "string" ? m.content : (m?.content ?? []).map((b: any) => b.type === "text" ? b.text : "").join("\\n");
-        const last: any = context.messages.at(-1);
+        const last: any = context.messages.findLast((message: any) => message.role !== "system");
         const everything = context.messages.map(textOf).join("\\n");
-        if (last?.role === "toolResult") await streamText(stream, "Updated greet.mjs to print Hello, Pi!. The check should pass now.");
+        if (textOf(last).startsWith("Goal greet (publish:")) {
+          const pass = textOf(last).includes("Exit: 0");
+          await emitToolCalls(stream, [{ id: "review-1", name: "goal_verdict", arguments: {
+            decision: pass ? "complete" : "continue", summary: pass ? "Greeting verified." : "Fix the greeting.",
+            evidence: [pass ? "One line, correct output." : "greet.mjs prints the wrong name."],
+          } }]);
+        }
+        else if (last?.toolName === "goal_block") await streamText(stream, "I stopped without rerunning the check. Replace manual.txt with README.md in the check, then run /goal resume.");
+        else if (everything.includes("[Goal: docs]")) await emitToolCalls(stream, [{ id: "block-1", name: "goal_block", arguments: { reason: "The check requires manual.txt but only README.md may change." } }]);
+        else if (last?.role === "toolResult") await streamText(stream, "Updated greet.mjs to print Hello, Pi!. The check should pass now.");
         else if (everything.includes("is not done")) await emitToolCalls(stream, [{ id: "fix-1", name: "bash", arguments: { command: ${JSON.stringify(fix)} } }]);
         else await streamText(stream, "greet.mjs already prints a greeting, so the goal looks done.");
       ` });
@@ -619,6 +636,12 @@ export default function (pi: ExtensionAPI) {
         await s.key("\r", 250);
         await s.waitFor("Goal greet: complete");
         await s.hold(1800);
+        await s.type("/goal start docs", { chunkSize: 3, delayMs: 70 });
+        await s.key("\r", 250);
+        await s.waitFor("I stopped without rerunning");
+        const screen = await s.waitFor("docs blocked");
+        if (screen.includes("not found") || !screen.includes("blocked by the model")) throw new Error(screen);
+        await s.hold(2200);
       },
     });
   } finally {

@@ -57,9 +57,18 @@ const messages = [];
 const branch = [];
 const notifications = [];
 const statuses = new Map();
+const tools = new Map();
+let activeTools = ["read", "bash", "write"];
+let allowBlockTool = true;
 const pi = {
 	on(name, handler) { handlers.set(name, handler); },
 	registerCommand(name, definition) { commands.set(name, definition); },
+	registerTool(definition) {
+		tools.set(definition.name, definition);
+		if (definition.defaultActive !== false) activeTools.push(definition.name);
+	},
+	getActiveTools() { return [...activeTools]; },
+	setActiveTools(names) { activeTools = names.filter((name) => allowBlockTool || name !== "goal_block"); },
 	appendEntry(customType, data) { branch.push({ type: "custom", customType, data: structuredClone(data) }); },
 	sendMessage(message, options) { messages.push({ message, options }); },
 	async exec(command, args, options) {
@@ -97,6 +106,9 @@ const goal = commands.get("goal");
 const run = (args) => goal.handler(args, ctx);
 const settle = (entries = [{ type: "custom_message", customType: "other", content: "keep me", display: false }], outcome = "completed") => handlers.get("agent_before_settle")({ entries, outcome }, ctx);
 const toolCall = (toolName, input) => handlers.get("tool_call")({ toolName, input }, ctx);
+const blockTool = tools.get("goal_block");
+const callBlock = (reason) => blockTool.execute("call-1", { reason }, undefined, undefined, ctx);
+const blockToolActive = () => activeTools.includes("goal_block");
 
 try {
 	assert.deepEqual(parseCommand("start a b"), { kind: "interview", task: "start a b" }, "start with more than one word is a task");
@@ -104,6 +116,11 @@ try {
 	assert.throws(() => parseCommand("start"), /usage/);
 
 	await handlers.get("session_start")({ reason: "startup" }, ctx);
+	assert.ok(blockTool, "goal_block is registered");
+	assert.equal(blockToolActive(), false, "goal_block is hidden while no goal is active");
+	const idle = await callBlock("nothing");
+	assert.equal(idle.isError, true);
+	assert.match(idle.content[0].text, /no goal is active/);
 	assert.deepEqual(goal.getArgumentCompletions("").map((item) => item.value), ["start", "status", "resume", "stop"]);
 	assert.deepEqual(goal.getArgumentCompletions("st").map((item) => item.value), ["start", "status", "stop"]);
 	assert.deepEqual(goal.getArgumentCompletions("start d").map((item) => item.value), ["start demo"]);
@@ -171,12 +188,18 @@ try {
 	assert.equal(branch.length, 0, "a goal whose check already passes never starts");
 
 	markUndone();
+	const startRun = run("start demo");
 	await run("start demo");
+	assert.match(lastNotice().message, /no need to repeat/);
+	await startRun;
+	assert.match(lastNotice().message, /Goal demo started/);
+	assert.equal(notifications.some(({ message }) => message.includes("must fail before")), false);
 	assert.equal(branch.at(-1).data.status, "active");
 	assert.deepEqual(Object.keys(branch.at(-1).data.locked), [goalFile, acceptance]);
 	assert.equal(statuses.get("goal"), `🎯 demo · failures 0/${MAX_FAILURES}`);
 	const started = messages.at(-1);
 	assert.equal(started.message.customType, "goal-start");
+	assert.equal(started.message.display, false, "send the full instructions to the worker, not the terminal");
 	assert.deepEqual(started.options, { triggerTurn: true });
 	assert.match(started.message.content, /^\[Goal: demo\]/);
 	assert.match(started.message.content, new RegExp(`Pi runs \`bash ${acceptance}\``));
@@ -184,7 +207,10 @@ try {
 	assert.match(started.message.content, /## Judge rubric\n- README\.md has a usage example\./);
 	assert.match(started.message.content, /Publishing and releasing are not allowed/);
 	assert.match(started.message.content, /Nobody will answer questions while the goal runs\./);
-	assert.match(started.message.content, /needs something the goal does not allow .* do not do it; stop and say so in your report/);
+	assert.match(started.message.content, /needs something the goal does not allow .*outside your reach blocks you, do not do it; call goal_block with the reason/);
+	assert.match(started.message.content, /If the check, the rubric or the goal is wrong or harmful, call goal_block with the reason instead of working around it/);
+	assert.equal(blockToolActive(), true, "goal_block is offered while the goal is active");
+	assert.deepEqual(activeTools.slice(0, 3), ["read", "bash", "write"], "other active tools are kept");
 	assert.deepEqual(Object.keys(branch.at(-1).data.bases), ["."], "without repos the goal root's repository is judged");
 	assert.match(branch.at(-1).data.bases["."], /^[0-9a-f]{40}$/, "the goal records the commit it started from");
 	assert.match(started.message.content, /The judge sees only changes in these Git repositories: \.\. Work outside them does not count\./);
@@ -204,7 +230,7 @@ try {
 	]) {
 		const result = await toolCall(toolName, input);
 		assert.equal(result?.block, true, `${toolName} ${JSON.stringify(input)} must be blocked`);
-		assert.match(result.reason, /is locked while it runs/);
+		assert.match(result.reason, /is locked while it runs; if it is wrong or harmful, call goal_block with the reason/);
 	}
 	assert.equal(await toolCall("bash", { command: `cat ${acceptance}` }), undefined, "reading a locked file is allowed");
 	assert.equal(await toolCall("write", { path: "src/done.ts", content: "x" }), undefined, "other files stay writable");
@@ -215,17 +241,32 @@ try {
 	assert.equal(first.entries[1].customType, "goal-check");
 	assert.match(first.entries[1].content, /is not done \(failure 1 of 3 in a row\)\.\nReason: the check script failed: .* exited 1\./);
 	assert.match(first.entries[1].content, /done\.txt is missing/);
+	assert.match(first.entries[1].content, /or something outside your reach blocks you, call goal_block with the reason instead of working around it\.$/);
 	assert.equal(statuses.get("goal"), `🎯 demo · failures 1/${MAX_FAILURES}`);
 	await settle();
 	const blocked = await settle();
 	assert.equal(blocked.continue, true, "a blocked goal gets one turn to report");
 	assert.match(blocked.entries[1].content, /is blocked: it is still not done after 3 tries in a row\.\nLast reason: the check script failed: .* exited 1\.[\s\S]*done\.txt is missing[\s\S]*Stop working on the goal/);
 	assert.equal(branch.at(-1).data.status, "blocked");
-	assert.equal(statuses.get("goal"), "🎯 demo blocked");
+	assert.equal(statuses.get("goal"), "🎯 demo blocked · /goal resume");
+	assert.match(blocked.entries[1].content, /run \/goal resume after the fix/);
+	await handlers.get("session_start")({}, ctx);
+	const instructions = () => handlers.get("before_agent_start")({ systemPrompt: "Existing instructions" }, ctx);
+	assert.match(instructions().systemPrompt, /^Existing instructions[\s\S]*run \/goal resume after the fix/);
+	await run("status");
+	assert.match(lastNotice().message, /run \/goal resume to keep the original Git baseline/);
+	assert.equal(blockToolActive(), false, "a blocked goal hides goal_block");
 	assert.equal(await settle(), undefined, "a blocked goal no longer runs the check");
 	assert.equal(await toolCall("write", { path: goalFile, content: "x" }), undefined, "a blocked goal unlocks its files so the user can fix them");
 
-	await run("resume");
+	const originalBases = branch.at(-1).data.bases;
+	git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--allow-empty", "-qm", "advance baseline");
+	markDone();
+	await run("start demo");
+	assert.match(lastNotice().message, /resumed with the original Git baseline/);
+	assert.equal(instructions(), undefined, "no pause instructions once active");
+	assert.deepEqual(branch.at(-1).data.bases, originalBases, "same-name start resumes without a fresh baseline or initial failing check");
+	markUndone();
 	assert.equal(branch.at(-1).data.status, "active");
 	assert.equal(branch.at(-1).data.failures, 0, "resume starts a fresh count");
 	assert.equal(messages.at(-1).message.customType, "goal-start");
@@ -272,6 +313,58 @@ try {
 	assert.equal(statuses.has("goal"), false);
 	await run("stop");
 	assert.match(lastNotice().message, /no active or blocked goal to stop/);
+
+	writeFileSync(join(project, acceptance), checkScript);
+	await run("start demo");
+	assert.equal(blockToolActive(), true);
+	assert.equal((await callBlock("  ")).isError, true);
+	assert.equal(branch.at(-1).data.status, "active", "a blank reason cannot block a goal");
+	await settle();
+	const failuresBefore = branch.at(-1).data.failures;
+	assert.equal(failuresBefore, 1);
+	const selfBlocked = await callBlock("  demo.sh kills the device daemons before it checks them  ");
+	assert.notEqual(selfBlocked.isError, true);
+	assert.match(selfBlocked.content[0].text, /^Goal demo is blocked and its files are unlocked for the user\. Stop working on the goal now[\s\S]*following the goal's Report section/);
+	assert.deepEqual(selfBlocked.details, { blocked: true, reason: "demo.sh kills the device daemons before it checks them" });
+	assert.equal(branch.at(-1).data.status, "blocked");
+	assert.equal(branch.at(-1).data.reason, "blocked by the model: demo.sh kills the device daemons before it checks them");
+	assert.equal(branch.at(-1).data.failures, failuresBefore, "blocking is not counted as a failure");
+	assert.equal(lastNotice().level, "warning");
+	assert.match(lastNotice().message, /^Goal demo is blocked by the model: demo\.sh kills[\s\S]*fix the cause, then run \/goal resume/);
+	assert.equal(blockToolActive(), false, "goal_block is hidden once the goal is blocked");
+	assert.equal((await toolCall("write", { path: acceptance, content: "x" })).block, true);
+	assert.equal((await toolCall("bash", { command: `bash ${acceptance}` })).block, true);
+	assert.equal(await settle(), undefined, "a goal the model blocked lets Pi settle without running the check");
+	await handlers.get("agent_settled")({ aborted: false }, ctx);
+	assert.equal(await toolCall("write", { path: acceptance, content: "x" }), undefined, "a goal the model blocked unlocks its files for the user");
+	assert.equal((await callBlock("again")).isError, true, "a blocked goal cannot be blocked again");
+	await run("status");
+	assert.match(lastNotice().message, /: blocked\n[\s\S]*reason: blocked by the model: demo\.sh kills/);
+	writeFileSync(join(project, acceptance), checkScript.replace("missing", "still missing"));
+	await run("resume");
+	assert.equal(branch.at(-1).data.status, "active", "after the user fixes the check, resume restarts the goal");
+	assert.equal(branch.at(-1).data.failures, 0);
+	assert.equal(branch.at(-1).data.reason, undefined);
+	assert.equal(blockToolActive(), true);
+	assert.match((await settle()).entries[1].content, /done\.txt is still missing/, "resume locks the fixed check");
+	await run("stop");
+	assert.equal(blockToolActive(), false, "a stopped goal hides goal_block");
+
+	branch.push({ type: "custom", customType: "goal-state", data: { ...branch.at(-1).data, status: "active" } });
+	await handlers.get("session_start")({ reason: "resume" }, ctx);
+	assert.equal(blockToolActive(), true, "reloading a session with an active goal offers goal_block again");
+	await run("stop");
+
+	allowBlockTool = false;
+	writeFileSync(join(project, acceptance), checkScript);
+	await run("start demo");
+	assert.equal(blockToolActive(), false);
+	assert.match(messages.at(-1).message.content, /wrong or harmful, stop and say so in your report instead of working around it/, "without goal_block (a --tools allowlist) the model is told to stop and report");
+	assert.doesNotMatch(messages.at(-1).message.content, /goal_block/);
+	assert.match((await toolCall("write", { path: goalFile, content: "x" })).reason, /if it is wrong or harmful, stop and say so in your report$/);
+	assert.doesNotMatch((await settle()).entries[1].content, /goal_block/);
+	await run("stop");
+	allowBlockTool = true;
 
 	const toolResult = (event) => handlers.get("tool_result")(event, ctx);
 	writeFileSync(join(project, acceptance), checkScript);

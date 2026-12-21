@@ -1,3 +1,7 @@
+## Unreleased
+
+- Share terminal report publication and the single durable reminder with Goal. The Herdr report format, commands and cancellation behavior are unchanged.
+
 ## 2026-12-15 - v0.14.8
 
 - forward provider-instructions extension to child Pi; add per-family provider guidance
