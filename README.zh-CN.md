@@ -8,9 +8,91 @@
 
 [pi.dev 商店页](https://pi.dev/packages/@maxiaochao/pi-toolkit) · [npm](https://www.npmjs.com/package/@maxiaochao/pi-toolkit) · [更新日志](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/CHANGELOG.md)
 
-开箱即用的 [Pi](https://pi.dev) 编码 Agent 发行版：一次安装默认启用 6 个核心子包、`/btw` 侧聊、OpenAI 12h 缓存、按模型家族补充指南、Night Owl 主题、消息边框、全局 `AGENTS.md` 与 9 个常用技能。
+给 [Pi](https://pi.dev) 增加后台任务、独立验收、分屏协作和 Git 工作树等能力。可以[全量安装](#全量安装)，也可以[只装需要的功能](#按需安装)。[三个外部集成](#独立选装)始终单独安装。
 
-Pi 默认设计极简；`pi-toolkit` 把可见多 Agent 分屏、Claude Code 风格后台 Shell、Codex `apply_patch`、缓存诊断、实时 Git Worktree 与日常技能打包为一个统一测试的发行版。
+## 全量安装
+
+需要 **Pi 1.3.0 或更新版本**。一条命令安装下方的 [7 个子包](#按需安装)、[常用技能](#常用技能)，以及这些主包独有的功能：
+
+- `/btw`：不打断主任务，另开只读侧聊。外部 ACP Agent 不支持此功能。
+- Night Owl 主题和用户消息边框，方便在长对话里找到自己的提问。
+- 跨项目生效的全局指令，以及按模型家族加载的补充指南。
+- 可选的 OpenAI GPT-6 请求 12 小时提示缓存。
+
+> **先备份自己的指令。** 全量安装和更新都会覆盖 `~/.pi/agent/AGENTS.md` 及 `~/.pi/agent/providers/` 下与工具包同名的文件。如果想自己维护这些文件，建议按需安装。
+
+```bash
+pi install npm:@maxiaochao/pi-toolkit
+```
+
+已装主包？用 `pi config` 开关扩展、技能或主题。**不要再单装下方 7 个子包**，否则 Pi 会重复注册。
+
+<details>
+<summary>展开查看全量安装会改动的文件</summary>
+
+| 目标路径 | 自动初始化内容 |
+|---|---|
+| `~/.pi/agent/AGENTS.md` | 同步内置全局行为准则（`global/AGENTS.md`，更新时强制覆盖同步） |
+| `~/.pi/agent/providers/*.md` | 同步按模型家族划分的补充指南（`openai.md`、`anthropic.md`、`google.md`），按单次请求注入（更新时强制覆盖同步） |
+| `~/.pi/agent/settings.json` | 仅在尚未设置主题时写入 `"theme": "nightowl"` |
+| `~/.local/bin/pi-worktree` | 安装 `pi-worktree` CLI 及 bash 自动补全 |
+| `~/.gemini/config/rules.json` | 若存在 `~/.gemini/config`，自动将 `~/.pi/agent/AGENTS.md` 与 `~/.pi/agent/providers/google.md` 登记为 AGY 全局规则 |
+
+</details>
+
+## 按需安装
+
+全量安装已包含以下 7 个子包。只需要其中几项时，跳过主包，分别执行对应的安装命令即可。点击功能名查看用法和配置。
+
+| 功能与文档 | 用途与入口 | 单独安装命令 |
+|---|---|---|
+| [Goal](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/README.zh-CN.md) | 用 `/goal <任务>` 明确验收标准，运行检查并独立评审。 | `pi install npm:@maxiaochao/pi-goal` |
+| [Background Tasks](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/background-tasks/README.zh-CN.md) | 让构建或测试在后台运行，按 `Alt+J` 查看输出或停止任务。 | `pi install npm:@maxiaochao/pi-background-tasks` |
+| [Herdr Subagents](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/README.zh-CN.md) | 在 Herdr 分屏中串行或并行运行子 Agent。需安装 Herdr，入口为 `/herdr-subagents`。 | `pi install npm:@maxiaochao/pi-herdr-subagents` |
+| [Worktree](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/worktree/README.zh-CN.md) | 用 `/worktree start <名称>` 切到独立 Git 工作树，保留会话上下文。含 CLI 和技能。 | `pi install npm:@maxiaochao/pi-worktree` |
+| [Scheduler](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/scheduler/README.zh-CN.md) | 用 `/schedule` 在当前会话中定时重复提醒，退出后清除。 | `pi install npm:@maxiaochao/pi-scheduler` |
+| [Codex Edit](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/codex-edit/README.zh-CN.md) | 为匹配的模型启用带预检的 `apply_patch`，其他模型继续用 `edit`。 | `pi install npm:@maxiaochao/pi-codex-edit` |
+| [Cache Export](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/cache-export/README.zh-CN.md) | 用 `/cache_export --open` 打开离线 HTML 报告，排查缓存未命中原因。 | `pi install npm:@maxiaochao/pi-cache-export` |
+
+## 独立选装
+
+以下 3 个包**不包含在全量安装中**，可以独立使用，也可以与主包或上面的子包搭配。
+
+| 功能与文档 | 用途与入口 | 单独安装命令 |
+|---|---|---|
+| [ACP](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/README.zh-CN.md) | 在 Pi 中运行已登录的 `agy`。需 Pi 1.10+ 和 Node.js 22.19+。会传入 `--dangerously-skip-permissions`，**仅限可信工作区**。 | `pi install npm:@maxiaochao/pi-acp` |
+| [Claude Cage](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/claude-cage/README.zh-CN.md) | 在 Linux Cage 虚拟机中运行 Claude Code，工具在宿主机执行。需 Pi 1.6+ 和 Node.js 22.19+，安装前请查看虚拟机配置说明。 | `pi install npm:@maxiaochao/pi-claude-cage` |
+| [OpenAI Account Pool](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/openai-account-pool/README.zh-CN.md) | 用 `/codex_pool` 添加多个 ChatGPT Plus/Pro 账号，在配额用尽或授权失效时自动切换。 | `pi install npm:@maxiaochao/pi-openai-account-pool` |
+
+## 更新与切换安装方式
+
+只更新你安装的包，更新后重启 Pi。单装时把示例中的包名换成你实际安装的包名。
+
+```bash
+# 更新主包及内嵌的 7 个子包
+pi update npm:@maxiaochao/pi-toolkit
+
+# 单独更新示例：Goal
+pi update npm:@maxiaochao/pi-goal
+```
+
+从单装改为全量安装时，先用 `pi list` 查看已安装的包，再移除与主包重复的子包。例如，单装过 Goal 就执行 `pi remove npm:@maxiaochao/pi-goal`。独立选装的 3 个包不用移除。
+
+## 在 Pi 中试用
+
+安装对应功能后，在 Pi 中输入以下命令。最后一条需要在 Herdr 会话中使用。
+
+```text
+/btw 这个函数在什么条件下返回 null？       # 复用主会话 Prompt Cache 的只读侧聊
+/goal 给登录表单补测试                     # 先确认验收标准，再启动任务
+/worktree start feat-login                 # 保留上下文切换 worktree，仅用原模型自动续跑
+/cache_export --open                       # 导出并打开离线 HTML 缓存命中率看板
+/schedule add 5m 检查 CI 构建状态           # 会话级定时跟进（退出自动清理）
+/herdr-subagents agents                    # 查看 Herdr 中可用的 Persona
+```
+
+- **后台 Shell：** 点击最底栏 `1 shell` 计数或按 `Alt+J` 打开面板查看实时输出与日志（按 `x` 终止任务）。
+- **Codex 编辑路由：** 切换到 Codex 模型（`gpt-5.6-*`）时，左下角状态自动由 `editor: edit` 切为 `editor: apply_patch`。
 
 ![pi-toolkit 全家桶总览](docs/screenshot.png)
 
@@ -21,71 +103,8 @@ Pi 默认设计极简；`pi-toolkit` 把可见多 Agent 分屏、Claude Code 风
 
 </details>
 
-## 安装
+## 常用配置
 
-要求 **Pi 1.3.0+**。
-
-```bash
-pi install npm:@maxiaochao/pi-toolkit
-pi update npm:@maxiaochao/pi-toolkit   # 更新后重启 Pi
-```
-
-> **完整工具包与已内嵌子包二选一：** 下方 6 个默认子包已直接内嵌在 `@maxiaochao/pi-toolkit` 中，请勿再单独安装以免重复注册。3 个可选扩展**未内嵌**，可自由与完整工具包同时安装。
-
-### 首次安装自动完成什么
-
-`postinstall` 会自动初始化以下本机配置（不会覆盖你已选择的主题）：
-
-| 目标路径 | 自动初始化内容 |
-|---|---|
-| `~/.pi/agent/AGENTS.md` | 同步内置全局行为准则（`global/AGENTS.md`，更新时强制覆盖同步） |
-| `~/.pi/agent/providers/*.md` | 同步按模型家族划分的补充指南（`openai.md`、`anthropic.md`、`google.md`），按单次请求注入（更新时强制覆盖同步） |
-| `~/.pi/agent/settings.json` | 仅在尚未设置主题时写入 `"theme": "nightowl"` |
-| `~/.local/bin/pi-worktree` | 安装 `pi-worktree` CLI 及 bash 自动补全 |
-| `~/.gemini/config/rules.json` | 若存在 `~/.gemini/config`，自动将 `~/.pi/agent/AGENTS.md` 与 `~/.pi/agent/providers/google.md` 登记为 AGY 全局规则 |
-
-## 快速上手
-
-安装后无需额外配置，即可直接使用以下高频入口：
-
-```text
-/btw 这个函数在什么条件下返回 null？       # 复用主会话 Prompt Cache 的只读侧聊
-/worktree start feat-login                 # 保留上下文切换 worktree，仅用原模型自动续跑
-/cache_export --open                       # 导出并打开离线 HTML 缓存命中率看板
-/schedule add 5m 检查 CI 构建状态           # 会话级定时跟进（退出自动清理）
-/herdr-subagents active                    # 查看并发子 Agent 分屏（子 pane 按 Alt+P 返回父会话）
-```
-
-- **后台 Shell：** 点击最底栏 `1 shell` 计数或按 `Alt+J` 打开面板查看实时输出与日志（按 `x` 终止任务）。
-- **Codex 编辑路由：** 切换到 Codex 模型（`gpt-5.6-*`）时，左下角状态自动由 `editor: edit` 切为 `editor: apply_patch`。
-
-## 默认启用的 6 个子包
-
-每个子包也均独立发布，点击对应包名查看完整文档、架构图与测试说明：
-
-| 子包 | 核心能力 | 主要入口 |
-|---|---|---|
-| [`@maxiaochao/pi-herdr-subagents`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/README.zh-CN.md) | 在可点击的 Herdr 终端分屏运行串行/并行 Pi 子 Agent，支持 Persona 与 Fleet 导航 | `herdr_subagents`、`/herdr-subagents` |
-| [`@maxiaochao/pi-background-tasks`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/background-tasks/README.zh-CN.md) | 对齐 Claude Code CLI 的非阻塞后台 Shell：实时尾随、进程树清理与等待期缓存保活 | `background_task`、`Alt+J` |
-| [`@maxiaochao/pi-codex-edit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/codex-edit/README.zh-CN.md) | 按模型自动切换 `apply_patch` 与内存预检（非 Codex 模型保持原生 `edit`） | 按模型自动路由 |
-| [`@maxiaochao/pi-cache-export`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/cache-export/README.zh-CN.md) | 导出单文件离线 Tau 风格 HTML 缓存诊断看板，支持 AGY 整轮累计用量 | `/cache_export [--open]` |
-| [`@maxiaochao/pi-worktree`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/worktree/README.zh-CN.md) | `pi-worktree` CLI、bash 补全、Agent 工具与会话内实时切换分支 | `/worktree start`、`pi-worktree` |
-| [`@maxiaochao/pi-scheduler`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/scheduler/README.zh-CN.md) | 会话级周期提醒，仅在安全回合边界通过 `followUp` 投递 | `/schedule`、`schedule` |
-| [`@maxiaochao/pi-goal`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/README.zh-CN.md) | 检查脚本和独立评判都通过才算完成。独立只读评审 Agent 必须提交判决。暂停后可保留 Git 基准继续。 | `/goal`、`goal_block` |
-
-## 可选扩展（未内嵌，可与主包共存）
-
-| 子包 | 核心能力 | 安装命令 |
-|---|---|---|
-| [`@maxiaochao/pi-acp`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/README.zh-CN.md) | 通过 ACP 在 Pi 内运行 `agy`，支持原生续跑与分叉、插话、工具卡片、问答自填与 `/compact`（Pi 1.10+；启用 `--dangerously-skip-permissions`，仅限受信任工作区） | `pi install npm:@maxiaochao/pi-acp` |
-| [`@maxiaochao/pi-claude-cage`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/claude-cage/README.zh-CN.md) | 基于 Linux Cage 虚拟机 + `pi-claude-code` 实现与宿主机一致的 Claude Code 体验——凭据在 VM，工具在宿主机（Pi 1.6+） | `pi install npm:@maxiaochao/pi-claude-cage` |
-| [`@maxiaochao/pi-openai-account-pool`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/openai-account-pool/README.zh-CN.md) | 在 `openai-codex` 后接入多个 ChatGPT Plus/Pro 账号，配额耗尽/授权失效时自动切号 | `pi install npm:@maxiaochao/pi-openai-account-pool` |
-
-## 基础配置
-
-默认零配置即可运行，按需调整以下常见项：
-
-- **按需开关单个内置资源：** 运行 `pi config` 即可单独启用或禁用任意内嵌扩展、技能或主题，无需卸载主包。
 - **开启 OpenAI 12h Prompt Cache（主包内置）：** 启动时设置 `PI_CACHE_RETENTION=long`，自动将 `openai`（`openai-responses`）GPT-6 请求的缓存 TTL 从 `30m` 升至 `12h`（不影响 `openai-codex` 与其他模型；同时为 `pi-claude-cage` 自适应思考模型开启 1h 缓存保活）：
   ```bash
   PI_CACHE_RETENTION=long pi
@@ -107,10 +126,10 @@ pi update npm:@maxiaochao/pi-toolkit   # 更新后重启 Pi
     }
   }
   ```
-- **主包独有内置项：** `/btw` 只读侧聊（`read`/`grep`/`find`/`ls`，外部 ACP Agent 禁用）、按模型家族请求期指令（`extensions/provider-instructions`，与 `/btw` 及 Herdr 子 Agent 共享）、Night Owl 主题（`themes/nightowl.json`）、用户消息边框与全局 `AGENTS.md`。
+
 - **可选扩展配置入口：** `pi-claude-cage` 使用 `~/.pi/agent/claude-cage.json`（见[配置文档](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/claude-cage/README.zh-CN.md)）；`pi-openai-account-pool` 通过 `/codex_pool` 管理账号池（见[使用文档](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/openai-account-pool/README.zh-CN.md)）；`pi-acp` 可选 `~/.pi/agent/acp.json`（见[配置文档](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/README.zh-CN.md)）。
 
-## 内置技能（9 个）
+## 常用技能
 
 | 技能 | 用途 |
 |---|---|
@@ -123,6 +142,7 @@ pi update npm:@maxiaochao/pi-toolkit   # 更新后重启 Pi
 | [`android-ui`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/android-ui/SKILL.md) | 通过 adb 以文字读取 Android 屏幕并给出点击坐标，必要时回退截图 |
 | [`herdr`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/herdr/SKILL.md) | 控制 Herdr 工作区、标签页、分屏与 Agent |
 | [`tapd`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/tapd/SKILL.md) | 查询与操作 TAPD 需求、缺陷与附件 |
+| [`pi-worktree`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/worktree/skills/pi-worktree/SKILL.md) | 创建、进入和清理 Git 工作树（单装 Worktree 也包含此技能） |
 
 ## 开发与许可
 

@@ -8,9 +8,91 @@
 
 [pi.dev package](https://pi.dev/packages/@maxiaochao/pi-toolkit) · [npm](https://www.npmjs.com/package/@maxiaochao/pi-toolkit) · [Changelog](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/CHANGELOG.md)
 
-Batteries-included [Pi](https://pi.dev) coding-agent distribution: one install enables 6 core packages, `/btw` side chat, OpenAI 12h prompt cache, per-family provider guidance, Night Owl theme, bordered user prompts, global `AGENTS.md`, and 9 workflow skills.
+Extend [Pi](https://pi.dev) with background tasks, independent goal reviews, multi-agent panes and Git worktrees. Install the [full toolkit](#full-toolkit) or [pick individual packages](#standalone-packages) for just the features you need. [Three integrations](#optional-integrations) are always separate.
 
-Pi ships minimal by design. `pi-toolkit` assembles visible multi-agent panes, Claude Code–style background shells, Codex `apply_patch`, cache diagnostics, live Git worktrees, and everyday skills into one tested package.
+## Full toolkit
+
+Requires **Pi 1.3.0+**. One install gives you all [seven packages below](#standalone-packages), [workflow skills](#featured-skills), and the following toolkit-only features:
+
+- `/btw` opens a read-only side chat without interrupting the main task. It is unavailable with external ACP agents.
+- Night Owl theme and a border around your messages make prompts easier to spot.
+- Global agent instructions and model-specific guidance apply across projects.
+- Opt in to 12-hour prompt caching for supported OpenAI GPT-6 requests.
+
+> **Back up custom instructions first.** Installing or updating the full toolkit overwrites `~/.pi/agent/AGENTS.md` and the bundled files under `~/.pi/agent/providers/`. If you manage those files yourself, choose standalone packages instead.
+
+```bash
+pi install npm:@maxiaochao/pi-toolkit
+```
+
+Already have the toolkit? Use `pi config` to turn extensions, skills or themes on and off. **Do not reinstall the seven bundled packages**: Pi would register them twice.
+
+<details>
+<summary>Files changed by the full installer</summary>
+
+| Target | What `pi-toolkit` sets up |
+|---|---|
+| `~/.pi/agent/AGENTS.md` | Syncs the bundled global agent instructions (`global/AGENTS.md`; overwritten on update) |
+| `~/.pi/agent/providers/*.md` | Syncs per-family model guidance (`openai.md`, `anthropic.md`, `google.md`) applied per request (overwritten on update) |
+| `~/.pi/agent/settings.json` | Sets `"theme": "nightowl"` only if no theme is configured yet |
+| `~/.local/bin/pi-worktree` | Installs the `pi-worktree` CLI and bash completion |
+| `~/.gemini/config/rules.json` | Registers `~/.pi/agent/AGENTS.md` and `~/.pi/agent/providers/google.md` for AGY if `~/.gemini/config` exists |
+
+</details>
+
+## Standalone packages
+
+The full toolkit includes all seven packages below. If you prefer a smaller setup, skip the toolkit and run only the commands you need. Each name links to its setup guide.
+
+| Package & guide | What it does | Standalone install |
+|---|---|---|
+| [Goal](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/README.md) | Define acceptance criteria, run checks and get an independent review. Start with `/goal <task>`. | `pi install npm:@maxiaochao/pi-goal` |
+| [Background Tasks](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/background-tasks/README.md) | Run a build or test in the background. Open the job list with `Alt+J`. | `pi install npm:@maxiaochao/pi-background-tasks` |
+| [Herdr Subagents](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/README.md) | Run agents in visible serial or parallel panes. Requires Herdr. Use `/herdr-subagents`. | `pi install npm:@maxiaochao/pi-herdr-subagents` |
+| [Worktree](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/worktree/README.md) | Use `/worktree start <name>` to switch branches in an isolated Git worktree. Includes the CLI and skill. | `pi install npm:@maxiaochao/pi-worktree` |
+| [Scheduler](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/scheduler/README.md) | Schedule recurring prompts for this session with `/schedule`. | `pi install npm:@maxiaochao/pi-scheduler` |
+| [Codex Edit](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/codex-edit/README.md) | Switch matching models to `apply_patch` with preflight checks. Other models keep `edit`. | `pi install npm:@maxiaochao/pi-codex-edit` |
+| [Cache Export](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/cache-export/README.md) | Use `/cache_export --open` to inspect cache hits and misses in an offline HTML report. | `pi install npm:@maxiaochao/pi-cache-export` |
+
+## Optional integrations
+
+These packages are **not included** in the full toolkit. Install them on their own or alongside either option above.
+
+| Package & guide | What it does | Standalone install |
+|---|---|---|
+| [ACP](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/README.md) | Run an authenticated `agy` in Pi. Requires Pi 1.10+ and Node.js 22.19+. **Trusted workspaces only**: passes `--dangerously-skip-permissions`. | `pi install npm:@maxiaochao/pi-acp` |
+| [Claude Cage](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/claude-cage/README.md) | Run Claude Code in a Linux Cage VM with tools on the host. Requires Pi 1.6+ and Node.js 22.19+. See the VM setup guide before installing. | `pi install npm:@maxiaochao/pi-claude-cage` |
+| [OpenAI Account Pool](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/openai-account-pool/README.md) | Enroll ChatGPT Plus/Pro accounts with `/codex_pool` for automatic `openai-codex` failover. | `pi install npm:@maxiaochao/pi-openai-account-pool` |
+
+## Update or switch installations
+
+Update what you installed, then restart Pi. For a standalone install, replace the package name in the example with the one you use.
+
+```bash
+# Full toolkit, including its seven packages
+pi update npm:@maxiaochao/pi-toolkit
+
+# Standalone example: Goal
+pi update npm:@maxiaochao/pi-goal
+```
+
+Switching to the full toolkit? Run `pi list` and remove any standalone copies of the seven bundled packages first. For example: `pi remove npm:@maxiaochao/pi-goal`. Keep any optional integrations.
+
+## Try it in Pi
+
+Enter these commands in Pi after installing the corresponding features. The last example requires a Herdr session.
+
+```text
+/btw What does this function return?       # Read-only side chat sharing the main prompt cache
+/goal Add tests for the login form         # Agree on acceptance criteria before starting
+/worktree start feat-login                 # Switch worktrees; auto-continue only on the original model
+/cache_export --open                       # Export & open the offline HTML prompt-cache dashboard
+/schedule add 5m Check CI status           # Session-scoped recurring prompt (clears on exit)
+/herdr-subagents agents                    # List available Personas in Herdr
+```
+
+- **Background shells:** click `1 shell` in the bottom footer or press `Alt+J` to inspect output and stop jobs (`x` to cancel).
+- **Codex editing:** switch to a Codex model (`gpt-5.6-*`) and watch the bottom-left footer change from `editor: edit` to `editor: apply_patch`.
 
 ![pi-toolkit overview](docs/screenshot.png)
 
@@ -21,73 +103,8 @@ Pi ships minimal by design. `pi-toolkit` assembles visible multi-agent panes, Cl
 
 </details>
 
-## Install
-
-Requires **Pi 1.3.0+**.
-
-```bash
-pi install npm:@maxiaochao/pi-toolkit
-pi update npm:@maxiaochao/pi-toolkit   # restart Pi after updating
-```
-
-> **Do not mix full toolkit with bundled packages:** the 6 default packages below are embedded directly in `@maxiaochao/pi-toolkit` and would register twice if installed separately. The 3 optional companions are **not** bundled and install freely alongside the toolkit.
-
-### What happens on first install
-
-`postinstall` configures these host defaults automatically without overwriting your existing theme:
-
-| Target | What `pi-toolkit` sets up |
-|---|---|
-| `~/.pi/agent/AGENTS.md` | Syncs the bundled global agent instructions (`global/AGENTS.md`; overwritten on update) |
-| `~/.pi/agent/providers/*.md` | Syncs per-family model guidance (`openai.md`, `anthropic.md`, `google.md`) applied per request (overwritten on update) |
-| `~/.pi/agent/settings.json` | Sets `"theme": "nightowl"` only if no theme is configured yet |
-| `~/.local/bin/pi-worktree` | Installs the `pi-worktree` CLI and bash completion |
-| `~/.gemini/config/rules.json` | Registers `~/.pi/agent/AGENTS.md` and `~/.pi/agent/providers/google.md` for AGY if `~/.gemini/config` exists |
-
-## Quick Start
-
-Try these right after installing (no extra config required):
-
-```text
-/btw What does this function return?       # Read-only side chat sharing the main prompt cache
-/worktree start feat-login                 # Switch worktrees; auto-continue only on the original model
-/cache_export --open                       # Export & open the offline HTML prompt-cache dashboard
-/schedule add 5m Check CI status           # Session-scoped recurring prompt (clears on exit)
-/herdr-subagents active                    # Inspect live subagent panes (Alt+P returns to parent)
-```
-
-- **Background shells:** click `1 shell` in the bottom footer or press `Alt+J` to inspect output and stop jobs (`x` to cancel).
-- **Codex editing:** switch to a Codex model (`gpt-5.6-*`) and watch the bottom-left footer change from `editor: edit` to `editor: apply_patch`.
-
-## Bundled Packages (Enabled by Default)
-
-Every bundled package is also published standalone—click any package for full docs, architecture, and testing details:
-
-| Package | What it adds | Primary entry |
-|---|---|---|
-| [`@maxiaochao/pi-herdr-subagents`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/README.md) | Visible serial/parallel Pi subagents in clickable Herdr panes with Personas & Fleet navigation | `herdr_subagents`, `/herdr-subagents` |
-| [`@maxiaochao/pi-background-tasks`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/background-tasks/README.md) | Claude Code–style non-blocking background shells with live tail, process-tree cleanup & idle cache warming | `background_task`, `Alt+J` |
-| [`@maxiaochao/pi-codex-edit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/codex-edit/README.md) | Model-aware `apply_patch` routing with in-memory preflight (`edit` stays active on non-Codex models) | Automatic by model |
-| [`@maxiaochao/pi-cache-export`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/cache-export/README.md) | Offline Tau-style HTML cache dashboard with AGY whole-turn usage | `/cache_export [--open]` |
-| [`@maxiaochao/pi-worktree`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/worktree/README.md) | `pi-worktree` CLI, bash completion, agent tool & live in-session branch switching | `/worktree start`, `pi-worktree` |
-| [`@maxiaochao/pi-scheduler`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/scheduler/README.md) | Session-scoped recurring prompts delivered at safe turn boundaries (`followUp`) | `/schedule`, `schedule` |
-| [`@maxiaochao/pi-goal`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/README.md) | Require a passing check and a verdict from an independent read-only reviewer. Resume a blocked goal without resetting its Git baseline. | `/goal`, `goal_block` |
-
-## Optional Companion Packages
-
-Not bundled in `@maxiaochao/pi-toolkit`—install individually alongside the toolkit:
-
-| Package | What it adds | Install |
-|---|---|---|
-| [`@maxiaochao/pi-acp`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/README.md) | Run `agy` inside Pi over ACP with native resume and fork, steering, tool cards, write-in answers and `/compact` (Pi 1.10+; passes `--dangerously-skip-permissions`, trusted workspaces only) | `pi install npm:@maxiaochao/pi-acp` |
-| [`@maxiaochao/pi-claude-cage`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/claude-cage/README.md) | Host-equivalent Claude Code via Linux Cage VM + `pi-claude-code`—credentials in VM, tools on host (Pi 1.6+) | `pi install npm:@maxiaochao/pi-claude-cage` |
-| [`@maxiaochao/pi-openai-account-pool`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/openai-account-pool/README.md) | Multi-account ChatGPT Plus/Pro pool behind `openai-codex` with automatic quota/auth failover | `pi install npm:@maxiaochao/pi-openai-account-pool` |
-
 ## Configuration
 
-Everything works with zero setup; customize only what you need:
-
-- **Enable/disable individual resources:** run `pi config` to toggle any bundled extension, skill, or theme without uninstalling `pi-toolkit`.
 - **OpenAI 12h prompt cache (built-in):** start Pi with `PI_CACHE_RETENTION=long` to upgrade `openai` (`openai-responses`) GPT-6 payloads from `30m` to `12h` TTL (leaves `openai-codex` and other models untouched; also enables 1h cache warming on `pi-claude-cage` adaptive-thinking models):
   ```bash
   PI_CACHE_RETENTION=long pi
@@ -109,10 +126,10 @@ Everything works with zero setup; customize only what you need:
     }
   }
   ```
-- **Toolkit-only built-ins:** `/btw` read-only overlay (`read`/`grep`/`find`/`ls`, disabled on external ACP agents), per-family provider instructions (`extensions/provider-instructions`, applied per request and shared with `/btw` and Herdr children), Night Owl theme (`themes/nightowl.json`), bordered user prompt box, and global `AGENTS.md`.
+
 - **Optional companion configs:** `~/.pi/agent/claude-cage.json` for `pi-claude-cage` ([setup guide](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/claude-cage/README.md)); `/codex_pool` for `pi-openai-account-pool` ([pool guide](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/openai-account-pool/README.md)); optional `~/.pi/agent/acp.json` for `pi-acp` ([ACP guide](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/README.md)).
 
-## Bundled Skills
+## Featured skills
 
 | Skill | Purpose |
 |---|---|
@@ -125,6 +142,7 @@ Everything works with zero setup; customize only what you need:
 | [`android-ui`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/android-ui/SKILL.md) | Read an Android screen over adb as text, with tap coordinates and a screenshot fallback |
 | [`herdr`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/herdr/SKILL.md) | Control Herdr workspaces, tabs, panes, and agents |
 | [`tapd`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/tapd/SKILL.md) | Inspect and operate on TAPD work items |
+| [`pi-worktree`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/worktree/skills/pi-worktree/SKILL.md) | Create, enter and clean up Git worktrees (also included with standalone Worktree) |
 
 ## Development
 
