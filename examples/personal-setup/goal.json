@@ -1,3 +1,4 @@
 {
-  "judgeModel": "openai/gpt-4.1"
+  "judgeModel": "openai/gpt-4.1",
+  "judgeThinking": "high"
 }

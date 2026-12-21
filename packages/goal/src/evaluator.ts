@@ -6,6 +6,7 @@ import {
 	createAgentSession, DefaultResourceLoader, getAgentDir, SessionManager, SettingsManager,
 	type ExtensionAPI, type ExtensionContext, type ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
+import type { ThinkingLevel } from "./goal-file.ts";
 import { publishReport, registerAgentReport } from "@maxiaochao/pi-toolkit-core/agent-report";
 import { Type, type Static } from "typebox";
 
@@ -48,7 +49,7 @@ export function recentActivity(ctx: ExtensionContext) {
 	return history.slice(-8000);
 }
 
-export async function evaluate(ctx: ExtensionContext, name: string, prompt: string, passed: boolean) {
+export async function evaluate(ctx: ExtensionContext, name: string, prompt: string, passed: boolean, thinking?: ThinkingLevel) {
 	const model = findEvaluator(ctx, name);
 	const cwd = realpathSync(ctx.cwd);
 	const directory = mkdtempSync(join(tmpdir(), "pi-goal-eval-"));
@@ -99,7 +100,7 @@ export async function evaluate(ctx: ExtensionContext, name: string, prompt: stri
 		// Like BTW, reuse the parent's runtime so extension-registered providers are available.
 		const { session } = await createAgentSession({
 			cwd, settingsManager, resourceLoader: loader, sessionManager: SessionManager.inMemory(cwd),
-			model, modelRuntime: (ctx.modelRegistry as unknown as { runtime: ModelRuntime }).runtime,
+			model, thinkingLevel: thinking, modelRuntime: (ctx.modelRegistry as unknown as { runtime: ModelRuntime }).runtime,
 			tools: ["read", "goal_verdict"],
 		});
 		const signal = ctx.signal;

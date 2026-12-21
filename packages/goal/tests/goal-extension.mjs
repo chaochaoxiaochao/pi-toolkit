@@ -98,8 +98,8 @@ const ctx = {
 };
 const lastNotice = () => notifications.at(-1);
 
-registerGoal(pi, async (ctx, name, prompt, passed) => {
-	reviews.push({ name, prompt, passed });
+registerGoal(pi, async (ctx, name, prompt, passed, thinking) => {
+	reviews.push({ name, prompt, passed, thinking });
 	seenStatuses.push(statuses.get("goal"));
 	const reply = replies.shift();
 	if (reply instanceof Error) throw reply;
@@ -153,7 +153,7 @@ try {
 	assert.match(messages[0].message.content, /from the goal root and stops it after 30 minutes; it must `cd` into a repository itself/);
 	assert.match(messages[0].message.content, /ignore the directory's contents \(`\.pi\/\*`\)/);
 	assert.match(messages[0].message.content, /Ask exactly these five questions/);
-	assert.match(messages[0].message.content, /these reviewers: `test\/judge-1`\./, "the interview offers the reviewers that can run, not a fixed one");
+	assert.match(messages[0].message.content, /these reviewers: `test\/judge-1`, and its thinking level \(omit it to use the Pi default\)\./, "the interview offers the reviewers that can run, not a fixed one");
 	assert.doesNotMatch(messages[0].message.content, /\{\{/);
 
 	const agentDir = join(project, "agent");
@@ -162,10 +162,13 @@ try {
 	try {
 		knownModels["test/judge-2"] = { provider: "test", id: "judge-2" };
 		await run("task with two reviewers");
-		assert.match(messages.at(-1).message.content, /these reviewers: `test\/judge-1`, `test\/judge-2`\./, "without goal.json every available review agent is offered");
-		writeFileSync(join(agentDir, "goal.json"), JSON.stringify({ judgeModel: "test/judge-2" }));
+		assert.match(messages.at(-1).message.content, /these reviewers: `test\/judge-1`, `test\/judge-2`, and its thinking/, "without goal.json every available review agent is offered");
+		writeFileSync(join(agentDir, "goal.json"), JSON.stringify({ judgeModel: "test/judge-2", judgeThinking: "high" }));
 		await run("task with a configured judge");
-		assert.match(messages.at(-1).message.content, /these reviewers: `test\/judge-2`\./, "goal.json names the only judge offered");
+		assert.match(messages.at(-1).message.content, /these reviewers: `test\/judge-2`, and its thinking level \(high\)\./, "goal.json names the only judge offered and its thinking level");
+		writeFileSync(join(agentDir, "goal.json"), JSON.stringify({ judgeModel: "test/judge-2", judgeThinking: "huge" }));
+		await run("task with a wrong thinking level");
+		assert.match(lastNotice().message, /goal\.json: judgeThinking must be one of: off, minimal, low, medium, high, xhigh, max/);
 		writeFileSync(join(agentDir, "goal.json"), JSON.stringify({ judgeModel: "test/missing" }));
 		const before = messages.length;
 		await run("task with a wrong judge");
@@ -247,6 +250,7 @@ try {
 	assert.match(seenStatuses[0], /^🎯 demo · running check 0:0\d · failures 0\/3$/, "the footer shows the check while it runs");
 	assert.match(seenStatuses.at(-1), /^🎯 demo · reviewing 0:0\d · failures 0\/3$/, "the footer shows the review while it runs");
 	assert.equal(reviews.at(-1).passed, false, "failed checks are reviewed too");
+	assert.equal(reviews.at(-1).thinking, undefined, "without a configured level the reviewer uses the Pi default");
 	assert.match(reviews.at(-1).prompt, /Exit: 1[\s\S]*done\.txt is missing/);
 	assert.equal(first.continue, true);
 	assert.equal(first.entries[0].content, "keep me", "earlier settle entries are preserved");
@@ -411,6 +415,7 @@ try {
 	assert.match(lastNotice().message, /Evaluator test\/judge-1 is unavailable/, "credentials checked before starting");
 	ctx.modelRegistry.getAvailable = available;
 	assert.equal(branch.at(-1).data.status, "stopped");
+	writeFileSync(join(defaultAgentDir, "goal.json"), JSON.stringify({ judgeThinking: "low" }));
 	await run("start demo");
 	assert.equal(branch.at(-1).data.status, "active");
 	markDone();
@@ -420,6 +425,7 @@ try {
 	const asked = reviews.at(-1);
 	assert.equal(asked.name, "test/judge-1");
 	assert.equal(asked.passed, true);
+	assert.equal(asked.thinking, "low", "goal.json sets the level when the goal file omits it");
 	assert.match(asked.prompt, /README\.md has a usage example\.[\s\S]*README\.md names the output\./);
 	assert.match(asked.prompt, /## Diff since the goal started/);
 	assert.match(asked.prompt, /### README\.md\n# Demo/);
@@ -436,10 +442,11 @@ try {
 	assert.equal(branch.at(-1).data.failures, 1, "a reviewer error is not counted against the worker");
 	await handlers.get("agent_settled")({ aborted: false }, ctx);
 	await run("status");
-	assert.match(lastNotice().message, /judge: test\/judge-1\n/);
+	assert.match(lastNotice().message, /judge: test\/judge-1 \(thinking: low\)\n/);
 	await run("resume");
 	assert.equal(await settle(), undefined, "passing check and complete verdict finish the goal");
 	assert.equal(branch.at(-1).data.status, "complete");
+	rmSync(join(defaultAgentDir, "goal.json"));
 	assert.match(lastNotice().message, /the check and the judge passed/);
 
 	branch.push({ type: "custom", customType: "goal-state", data: { ...branch.at(-1).data, bases: undefined, base: "a".repeat(40) } });

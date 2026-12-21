@@ -8,7 +8,7 @@ npm --prefix packages/goal run load-test
 node scripts/pack-package.mjs ./packages/goal --dry-run
 ```
 
-`tests/goal-file.mjs` checks goal file validation: every required field and section (including `judge` and `judge_model`), optional `protect`, `repos` (default `.`, no empty list or absolute path), a positive `max_failures`, case-insensitive section titles, all problems reported at once, and invalid YAML.
+`tests/goal-file.mjs` checks goal file validation: every required field and section (including `judge` and `judge_model`), optional `judge_thinking` levels, optional `protect`, `repos` (default `.`, no empty list or absolute path), a positive `max_failures`, case-insensitive section titles, all problems reported at once, and invalid YAML.
 
 `tests/goal-extension.mjs` drives the extension with a fake Pi, a fake chat-model registry and real `bash` checks in a temporary Git project. It covers:
 

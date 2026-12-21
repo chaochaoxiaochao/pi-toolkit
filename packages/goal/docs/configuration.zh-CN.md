@@ -6,11 +6,14 @@
 
 ```json
 {
-  "judgeModel": "openai/gpt-4.1"
+  "judgeModel": "openai/gpt-4.1",
+  "judgeThinking": "high"
 }
 ```
 
 `judgeModel` 是**访谈推荐值**，不是运行时覆盖项。不设时，访谈列出可用聊天模型。实际评审使用已确认目标文件中的模型。请确认示例模型在你的环境可用、支持工具及独立会话。不能使用仅支持主会话的 ACP 模型。
+
+`judgeThinking` 是评审模型的思考等级，用于目标文件没有写 `judge_thinking` 的目标。等级在目标启动或恢复时确定，访谈也会推荐这个值。
 
 ## 项目文件
 
@@ -22,6 +25,7 @@
 | `publish` | 必填，`allowed` 或 `forbidden`。它是给模型的指令，不是系统权限检查。 |
 | `judge` | 必填，多行字符串，每行一条标准。 |
 | `judge_model` | 必填，格式 `provider/model`，不随工作模型切换。 |
+| `judge_thinking` | 可选，评审模型的思考等级：`off`、`minimal`、`low`、`medium`、`high`、`xhigh` 或 `max`。优先于 `goal.json` 的 `judgeThinking`；两者都不设时用 Pi 默认值。模型不支持的等级由 Pi 自动降到可用等级。 |
 | `max_failures` | 正整数，默认 3。 |
 | `repos` | 非空的相对 Git 仓库路径列表，默认 `[.]`。要收集嵌套仓库的 Git 改动，需显式列出。 |
 | `protect` | 额外锁定的文件列表，可省略，目标目录已自动锁定。 |

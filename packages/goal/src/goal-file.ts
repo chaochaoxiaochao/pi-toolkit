@@ -10,6 +10,9 @@ export const GOAL_NAME = /^[a-z0-9][a-z0-9-]*$/;
 export const DEFAULT_MAX_FAILURES = 3;
 
 export const JUDGE_MODEL = /^[^/:\s]+\/\S+$/;
+export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+export const isThinkingLevel = (value: unknown): value is ThinkingLevel => THINKING_LEVELS.some((level) => level === value);
 
 export interface GoalFile {
 	check: string;
@@ -20,6 +23,7 @@ export interface GoalFile {
 	repos: string[];
 	judge: string;
 	judgeModel: string;
+	judgeThinking?: ThinkingLevel;
 	maxFailures: number;
 	body: string;
 }
@@ -62,6 +66,9 @@ export function parseGoalFile(text: string): GoalFile {
 	const judgeModel = typeof frontmatter.judge_model === "string" ? frontmatter.judge_model.trim() : "";
 	if (!JUDGE_MODEL.test(judgeModel)) problems.push("frontmatter `judge_model` must be `provider/model` of a tool-capable chat model");
 
+	const judgeThinking = frontmatter.judge_thinking;
+	if (judgeThinking !== undefined && !isThinkingLevel(judgeThinking)) problems.push(`frontmatter \`judge_thinking\` must be one of: ${THINKING_LEVELS.join(", ")}`);
+
 	const maxFailures = frontmatter.max_failures ?? DEFAULT_MAX_FAILURES;
 	if (!Number.isInteger(maxFailures) || (maxFailures as number) < 1) problems.push("frontmatter `max_failures` must be a positive integer");
 
@@ -70,5 +77,5 @@ export function parseGoalFile(text: string): GoalFile {
 	}
 
 	if (problems.length > 0) throw new Error(problems.join("; "));
-	return { check, publish: publish as GoalFile["publish"], protect: protect as string[], repos: repos as string[], judge, judgeModel, maxFailures: maxFailures as number, body };
+	return { check, publish: publish as GoalFile["publish"], protect: protect as string[], repos: repos as string[], judge, judgeModel, judgeThinking: judgeThinking as ThinkingLevel | undefined, maxFailures: maxFailures as number, body };
 }

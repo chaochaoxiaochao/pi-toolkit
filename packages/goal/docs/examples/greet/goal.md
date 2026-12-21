@@ -2,6 +2,7 @@
 check: bash .pi/goals/greet/check.sh
 publish: forbidden
 judge_model: openai/gpt-4.1
+judge_thinking: high
 judge: |
   The script uses its first argument as the name, not a hard-coded list of examples.
   The README shows both the default greeting and a named greeting.

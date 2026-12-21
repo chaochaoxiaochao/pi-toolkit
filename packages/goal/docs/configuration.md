@@ -6,11 +6,14 @@ Example: [`goal.json`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/
 
 ```json
 {
-  "judgeModel": "openai/gpt-4.1"
+  "judgeModel": "openai/gpt-4.1",
+  "judgeThinking": "high"
 }
 ```
 
 `judgeModel` is an **interview recommendation**, not a runtime override. Without it, the interview lists available chat models. The accepted goal file sets the independent reviewer. Check that the example model is available to you, supports tools and can run in a side session. Do not use an ACP main-turn-only model.
+
+`judgeThinking` is the evaluator thinking level for goals whose file has no `judge_thinking`. The level is fixed when a goal starts or resumes, and the interview recommends it.
 
 ## Project file
 
@@ -22,6 +25,7 @@ Put [goal.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/
 | `publish` | Required: `allowed` or `forbidden`. This is an instruction, not an OS permission check. |
 | `judge` | Required multiline string, one criterion per line. |
 | `judge_model` | Required `provider/model`; does not follow a change to the worker model. |
+| `judge_thinking` | Optional evaluator thinking level: `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. Overrides `judgeThinking` in `goal.json`; without either, Pi uses its default. Pi lowers a level the model does not support. |
 | `max_failures` | Positive integer, default 3. |
 | `repos` | Nonempty list of relative Git repository paths. Defaults to `[.]`. Include nested repositories explicitly for Git evidence. |
 | `protect` | Optional list of extra files to lock; the goal directory is already locked. |

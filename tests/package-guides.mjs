@@ -129,7 +129,7 @@ try {
   mkdirSync(goalDir, { recursive: true });
   for (const name of ['check.sh', 'goal.md']) copyFileSync(`packages/goal/docs/examples/greet/${name}`, join(goalDir, name));
   const goal = parseGoalFile(read(join(goalDir, 'goal.md')));
-  assert.deepEqual(readGoalConfig(), { judgeModel: goal.judgeModel });
+  assert.deepEqual(readGoalConfig(), { judgeModel: goal.judgeModel, judgeThinking: goal.judgeThinking });
   const runtime = await ModelRuntime.create({
     authPath: join(agent, 'test-auth.json'), modelsPath: join(agent, 'models.json'), refreshOnCreate: false,
   });

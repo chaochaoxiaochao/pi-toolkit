@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "n
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { Type } from "typebox";
 import { evaluate, findEvaluator, recentActivity } from "../src/evaluator.ts";
-import { GOAL_NAME, JUDGE_MODEL, parseGoalFile, type GoalFile } from "../src/goal-file.ts";
+import { GOAL_NAME, isThinkingLevel, JUDGE_MODEL, parseGoalFile, THINKING_LEVELS, type GoalFile, type ThinkingLevel } from "../src/goal-file.ts";
 import { collectEvidence, type EvidenceRepo } from "../src/judge.ts";
 
 // A project gate such as a full test suite plus a first-time dependency install.
@@ -27,6 +27,7 @@ export interface GoalState {
 	check: string;
 	judge: string;
 	judgeModel: string;
+	judgeThinking?: ThinkingLevel;
 	// Commit each listed repository started from, keyed by its path from the goal root; the judge sees every change since.
 	bases: Record<string, string>;
 	// Goals started before `repos` existed saved only the root repository's commit.
@@ -57,20 +58,22 @@ const goalsDir = (cwd: string) => join(cwd, CONFIG_DIR_NAME, "goals");
 
 interface GoalConfig {
 	judgeModel?: string;
+	judgeThinking?: ThinkingLevel;
 }
 
 export function readGoalConfig(): GoalConfig {
 	const file = join(getAgentDir(), "goal.json");
 	if (!existsSync(file)) return {};
-	let config: { judgeModel?: unknown };
+	let config: { judgeModel?: unknown; judgeThinking?: unknown };
 	try {
 		config = JSON.parse(readFileSync(file, "utf8"));
 	} catch (error) {
 		throw new Error(`${file} is not valid JSON (${error instanceof Error ? error.message : String(error)})`);
 	}
-	const { judgeModel } = config;
+	const { judgeModel, judgeThinking } = config;
 	if (judgeModel !== undefined && (typeof judgeModel !== "string" || !JUDGE_MODEL.test(judgeModel))) throw new Error(`${file}: judgeModel must be \`provider/model\` of a tool-capable chat model`);
-	return { judgeModel: judgeModel as string | undefined };
+	if (judgeThinking !== undefined && !isThinkingLevel(judgeThinking)) throw new Error(`${file}: judgeThinking must be one of: ${THINKING_LEVELS.join(", ")}`);
+	return { judgeModel: judgeModel as string | undefined, judgeThinking };
 }
 
 function repoPath(cwd: string, path: string): string {
@@ -288,7 +291,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 				`Check: ${goal.check}`, `Exit: ${check.code} (killed: ${check.killed})`, tail(check.stdout + "\n" + check.stderr),
 				`Recent worker activity:\n${recentActivity(ctx)}`, evidence,
 			].join("\n");
-			const verdict = await review(ctx, goal.judgeModel, prompt, check.code === 0 && !check.killed);
+			const verdict = await review(ctx, goal.judgeModel, prompt, check.code === 0 && !check.killed, goal.judgeThinking);
 			pi.appendEntry("goal-verdict", verdict);
 			const reason = [verdict.decision + ": " + verdict.summary, ...verdict.evidence, verdict.next_action].filter(Boolean).join("\n");
 			if (verdict.decision === "blocked" || verdict.decision === "fix_verify") return { kind: "broken", reason };
@@ -312,7 +315,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		if (pending) return `Goal ${pending}`;
 		if (!state) return "No goal in this session. Run /goal <task> to set one up.";
 		const lines = [`Goal ${state.name}: ${state.status}`, `check: ${state.check}`, `repos: ${Object.keys(state.bases).join(", ")}`];
-		lines.push(`judge: ${state.judgeModel}`);
+		lines.push(`judge: ${state.judgeModel}${state.judgeThinking ? ` (thinking: ${state.judgeThinking})` : ""}`);
 		if (state.status === "active") lines.push(`failures in a row: ${state.failures}/${state.maxFailures}`);
 		if (state.status === "active" && phase) lines.push(`now: ${phase.label} (${elapsed(phase.since)})`);
 		if (state.reason) lines.push(`reason: ${state.reason}`);
@@ -322,7 +325,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 
 	const activate = (ctx: ExtensionContext, name: string, goal: GoalFile, locked: Record<string, string>, bases: Record<string, string>) => {
 		const resumed = state?.status === "blocked";
-		save(ctx, { name, status: "active", check: goal.check, judge: goal.judge, judgeModel: goal.judgeModel, bases, failures: 0, maxFailures: goal.maxFailures, locked });
+		save(ctx, { name, status: "active", check: goal.check, judge: goal.judge, judgeModel: goal.judgeModel, judgeThinking: goal.judgeThinking ?? readGoalConfig().judgeThinking, bases, failures: 0, maxFailures: goal.maxFailures, locked });
 		ctx.ui.notify(`Goal ${name} ${resumed ? "resumed with the original Git baseline" : "started"}. Failures: 0/${goal.maxFailures}.`, "info");
 		pi.sendMessage({ customType: "goal-start", content: startMessage(name, goal, Object.keys(locked), Object.keys(bases), escalate()), display: false }, { triggerTurn: true });
 	};
@@ -517,11 +520,11 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 				} else {
 					await ctx.waitForIdle();
 					requireNoGoal();
-					const configured = readGoalConfig().judgeModel;
+					const { judgeModel: configured, judgeThinking } = readGoalConfig();
 					if (configured) findEvaluator(ctx, configured);
 					const models = configured ? [configured] : ctx.modelRegistry.getAvailable().map((model) => `${model.provider}/${model.id}`);
 					if (!models.length) throw new Error("No chat model is available for review. Log in to a provider with tool support.");
-					const content = interview.replaceAll("{{task}}", command.task).replaceAll("{{dir}}", `${CONFIG_DIR_NAME}/goals`).replaceAll("{{configDir}}", CONFIG_DIR_NAME).replaceAll("{{checkMinutes}}", String(CHECK_TIMEOUT_MS / 60000)).replaceAll("{{judges}}", models.map((id) => `\`${id}\``).join(", "));
+					const content = interview.replaceAll("{{task}}", command.task).replaceAll("{{dir}}", `${CONFIG_DIR_NAME}/goals`).replaceAll("{{configDir}}", CONFIG_DIR_NAME).replaceAll("{{checkMinutes}}", String(CHECK_TIMEOUT_MS / 60000)).replaceAll("{{judges}}", models.map((id) => `\`${id}\``).join(", ")).replaceAll("{{thinking}}", judgeThinking ?? "omit it to use the Pi default");
 					pi.sendMessage({ customType: "goal-interview", content, display: true }, { triggerTurn: true });
 				}
 				// Print and JSON modes exit when the handler returns, which would abort the run it started.

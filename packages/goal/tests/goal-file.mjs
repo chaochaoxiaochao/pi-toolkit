@@ -31,6 +31,8 @@ assert.deepEqual(goal.protect, ["tests/acceptance/x.mjs"]);
 assert.match(goal.body, /^## Objective\nMake x work\./);
 assert.equal(goal.judge, "- README has examples.\n- No stale versions.");
 assert.equal(goal.judgeModel, "test/judge-1");
+assert.equal(goal.judgeThinking, undefined, "judge_thinking is optional");
+assert.equal(parseGoalFile(valid.replace("judge_model: test/judge-1", "judge_model: test/judge-1\njudge_thinking: high")).judgeThinking, "high");
 assert.equal(goal.maxFailures, 3, "max_failures defaults to 3");
 assert.equal(parseGoalFile(valid.replace("publish: forbidden\n", "publish: forbidden\nmax_failures: 5\n")).maxFailures, 5);
 
@@ -60,6 +62,9 @@ assert.match(problems(valid.replace(/judge: \|\n(  .*\n)+/, "")), /`judge` must 
 assert.match(problems(valid.replace(/judge: \|\n(  .*\n)+/, "judge: \"  - \"\n")), /`judge` must list at least one rubric item/);
 assert.match(problems(valid.replace("judge_model: test/judge-1\n", "")), /`judge_model` must be `provider\/model` of a tool-capable chat model/, "the judge model is required");
 assert.match(problems(valid.replace("judge_model: test/judge-1", "judge_model: judge-1")), /`judge_model` must be `provider\/model`/);
+for (const bad of ["huge", "HIGH", "1"]) {
+	assert.match(problems(valid.replace("judge_model: test/judge-1", `judge_model: test/judge-1\njudge_thinking: ${bad}`)), /`judge_thinking` must be one of: off, minimal, low, medium, high, xhigh, max/);
+}
 for (const bad of ["0", "2.5", "three"]) {
 	assert.match(problems(valid.replace("publish: forbidden", `publish: forbidden\nmax_failures: ${bad}`)), /`max_failures` must be a positive integer/);
 }
