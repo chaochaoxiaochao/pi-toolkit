@@ -67,17 +67,18 @@ What changed.
 	assert.equal(sentBack.length, 1);
 	assert.match(sentBack[0].content, /is not done \(failure 1 of 3 in a row\)\.\nReason: the check script failed: .* exited 1\.[\s\S]*done\.txt is missing/);
 
+	rmSync(join(project, "done.txt"));
+	const stuckGoal = readFileSync(join(project, ".pi/goals/stuck/goal.md"), "utf8");
 	const stuckFile = join(project, "stuck.jsonl");
-	assert.match(runPi(stuckFile, "/goal start stuck"), /Reported the broken check\./, "the model reports after blocking the goal");
-	assert.equal(readFileSync(join(project, "stuck-runs.txt"), "utf8"), "check\n", "only the startup check ran");
+	assert.match(runPi(stuckFile, "/goal start stuck"), /Created done\.txt\./, "after the evaluator corrects the check, the worker finishes the goal");
+	assert.equal(readFileSync(join(project, ".pi/goals/stuck/check.sh"), "utf8"), "echo check >> stuck-runs.txt\ntest -f done.txt\n", "the evaluator corrected the check");
+	assert.equal(readFileSync(join(project, ".pi/goals/stuck/goal.md"), "utf8"), stuckGoal, "the evaluator cannot change goal.md");
+	assert.equal(readFileSync(join(project, "stuck-runs.txt"), "utf8"), "check\ncheck\ncheck\n", "startup, the defective check, then the corrected check");
 	const stuck = readFileSync(stuckFile, "utf8").trim().split("\n").map((line) => JSON.parse(line));
-	const stuckStates = stuck.filter((entry) => entry.type === "custom" && entry.customType === "goal-state").map((entry) => [entry.data.status, entry.data.failures]);
-	assert.deepEqual(stuckStates, [["active", 0], ["blocked", 0]], "goal_block blocks the goal without a failure");
-	assert.equal(stuck.find((entry) => entry.customType === "goal-state" && entry.data.status === "blocked").data.reason, "blocked by the model: check.sh tests a file the goal never asks for");
-	const results = stuck.filter((entry) => entry.type === "message" && entry.message.role === "toolResult");
-	assert.deepEqual(results.map((entry) => entry.message.toolName), ["goal_block"], "one block, then a report without tools");
-	assert.notEqual(results[0].message.isError, true, "Pi offers goal_block while the goal is active");
-	assert.equal(stuck.some((entry) => entry.type === "custom_message" && entry.customType === "goal-check"), false, "the check is not run after the model blocks the goal");
+	const stuckStates = stuck.filter((entry) => entry.type === "custom" && entry.customType === "goal-state").map((entry) => [entry.data.status, entry.data.failures, entry.data.checkFixes ?? 0]);
+	assert.deepEqual(stuckStates, [["active", 0, 0], ["active", 0, 1], ["complete", 0, 1]], "a corrected check is not a worker failure");
+	assert.deepEqual(stuck.filter((entry) => entry.customType === "goal-verdict").map((entry) => entry.data.decision), ["fix_verify", "complete"]);
+	assert.match(stuck.find((entry) => entry.customType === "goal-check").content, /corrected it \(correction 1 of 2\)[\s\S]*now tests done\.txt/);
 
 	const template = readFileSync(join(project, ".pi/goals/demo/goal.md"), "utf8")
 		.replace(acceptance, ".pi/goals/review/check.sh");
@@ -96,7 +97,7 @@ What changed.
 			assert.deepEqual(verdicts.map((item) => item.decision), ["continue", "complete"]);
 			assert.notEqual(verdicts[0].attemptId, verdicts[1].attemptId);
 		} else if (name === "defective") {
-			assert.match(state.reason, /fix_verify/);
+			assert.match(state.reason, /^blocked: The check is wrong and only the user can correct it/, "a lone goal file cannot be corrected, so the evaluator hands it to the user");
 			assert.equal(state.failures, 0);
 		} else {
 			assert.match(state.reason, /missing_verdict/);

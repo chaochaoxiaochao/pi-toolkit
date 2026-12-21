@@ -32,10 +32,10 @@ Put [goal.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/
 
 Include nonempty `## Objective`, `## Done`, `## Off limits` and `## Report` sections. Do not edit the criteria during a run. Review the check before the interview executes it.
 
-## Read-only evaluator
+## Evaluator
 
 Choose a chat model with Pi side-session and tool support using `provider/model`. Start checks model availability before running the initial check. That initial check establishes that work remains; it does not trigger a review.
 
-After each work round, a fresh Pi session receives the objective, rubric, Git changes, check result and recent worker activity (last 8,000 characters each for output and activity). It can read files under the goal root, including ignored files. Use a trusted provider and keep sensitive data out of the workspace and logs. The reviewer cannot run shell commands or edit files.
+After each work round, a fresh Pi session receives the objective, rubric, Git changes, check result and recent worker activity (last 8,000 characters each for output and activity). It can read files under the goal root, including ignored files. Use a trusted provider and keep sensitive data out of the workspace and logs. The reviewer cannot run shell commands. It can write only inside the goal directory, never `goal.md`, and only while check corrections remain.
 
-Only `goal_verdict` counts. `complete` requires a passing check. `continue` returns evidence to the worker. `fix_verify` and `blocked` pause for review; neither edits the check. One missing verdict gets one reminder. A second omission, a provider error or a five-minute review timeout blocks the goal. The session stores accepted verdicts with their attempt IDs.
+Only `goal_verdict` counts. `complete` requires a passing check. `continue` returns evidence to the worker. `fix_verify` requires corrected check files: Pi locks them again, sends the worker back without counting a failure, and runs the corrected check next round, at most twice per start or resume. `blocked` pauses the goal for the user. One missing verdict gets one reminder. A second omission, a provider error or a five-minute review timeout blocks the goal. The session stores accepted verdicts with their attempt IDs.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
@@ -58,18 +58,10 @@ const branch = [];
 const notifications = [];
 const statuses = new Map();
 const seenStatuses = [];
-const tools = new Map();
-let activeTools = ["read", "bash", "write"];
-let allowBlockTool = true;
 const pi = {
 	on(name, handler) { handlers.set(name, handler); },
 	registerCommand(name, definition) { commands.set(name, definition); },
-	registerTool(definition) {
-		tools.set(definition.name, definition);
-		if (definition.defaultActive !== false) activeTools.push(definition.name);
-	},
-	getActiveTools() { return [...activeTools]; },
-	setActiveTools(names) { activeTools = names.filter((name) => allowBlockTool || name !== "goal_block"); },
+	registerTool(definition) { throw new Error(`unexpected tool ${definition.name}`); },
 	appendEntry(customType, data) { branch.push({ type: "custom", customType, data: structuredClone(data) }); },
 	sendMessage(message, options) { messages.push({ message, options }); },
 	async exec(command, args, options) {
@@ -98,8 +90,8 @@ const ctx = {
 };
 const lastNotice = () => notifications.at(-1);
 
-registerGoal(pi, async (ctx, name, prompt, passed, thinking) => {
-	reviews.push({ name, prompt, passed, thinking });
+registerGoal(pi, async (ctx, name, prompt, passed, thinking, fixable) => {
+	reviews.push({ name, prompt, passed, thinking, fixable });
 	seenStatuses.push(statuses.get("goal"));
 	const reply = replies.shift();
 	if (reply instanceof Error) throw reply;
@@ -107,15 +99,16 @@ registerGoal(pi, async (ctx, name, prompt, passed, thinking) => {
 		ctx.signal = AbortSignal.abort();
 		throw ctx.signal.reason;
 	}
+	if (typeof reply === "object") {
+		writeFileSync(join(fixable, "check.sh"), reply.check);
+		return { decision: reply.decision ?? "fix_verify", summary: "check.sh looked for the wrong file", evidence: ["check.sh"] };
+	}
 	return { decision: reply ?? (passed ? "complete" : "continue"), summary: "Independent review", evidence: ["README.md names the output."] };
 });
 const goal = commands.get("goal");
 const run = (args) => goal.handler(args, ctx);
 const settle = (entries = [{ type: "custom_message", customType: "other", content: "keep me", display: false }], outcome = "completed") => handlers.get("agent_before_settle")({ entries, outcome }, ctx);
 const toolCall = (toolName, input) => handlers.get("tool_call")({ toolName, input }, ctx);
-const blockTool = tools.get("goal_block");
-const callBlock = (reason) => blockTool.execute("call-1", { reason }, undefined, undefined, ctx);
-const blockToolActive = () => activeTools.includes("goal_block");
 
 try {
 	assert.deepEqual(parseCommand("start a b"), { kind: "interview", task: "start a b" }, "start with more than one word is a task");
@@ -123,11 +116,6 @@ try {
 	assert.throws(() => parseCommand("start"), /usage/);
 
 	await handlers.get("session_start")({ reason: "startup" }, ctx);
-	assert.ok(blockTool, "goal_block is registered");
-	assert.equal(blockToolActive(), false, "goal_block is hidden while no goal is active");
-	const idle = await callBlock("nothing");
-	assert.equal(idle.isError, true);
-	assert.match(idle.content[0].text, /no goal is active/);
 	assert.deepEqual(goal.getArgumentCompletions("").map((item) => item.value), ["start", "status", "resume", "stop"]);
 	assert.deepEqual(goal.getArgumentCompletions("st").map((item) => item.value), ["start", "status", "stop"]);
 	assert.deepEqual(goal.getArgumentCompletions("start d").map((item) => item.value), ["start demo"]);
@@ -217,10 +205,9 @@ try {
 	assert.match(started.message.content, /## Judge rubric\n- README\.md has a usage example\./);
 	assert.match(started.message.content, /Publishing and releasing are not allowed/);
 	assert.match(started.message.content, /Nobody will answer questions while the goal runs\./);
-	assert.match(started.message.content, /needs something the goal does not allow .*outside your reach blocks you, do not do it; call goal_block with the reason/);
-	assert.match(started.message.content, /If the check, the rubric or the goal is wrong or harmful, call goal_block with the reason instead of working around it/);
-	assert.equal(blockToolActive(), true, "goal_block is offered while the goal is active");
-	assert.deepEqual(activeTools.slice(0, 3), ["read", "bash", "write"], "other active tools are kept");
+	assert.match(started.message.content, /needs something the goal does not allow .*outside your reach blocks you, do not work around it; stop and explain why with the evidence\. The review agent decides/);
+	assert.match(started.message.content, /If the check, the rubric or the goal looks wrong or harmful, do not work around it; stop and explain why[\s\S]*it corrects a wrong check itself, and hands the goal to the user when only they can resolve it\./);
+	assert.doesNotMatch(started.message.content, /goal_block/);
 	assert.deepEqual(Object.keys(branch.at(-1).data.bases), ["."], "without repos the goal root's repository is judged");
 	assert.match(branch.at(-1).data.bases["."], /^[0-9a-f]{40}$/, "the goal records the commit it started from");
 	assert.match(started.message.content, /Pi collects the diff from these Git repositories: \.\. Work outside them does not count\./);
@@ -240,7 +227,7 @@ try {
 	]) {
 		const result = await toolCall(toolName, input);
 		assert.equal(result?.block, true, `${toolName} ${JSON.stringify(input)} must be blocked`);
-		assert.match(result.reason, /is locked while it runs; if it is wrong or harmful, call goal_block with the reason/);
+		assert.match(result.reason, /is locked while it runs; if it looks wrong or harmful, do not work around it; stop and explain why/);
 	}
 	assert.equal(await toolCall("bash", { command: `cat ${acceptance}` }), undefined, "reading a locked file is allowed");
 	assert.equal(await toolCall("write", { path: "src/done.ts", content: "x" }), undefined, "other files stay writable");
@@ -257,7 +244,8 @@ try {
 	assert.equal(first.entries[1].customType, "goal-check");
 	assert.match(first.entries[1].content, /is not done \(failure 1 of 3 in a row\)\.\nReason: the check script failed: .* exited 1\./);
 	assert.match(first.entries[1].content, /done\.txt is missing/);
-	assert.match(first.entries[1].content, /or something outside your reach blocks you, call goal_block with the reason instead of working around it\.$/);
+	assert.match(first.entries[1].content, /Nobody will answer questions; follow the rules from the goal start\.$/);
+	assert.equal(reviews.at(-1).fixable, undefined, "a lone goal file has no check files the review agent may correct");
 	assert.equal(statuses.get("goal"), `🎯 demo · failures 1/${MAX_FAILURES}`);
 	await settle();
 	const blocked = await settle();
@@ -271,7 +259,6 @@ try {
 	assert.match(instructions().systemPrompt, /^Existing instructions[\s\S]*run \/goal resume after the fix/);
 	await run("status");
 	assert.match(lastNotice().message, /run \/goal resume to keep the original Git baseline/);
-	assert.equal(blockToolActive(), false, "a blocked goal hides goal_block");
 	assert.equal(await settle(), undefined, "a blocked goal no longer runs the check");
 	assert.equal(await toolCall("write", { path: goalFile, content: "x" }), undefined, "a blocked goal unlocks its files so the user can fix them");
 
@@ -286,7 +273,6 @@ try {
 	assert.equal(branch.at(-1).data.status, "active");
 	assert.equal(branch.at(-1).data.failures, 0, "resume starts a fresh count");
 	assert.equal(messages.at(-1).message.customType, "goal-start");
-	assert.match(messages.at(-1).message.content, /resumed this goal[\s\S]*out of date; the review agent is now \S+\/\S+/, "a resumed run discards earlier errors");
 
 	await settle();
 	assert.equal(branch.at(-1).data.failures, 1);
@@ -333,55 +319,26 @@ try {
 
 	writeFileSync(join(project, acceptance), checkScript);
 	await run("start demo");
-	assert.equal(blockToolActive(), true);
-	assert.equal((await callBlock("  ")).isError, true);
-	assert.equal(branch.at(-1).data.status, "active", "a blank reason cannot block a goal");
-	await settle();
-	const failuresBefore = branch.at(-1).data.failures;
-	assert.equal(failuresBefore, 1);
-	const selfBlocked = await callBlock("  demo.sh kills the device daemons before it checks them  ");
-	assert.notEqual(selfBlocked.isError, true);
-	assert.match(selfBlocked.content[0].text, /^Goal demo is blocked and its files are unlocked for the user\. Stop working on the goal now[\s\S]*following the goal's Report section/);
-	assert.deepEqual(selfBlocked.details, { blocked: true, reason: "demo.sh kills the device daemons before it checks them" });
-	assert.equal(branch.at(-1).data.status, "blocked");
-	assert.equal(branch.at(-1).data.reason, "blocked by the model: demo.sh kills the device daemons before it checks them");
-	assert.equal(branch.at(-1).data.failures, failuresBefore, "blocking is not counted as a failure");
-	assert.equal(lastNotice().level, "warning");
-	assert.match(lastNotice().message, /^Goal demo is blocked by the model: demo\.sh kills[\s\S]*fix the cause, then run \/goal resume/);
-	assert.equal(blockToolActive(), false, "goal_block is hidden once the goal is blocked");
-	assert.equal((await toolCall("write", { path: acceptance, content: "x" })).block, true);
-	assert.equal((await toolCall("bash", { command: `bash ${acceptance}` })).block, true);
-	assert.equal(await settle(), undefined, "a goal the model blocked lets Pi settle without running the check");
+	replies.push("blocked");
+	const judgedBlocked = await settle();
+	assert.match(judgedBlocked.entries[1].content, /is blocked\.\nReason: the check script failed: [\s\S]*blocked: Independent review[\s\S]*report without further tools/);
+	assert.equal(branch.at(-1).data.status, "blocked", "only the review agent's verdict blocks the goal");
+	assert.equal(branch.at(-1).data.failures, 0, "a blocked verdict is not counted as a failure");
+	assert.equal((await toolCall("write", { path: acceptance, content: "x" })).block, true, "the report turn cannot edit the check");
+	assert.equal((await toolCall("bash", { command: `bash ${acceptance}` })).block, true, "the report turn cannot run the check by hand");
 	await handlers.get("agent_settled")({ aborted: false }, ctx);
-	assert.equal(await toolCall("write", { path: acceptance, content: "x" }), undefined, "a goal the model blocked unlocks its files for the user");
-	assert.equal((await callBlock("again")).isError, true, "a blocked goal cannot be blocked again");
-	await run("status");
-	assert.match(lastNotice().message, /: blocked\n[\s\S]*reason: blocked by the model: demo\.sh kills/);
+	assert.equal(await toolCall("write", { path: acceptance, content: "x" }), undefined, "once the report is done, the files are unlocked for the user");
 	writeFileSync(join(project, acceptance), checkScript.replace("missing", "still missing"));
 	await run("resume");
 	assert.equal(branch.at(-1).data.status, "active", "after the user fixes the check, resume restarts the goal");
-	assert.equal(branch.at(-1).data.failures, 0);
 	assert.equal(branch.at(-1).data.reason, undefined);
-	assert.equal(blockToolActive(), true);
 	assert.match((await settle()).entries[1].content, /done\.txt is still missing/, "resume locks the fixed check");
+	replies.push("fix_verify");
+	const unfixable = await settle();
+	assert.match(unfixable.entries[1].content, /the review agent found the check defective, and a lone goal file has no check files it may correct/);
+	assert.equal(branch.at(-1).data.status, "blocked");
+	await handlers.get("agent_settled")({ aborted: false }, ctx);
 	await run("stop");
-	assert.equal(blockToolActive(), false, "a stopped goal hides goal_block");
-
-	branch.push({ type: "custom", customType: "goal-state", data: { ...branch.at(-1).data, status: "active" } });
-	await handlers.get("session_start")({ reason: "resume" }, ctx);
-	assert.equal(blockToolActive(), true, "reloading a session with an active goal offers goal_block again");
-	await run("stop");
-
-	allowBlockTool = false;
-	writeFileSync(join(project, acceptance), checkScript);
-	await run("start demo");
-	assert.equal(blockToolActive(), false);
-	assert.match(messages.at(-1).message.content, /wrong or harmful, stop and say so in your report instead of working around it/, "without goal_block (a --tools allowlist) the model is told to stop and report");
-	assert.doesNotMatch(messages.at(-1).message.content, /goal_block/);
-	assert.match((await toolCall("write", { path: goalFile, content: "x" })).reason, /if it is wrong or harmful, stop and say so in your report$/);
-	assert.doesNotMatch((await settle()).entries[1].content, /goal_block/);
-	await run("stop");
-	allowBlockTool = true;
 
 	const toolResult = (event) => handlers.get("tool_result")(event, ctx);
 	writeFileSync(join(project, acceptance), checkScript);
@@ -497,6 +454,8 @@ try {
 	assert.deepEqual(Object.keys(active.locked), [nested], "the whole goal directory is locked, with no protect entry");
 	assert.match(messages.at(-1).message.content, /these Git repositories: \., app\./);
 
+	const settleIn = () => handlers.get("agent_before_settle")({ entries: [], outcome: "completed" }, parentCtx);
+	const nestedCheck = readFileSync(join(nestedDir, "check.sh"), "utf8");
 	const toolCallIn = (toolName, input) => handlers.get("tool_call")({ toolName, input }, parentCtx);
 	for (const [toolName, input] of [
 		["write", { path: `${nested}/check.sh`, content: "exit 0" }],
@@ -508,9 +467,45 @@ try {
 	}
 	assert.equal(await toolCallIn("bash", { command: `echo x > ${nested}-notes/a.md` }), undefined, "a sibling path that only shares the prefix stays writable");
 
+	replies.push({ check: "test -f app/ready.txt || { echo 'app/ready.txt is missing'; exit 1; }\n" });
+	const fixed = await settleIn();
+	assert.equal(reviews.at(-1).fixable, realpathSync(nestedDir), "the review agent may correct the files in the goal directory");
+	assert.match(fixed.entries[0].content, /corrected it \(correction 1 of 2\)\. This round is not counted as a failure\.\nfix_verify: check\.sh looked for the wrong file[\s\S]*the next time you stop, Pi runs the corrected check/);
+	assert.equal(branch.at(-1).data.status, "active");
+	assert.equal(branch.at(-1).data.failures, 0);
+	assert.equal(branch.at(-1).data.checkFixes, 1);
+	assert.notEqual(branch.at(-1).data.locked[nested], active.locked[nested], "the corrected check is locked again");
+	assert.equal((await toolCallIn("write", { path: `${nested}/check.sh`, content: "exit 0" }))?.block, true, "the worker still cannot edit the corrected check");
+	assert.match((await settleIn()).entries[0].content, /app\/ready\.txt is missing/, "the next round runs the corrected check");
+	replies.push("fix_verify");
+	assert.match((await settleIn()).entries[0].content, /found the check defective but did not correct it/, "fix_verify without a correction blocks the goal");
+	assert.equal(branch.at(-1).data.status, "blocked");
+	await handlers.get("agent_settled")({ aborted: false }, parentCtx);
+	writeFileSync(join(nestedDir, "check.sh"), nestedCheck);
+	await runIn("resume");
+	assert.equal(branch.at(-1).data.checkFixes, undefined, "resume starts a fresh correction count");
+	replies.push({ check: "exit 1\n" }, { check: "exit 2\n" });
+	await settleIn();
+	await settleIn();
+	assert.equal(branch.at(-1).data.checkFixes, 2);
+	await settleIn();
+	assert.equal(reviews.at(-1).fixable, undefined, "after two corrections the review agent may not correct the check again");
+	await runIn("status");
+	assert.match(lastNotice().message, /check corrections by the review agent: 2\/2/);
+	replies.push("fix_verify");
+	assert.match((await settleIn()).entries[0].content, /it was already corrected 2 times/);
+	await handlers.get("agent_settled")({ aborted: false }, parentCtx);
+	writeFileSync(join(nestedDir, "check.sh"), nestedCheck);
+	await runIn("resume");
+	replies.push({ check: "exit 0\n", decision: "continue" });
+	assert.match((await settleIn()).entries[0].content, new RegExp(`${nested} changed during the run`), "a check changed without fix_verify blocks the goal");
+	await handlers.get("agent_settled")({ aborted: false }, parentCtx);
+	writeFileSync(join(nestedDir, "check.sh"), nestedCheck);
+	await runIn("resume");
+
 	writeFileSync(join(parent, "app", "main.txt"), "new\n");
 	writeFileSync(join(parent, "app", "done.txt"), "done\n");
-	assert.equal(await handlers.get("agent_before_settle")({ entries: [], outcome: "completed" }, parentCtx), undefined);
+	assert.equal(await settleIn(), undefined);
 	const evidence = reviews.at(-1).prompt;
 	assert.match(evidence, /--- a\/app\/main\.txt\n\+\+\+ b\/app\/main\.txt/, "a listed repository's diff is shown with its path");
 	assert.match(evidence, /### app\/done\.txt\ndone/, "new files in a listed repository are shown");

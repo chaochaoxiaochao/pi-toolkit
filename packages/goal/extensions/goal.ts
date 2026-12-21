@@ -1,9 +1,8 @@
 import { CONFIG_DIR_NAME, getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { Type } from "typebox";
 import { evaluate, findEvaluator, recentActivity } from "../src/evaluator.ts";
+import { fingerprint } from "../src/fingerprint.ts";
 import { GOAL_NAME, isThinkingLevel, JUDGE_MODEL, parseGoalFile, THINKING_LEVELS, type GoalFile, type ThinkingLevel } from "../src/goal-file.ts";
 import { collectEvidence, type EvidenceRepo } from "../src/judge.ts";
 
@@ -12,7 +11,7 @@ export const CHECK_TIMEOUT_MS = 30 * 60 * 1000;
 const OUTPUT_TAIL_CHARS = 8000;
 const STATE_ENTRY = "goal-state";
 const STATUS_KEY = "goal";
-const BLOCK_TOOL = "goal_block";
+export const MAX_CHECK_FIXES = 2;
 const RESUME_HINT = "After fixing the cause, run /goal resume to keep the original Git baseline.";
 const REPORT_HINT = "Tell the user to run /goal resume after the fix. Do not recommend stopping or starting a new run.";
 const SUBCOMMANDS = ["start", "status", "resume", "stop"];
@@ -34,6 +33,8 @@ export interface GoalState {
 	base?: string;
 	failures: number;
 	maxFailures: number;
+	// Times the review agent corrected the check files since the goal started or resumed.
+	checkFixes?: number;
 	// Paths of the goal file or goal directory and the protected paths, with their SHA-256 at start.
 	locked: Record<string, string>;
 	reason?: string;
@@ -80,26 +81,6 @@ function repoPath(cwd: string, path: string): string {
 	return relative(cwd, isAbsolute(path) ? path : resolve(cwd, path.replace(/^@/, ""))).split("\\").join("/");
 }
 
-// A directory hashes its file names and contents, so adding, removing or changing a file inside changes it.
-function fingerprint(cwd: string, path: string): string {
-	try {
-		const full = resolve(cwd, path);
-		if (!statSync(full).isDirectory()) return createHash("sha256").update(readFileSync(full)).digest("hex");
-		const hash = createHash("sha256");
-		const add = (dir: string, rel: string) => {
-			for (const entry of readdirSync(dir).sort()) {
-				const file = join(dir, entry);
-				if (statSync(file).isDirectory()) add(file, `${rel}${entry}/`);
-				else hash.update(`${rel}${entry}\0`).update(readFileSync(file)).update("\0");
-			}
-		};
-		add(full, "");
-		return hash.digest("hex");
-	} catch {
-		return "missing";
-	}
-}
-
 const isUnder = (path: string, locked: string) => path === locked || path.startsWith(`${locked}/`);
 
 function changedLock(cwd: string, goal: GoalState): string | undefined {
@@ -135,16 +116,16 @@ function tail(text: string): string {
 	return text.length > OUTPUT_TAIL_CHARS ? `…${text.slice(-OUTPUT_TAIL_CHARS)}` : text;
 }
 
-function startMessage(name: string, goal: GoalFile, locked: string[], repos: string[], escalate: string, resumed: boolean): string {
+const STOP_AND_EXPLAIN = "do not work around it; stop and explain why with the evidence. The review agent decides: it corrects a wrong check itself, and hands the goal to the user when only they can resolve it";
+
+function startMessage(name: string, goal: GoalFile, locked: string[], repos: string[]): string {
 	return [
 		`[Goal: ${name}] Work on the goal below until it is done. Each time you stop, Pi runs \`${goal.check}\`, then a separate review agent judges the change against the rubric below, and sends you back while either fails, at most ${goal.maxFailures} times in a row.`,
-		...(resumed ? [`- The user resumed this goal after fixing the block. Earlier check results, review errors and block reasons in this conversation are out of date; the review agent is now ${goal.judgeModel}. Do not block again on them.`] : []),
-		"- Pi runs the check and the review itself. A failing check or a review agent error is not a reason to block: stop, and Pi reruns both and reports the outcome.",
-		`- ${locked.join(", ")} decide whether the goal is done and are locked while it runs. If the check, the rubric or the goal is wrong or harmful, ${escalate} instead of working around it.`,
+		`- ${locked.join(", ")} decide whether the goal is done and are locked while it runs. If the check, the rubric or the goal looks wrong or harmful, ${STOP_AND_EXPLAIN}.`,
 		`- Pi collects the diff from these Git repositories: ${repos.join(", ")}. Work outside them does not count.`,
 		`- Publishing and releasing are ${goal.publish === "allowed" ? "allowed" : "not allowed"}.`,
 		"- Nobody will answer questions while the goal runs. Where the goal is ambiguous, choose the reading it supports best, continue, and list that choice in your report.",
-		`- If the next step needs something the goal does not allow (Off limits, publishing), or something outside your reach blocks you, do not do it; ${escalate}.`,
+		`- If the next step needs something the goal does not allow (Off limits, publishing), or something outside your reach blocks you, ${STOP_AND_EXPLAIN}.`,
 		"", "## Judge rubric", goal.judge,
 		"",
 		goal.body,
@@ -175,24 +156,10 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		ctx.ui.setStatus(STATUS_KEY, text);
 	};
 
-	// A `--tools` allowlist that does not name goal_block keeps it from registering at all.
-	const escalate = () => pi.getActiveTools().includes(BLOCK_TOOL)
-		? `call ${BLOCK_TOOL} with the reason`
-		: "stop and say so in your report";
-
-	// The model sees goal_block only while a goal is active, so other sessions carry no extra tool.
-	const syncBlockTool = () => {
-		const active = pi.getActiveTools();
-		const want = state?.status === "active";
-		if (want === active.includes(BLOCK_TOOL)) return;
-		pi.setActiveTools(want ? [...active, BLOCK_TOOL] : active.filter((name) => name !== BLOCK_TOOL));
-	};
-
 	const save = (ctx: ExtensionContext, next: GoalState) => {
 		state = next;
 		pi.appendEntry(STATE_ENTRY, next);
 		showStatus(ctx);
-		syncBlockTool();
 	};
 
 	const restore = (ctx: ExtensionContext) => {
@@ -204,12 +171,11 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		}
 		if (state && !state.bases) state = { ...state, bases: state.base ? { ".": state.base } : {} };
 		showStatus(ctx);
-		syncBlockTool();
 	};
 
 	// A goal is `<name>/goal.md` with its acceptance files beside it, or a lone `<name>.md` from 0.1.0.
 	// The whole goal directory is locked, so its acceptance files need no `protect` entry.
-	const readGoal = (ctx: ExtensionContext, name: string): { goal: GoalFile; locked: Record<string, string> } => {
+	const readGoal = (ctx: ExtensionContext, name: string): { goal: GoalFile; locked: Record<string, string>; dir?: string } => {
 		if (!GOAL_NAME.test(name)) throw new Error(`goal names use lowercase letters, digits and hyphens: ${name}`);
 		const dir = repoPath(ctx.cwd, join(goalsDir(ctx.cwd), name));
 		const inDir = `${dir}/goal.md`;
@@ -230,7 +196,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 			locked[path] = fingerprint(ctx.cwd, path);
 			if (locked[path] === "missing") throw new Error(`${file}: protected path ${path} does not exist`);
 		}
-		return { goal, locked };
+		return { goal, locked, dir: hasDir ? dir : undefined };
 	};
 
 	const runCheck = (ctx: ExtensionContext, check: string) => pi.exec("bash", ["-c", check], { cwd: ctx.cwd, timeout: CHECK_TIMEOUT_MS });
@@ -280,23 +246,30 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		}
 	};
 
-	type JudgeOutcome = { kind: "verdict"; pass: boolean; reason: string } | { kind: "aborted" } | { kind: "broken"; reason: string };
+	type JudgeOutcome = { kind: "verdict"; pass: boolean; reason: string } | { kind: "fixed"; dir: string; reason: string } | { kind: "aborted" } | { kind: "broken"; reason: string };
 
 	const runJudge = async (ctx: ExtensionContext, goal: GoalState, check: Awaited<ReturnType<typeof runCheck>>): Promise<JudgeOutcome> => {
 		try {
 			const root = realpathSync(ctx.cwd);
 			const repos: EvidenceRepo[] = Object.entries(goal.bases).map(([label, base]) => ({ dir: resolve(root, label), label, base }));
 			const evidence = await collectEvidence((command, args, dir) => pi.exec(command, args, { cwd: dir }), repos);
-			const { body, publish } = readGoal(ctx, goal.name).goal;
+			const { goal: { body, publish }, dir } = readGoal(ctx, goal.name);
+			// Only a goal directory holds check files apart from goal.md, and only it is locked as a whole.
+			const fixable = dir && goal.locked[dir] && (goal.checkFixes ?? 0) < MAX_CHECK_FIXES ? dir : undefined;
 			const prompt = [
 				`Goal ${goal.name} (publish: ${publish})`, body, `Rubric:\n${goal.judge}`,
 				`Check: ${goal.check}`, `Exit: ${check.code} (killed: ${check.killed})`, tail(check.stdout + "\n" + check.stderr),
 				`Recent worker activity:\n${recentActivity(ctx)}`, evidence,
 			].join("\n");
-			const verdict = await review(ctx, goal.judgeModel, prompt, check.code === 0 && !check.killed, goal.judgeThinking);
+			const verdict = await review(ctx, goal.judgeModel, prompt, check.code === 0 && !check.killed, goal.judgeThinking, fixable && resolve(root, fixable));
 			pi.appendEntry("goal-verdict", verdict);
 			const reason = [verdict.decision + ": " + verdict.summary, ...verdict.evidence, verdict.next_action].filter(Boolean).join("\n");
-			if (verdict.decision === "blocked" || verdict.decision === "fix_verify") return { kind: "broken", reason };
+			if (verdict.decision === "fix_verify") {
+				if (!fixable) return { kind: "broken", reason: `the review agent found the check defective, and ${dir ? `it was already corrected ${MAX_CHECK_FIXES} times` : "a lone goal file has no check files it may correct"}.\n${reason}` };
+				if (fingerprint(ctx.cwd, fixable) === goal.locked[fixable]) return { kind: "broken", reason: `the review agent found the check defective but did not correct it.\n${reason}` };
+				return { kind: "fixed", dir: fixable, reason };
+			}
+			if (verdict.decision === "blocked") return { kind: "broken", reason };
 			return { kind: "verdict", pass: verdict.decision === "complete", reason };
 		} catch (error) {
 			if (ctx.signal?.aborted) return { kind: "aborted" };
@@ -319,6 +292,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		const lines = [`Goal ${state.name}: ${state.status}`, `check: ${state.check}`, `repos: ${Object.keys(state.bases).join(", ")}`];
 		lines.push(`judge: ${state.judgeModel}${state.judgeThinking ? ` (thinking: ${state.judgeThinking})` : ""}`);
 		if (state.status === "active") lines.push(`failures in a row: ${state.failures}/${state.maxFailures}`);
+		if (state.checkFixes) lines.push(`check corrections by the review agent: ${state.checkFixes}/${MAX_CHECK_FIXES}`);
 		if (state.status === "active" && phase) lines.push(`now: ${phase.label} (${elapsed(phase.since)})`);
 		if (state.reason) lines.push(`reason: ${state.reason}`);
 		if (state.status === "blocked") lines.push(RESUME_HINT);
@@ -329,7 +303,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		const resumed = state?.status === "blocked";
 		save(ctx, { name, status: "active", check: goal.check, judge: goal.judge, judgeModel: goal.judgeModel, judgeThinking: goal.judgeThinking ?? readGoalConfig().judgeThinking, bases, failures: 0, maxFailures: goal.maxFailures, locked });
 		ctx.ui.notify(`Goal ${name} ${resumed ? "resumed with the original Git baseline" : "started"}. Failures: 0/${goal.maxFailures}.`, "info");
-		pi.sendMessage({ customType: "goal-start", content: startMessage(name, goal, Object.keys(locked), Object.keys(bases), escalate(), resumed), display: false }, { triggerTurn: true });
+		pi.sendMessage({ customType: "goal-start", content: startMessage(name, goal, Object.keys(locked), Object.keys(bases)), display: false }, { triggerTurn: true });
 	};
 
 	const start = async (ctx: ExtensionContext, name: string) => {
@@ -353,7 +327,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		if (state?.status !== "active" && state?.status !== "blocked") throw new Error("no active or blocked goal to resume");
 		if (state.status === "active") {
 			ctx.ui.notify(`Continuing ${state.name}. Failures: ${state.failures}/${state.maxFailures}.`, "info");
-			pi.sendMessage({ customType: "goal-resume", content: `[Goal: ${state.name}] Continue working on the goal until both the check script and the judge model pass. Follow the rules from the goal start. If the check is wrong or unsafe, ${escalate()}.`, display: false }, { triggerTurn: true });
+			pi.sendMessage({ customType: "goal-resume", content: `[Goal: ${state.name}] Continue working on the goal until both the check script and the judge model pass. Follow the rules from the goal start.`, display: false }, { triggerTurn: true });
 			return;
 		}
 		const { goal, locked } = readGoal(ctx, state.name);
@@ -378,39 +352,11 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 	});
 
 	pi.on("tool_call", async (event, ctx) => {
-		// Blocking must not let the same run edit a now-unlocked check or invoke it by hand.
+		// A blocked goal unlocks its files; the report turn must not edit the check or invoke it by hand.
 		if (reportingBlock) return { block: true, terminate: true, reason: "Goal blocked. Report the blocker without further tools." };
 		if (state?.status !== "active") return;
 		const hit = lockedWrite(event.toolName, event.input as Record<string, unknown>, ctx.cwd, Object.keys(state.locked));
-		if (hit) return { block: true, reason: `goal: ${hit} decides whether goal ${state.name} is done and is locked while it runs; if it is wrong or harmful, ${escalate()}` };
-	});
-
-	pi.registerTool({
-		name: BLOCK_TOOL,
-		label: "Goal block",
-		description: "Stop the active goal and hand it back to the user. Call it when the locked goal, check or rubric is wrong or harmful, when the next step needs something the goal forbids (Off limits, publishing), or when something outside your reach blocks you. Do not call it only because the work is hard or slow, or because the check failed or the review agent errored earlier; Pi reruns both each time you stop. After it returns, stop and write the report the goal asks for.",
-		parameters: Type.Object({
-			reason: Type.String({ minLength: 1, description: "What blocks the goal, with the evidence, and what the user must fix or decide" }),
-		}),
-		defaultActive: false,
-		exposure: "model-only",
-		executionMode: "sequential",
-		async execute(_toolCallId, { reason }, _signal, _onUpdate, ctx) {
-			if (state?.status !== "active") {
-				return { content: [{ type: "text" as const, text: "Error: no goal is active." }], details: { blocked: false }, isError: true };
-			}
-			const text = reason.trim();
-			if (!text) {
-				return { content: [{ type: "text" as const, text: "Error: give a concrete reason for blocking the goal." }], details: { blocked: false }, isError: true };
-			}
-			reportingBlock = true;
-			save(ctx, { ...state, status: "blocked", reason: `blocked by the model: ${text}` });
-			ctx.ui.notify(`Goal ${state.name} is blocked by the model: ${text}\nIts files are unlocked; fix the cause, then run /goal resume.`, "warning");
-			return {
-				content: [{ type: "text" as const, text: `Goal ${state.name} is blocked and its files are unlocked for the user. Stop working on the goal now. Without calling more tools, write a report following the goal's Report section. Include the evidence, what the user must fix or decide, and a proposed correction if the check is defective. Do not apply it. ${REPORT_HINT}` }],
-				details: { blocked: true, reason: text },
-			};
-		},
+		if (hit) return { block: true, reason: `goal: ${hit} decides whether goal ${state.name} is done and is locked while it runs; if it looks wrong or harmful, ${STOP_AND_EXPLAIN}` };
 	});
 
 	// The write lock matches command text, so a script can get past it. Catch that right after the call.
@@ -450,9 +396,18 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		}
 		const verdict = await during(ctx, "reviewing", () => runJudge(ctx, goal, result));
 		if (state !== goal || ctx.signal?.aborted) return;
-		const afterReview = changedLock(ctx.cwd, goal);
-		if (afterReview) return sendBack(blockForTamper(ctx, goal, afterReview));
+		const reviewed = verdict.kind === "fixed"
+			? { ...goal, locked: { ...goal.locked, [verdict.dir]: fingerprint(ctx.cwd, verdict.dir) }, checkFixes: (goal.checkFixes ?? 0) + 1 }
+			: goal;
+		const afterReview = changedLock(ctx.cwd, reviewed);
+		if (afterReview) return sendBack(blockForTamper(ctx, reviewed, afterReview));
 		if (verdict.kind === "aborted") return;
+		if (verdict.kind === "fixed") {
+			save(ctx, reviewed);
+			const [summary] = verdict.reason.split("\n");
+			ctx.ui.notify(`Goal ${goal.name}: the review agent corrected the check (${reviewed.checkFixes}/${MAX_CHECK_FIXES}): ${summary}`, "warning");
+			return sendBack(`Goal ${goal.name}: the review agent found the check defective and corrected it (correction ${reviewed.checkFixes} of ${MAX_CHECK_FIXES}). This round is not counted as a failure.\n${verdict.reason}\n\nKeep working on the goal; the next time you stop, Pi runs the corrected check. The check files stay locked.`);
+		}
 		if (verdict.kind === "broken") {
 			save(ctx, { ...goal, status: "blocked", reason: verdict.reason });
 			ctx.ui.notify(`Goal ${goal.name} is blocked: ${verdict.reason}\n${RESUME_HINT}`, "error");
@@ -477,7 +432,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		}
 		save(ctx, { ...goal, failures });
 		ctx.ui.notify(`Goal ${goal.name} is not done (failure ${failures} of ${goal.maxFailures}): ${summary}`, "warning");
-		return sendBack(`Goal ${goal.name} is not done (failure ${failures} of ${goal.maxFailures} in a row).\nReason: ${summary}${details}\n\nKeep working until both the check script and the judge model pass. Nobody will answer questions; follow the rules from the goal start. If the check, the rubric or the goal is wrong or harmful, or something outside your reach blocks you, ${escalate()} instead of working around it.`);
+		return sendBack(`Goal ${goal.name} is not done (failure ${failures} of ${goal.maxFailures} in a row).\nReason: ${summary}${details}\n\nKeep working until both the check script and the judge model pass. Nobody will answer questions; follow the rules from the goal start.`);
 	});
 
 	pi.registerCommand("goal", {

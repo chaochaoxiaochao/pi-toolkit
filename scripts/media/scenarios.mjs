@@ -542,7 +542,7 @@ async function recordScheduler() {
   }
 }
 
-/** @maxiaochao/pi-goal: retry a failed check, then hand back a defective check. */
+/** @maxiaochao/pi-goal: retry a failed check, then the reviewer hands back a check only the user can fix. */
 async function recordGoal() {
   const work = mkdtempSync(join(tmpdir(), "media-goal-"));
   try {
@@ -589,8 +589,12 @@ async function recordGoal() {
             evidence: [pass ? "One line, correct output." : "greet.mjs prints the wrong name."],
           } }]);
         }
-        else if (last?.toolName === "goal_block") await streamText(stream, "I stopped without rerunning the check. Replace manual.txt with README.md in the check, then run /goal resume.");
-        else if (everything.includes("[Goal: docs]")) await emitToolCalls(stream, [{ id: "block-1", name: "goal_block", arguments: { reason: "The check requires manual.txt but only README.md may change." } }]);
+        else if (textOf(last).startsWith("Goal docs (publish:")) await emitToolCalls(stream, [{ id: "review-2", name: "goal_verdict", arguments: {
+          decision: "blocked", summary: "The check requires manual.txt, but only README.md may change",
+          evidence: ["goal.md: check: test -f manual.txt"], next_action: "Point the check in goal.md at README.md, then run /goal resume.",
+        } }]);
+        else if (everything.includes("is blocked.")) await streamText(stream, "The reviewer paused the goal: the check in goal.md wants manual.txt. Point it at README.md, then run /goal resume.");
+        else if (everything.includes("[Goal: docs]")) await streamText(stream, "Stopping: the check requires manual.txt, but the goal only allows README.md to change.");
         else if (last?.role === "toolResult") await streamText(stream, "Updated greet.mjs to print Hello, Pi!. The check should pass now.");
         else if (everything.includes("is not done")) await emitToolCalls(stream, [{ id: "fix-1", name: "bash", arguments: { command: ${JSON.stringify(fix)} } }]);
         else await streamText(stream, "greet.mjs already prints a greeting, so the goal looks done.");
@@ -623,9 +627,9 @@ async function recordGoal() {
         await s.hold(1800);
         await s.type("/goal start docs", { chunkSize: 3, delayMs: 70 });
         await s.key("\r", 250);
-        await s.waitFor("I stopped without rerunning");
+        await s.waitFor("The reviewer paused the goal");
         const screen = await s.waitFor("docs blocked");
-        if (screen.includes("not found") || !screen.includes("blocked by the model")) throw new Error(screen);
+        if (screen.includes("not found") || !screen.includes("only README.md may change")) throw new Error(screen);
         await s.hold(2200);
       },
     });
