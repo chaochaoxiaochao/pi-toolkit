@@ -1,3 +1,7 @@
+## 2026-12-21 - v0.18.13
+
+- agy-account-pool v0.1.0: Manually switch Linux AGY logins via agy-pool or /agy_pool with Tab completion and Pi ACP reconnection
+
 ## 2026-12-21 - v0.18.12
 
 - acp v0.1.7: Reconnect default agy provider on next turn after manual agy-pool account switch
