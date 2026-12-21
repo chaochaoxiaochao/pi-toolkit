@@ -1,3 +1,7 @@
+## 2026-12-21 - v0.1.5
+
+- Resumed goals treat earlier check and review errors as stale
+
 ## 2026-12-21 - v0.1.4
 
 - Goal evaluator thinking level via judge_thinking and judgeThinking
