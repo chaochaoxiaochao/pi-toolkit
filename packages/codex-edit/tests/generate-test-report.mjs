@@ -35,18 +35,18 @@ const checks = [
 
 function runCheck(check) {
   try {
-    const output = execFileSync(check.command[0], check.command.slice(1), {
+    execFileSync(check.command[0], check.command.slice(1), {
       cwd: packageDir,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     });
-    return { ...check, status: "PASS", output };
+    console.log(`PASS ${check.name}`);
+    return { ...check, status: "PASS" };
   } catch (error) {
-    return {
-      ...check,
-      status: "FAIL",
-      output: [error.stdout, error.stderr].filter(Boolean).join("\n"),
-    };
+    const cause = error.signal ?? error.code ?? `exit ${error.status}`;
+    console.error(`FAIL ${check.name}: ${check.command.join(" ")} (${cause})`);
+    console.error([error.stdout, error.stderr].filter(Boolean).join("\n").trim() || error.message);
+    return { ...check, status: "FAIL" };
   }
 }
 
@@ -352,7 +352,7 @@ function buildMarkdown(results, benchmark) {
     "",
     "## 确定性回归基线",
     "",
-    `- Node 测试：预期 31 个，覆盖用户配置覆盖与校验、parser、matcher、路由、包契约、resolved-path 防护、发布版对比、分层调度和生产事故语料。`,
+    `- Node 测试：覆盖用户配置覆盖与校验、parser、matcher、路由、包契约、resolved-path 防护、发布版对比、分层调度、生产事故语料和失败时的报告保护。`,
     `- 共享对比 corpus：${comparisonCases.length} 个 case。`,
     `- 原生 edit：${count("pass", "native")} 通过 / ${count("fail", "native")} 失败或正确拒绝 / ${count("unsupported", "native")} 不适用。`,
     `- Codex Edit 发布版 v0.1.7：${count("pass", "released")} 通过 / ${count("fail", "released")} 失败或正确拒绝 / ${count("unsupported", "released")} 不适用。`,
@@ -565,7 +565,7 @@ function markdownToHtml(markdown) {
 }
 
 const results = process.env.CODEX_EDIT_REPORT_SKIP_CHECKS === "1"
-  ? checks.map((check) => ({ ...check, status: "PASS", output: "skipped for deterministic report test" }))
+  ? checks.map((check) => ({ ...check, status: "PASS" }))
   : checks.map(runCheck);
 const benchmark = await loadBenchmark();
 const markdown = buildMarkdown(results, benchmark);
@@ -588,12 +588,15 @@ const summary = [
   "完整证据和方法见 `test-report.md` 或自包含的 `test-report.html`。",
   "",
 ].join("\n");
-await mkdir(docsDir, { recursive: true });
-await writeFile(join(docsDir, "test-summary.md"), summary, "utf8");
-await writeFile(join(docsDir, "test-report.md"), markdown, "utf8");
-await writeFile(join(docsDir, "test-report.html"), markdownToHtml(markdown), "utf8");
-console.log(`Generated ${join(docsDir, "test-summary.md")}`);
-console.log(`Generated ${join(docsDir, "test-report.md")}`);
-console.log(`Generated ${join(docsDir, "test-report.html")}`);
-for (const result of results) console.log(`${result.status} ${result.name}`);
-if (results.some(({ status }) => status === "FAIL")) process.exitCode = 1;
+if (regressionStatus === "FAIL") {
+  // The next run compares regenerated reports against these files byte for byte.
+  console.error("Checks failed; existing reports were not updated.");
+  process.exitCode = 1;
+} else {
+  await mkdir(docsDir, { recursive: true });
+  for (const [name, content] of [["test-summary.md", summary], ["test-report.md", markdown], ["test-report.html", markdownToHtml(markdown)]]) {
+    const file = join(docsDir, name);
+    await writeFile(file, content, "utf8");
+    console.log(`Generated ${file}`);
+  }
+}

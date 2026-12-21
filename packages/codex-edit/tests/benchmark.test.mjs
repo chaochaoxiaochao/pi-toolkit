@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -40,6 +40,31 @@ test("frozen 100-task selection keeps the same task IDs and fixture hashes", () 
     }
   } finally {
     rmSync(outputDirectory, { recursive: true, force: true });
+  }
+});
+
+test("a failed Pi integration reports its cause without replacing the reference reports", () => {
+  const dir = mkdtempSync(join(tmpdir(), "codex-edit-broken-check-"));
+  try {
+    for (const command of ["node", "npm"]) writeFileSync(join(dir, command), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    writeFileSync(join(dir, "pi"), `#!/bin/sh
+if [ "$3" = "./tests/config-integration.ts" ]; then
+  echo "fixture: navigation assertion failed" >&2
+  exit 17
+fi
+`, { mode: 0o755 });
+    const files = ["test-summary.md", "test-report.md", "test-report.html"];
+    for (const file of files) writeFileSync(join(dir, file), "previous report");
+    const result = spawnSync(process.execPath, [new URL("./generate-test-report.mjs", import.meta.url).pathname], {
+      env: { ...process.env, PATH: dir, CODEX_EDIT_REPORT_DIR: dir, CODEX_EDIT_REPORT_SKIP_CHECKS: "0" },
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /config-integration\.ts.*exit 17/);
+    assert.match(result.stderr, /fixture: navigation assertion failed/);
+    for (const file of files) assert.equal(readFileSync(join(dir, file), "utf8"), "previous report");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

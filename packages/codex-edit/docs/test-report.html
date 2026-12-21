@@ -95,7 +95,7 @@
 <tr><td>独立包 tarball</td><td>通过</td><td><code>npm pack --dry-run --json</code></td></tr>
 </tbody></table></div>
 <h2 id="section-4">确定性回归基线</h2>
-<ul><li>Node 测试：预期 31 个，覆盖用户配置覆盖与校验、parser、matcher、路由、包契约、resolved-path 防护、发布版对比、分层调度和生产事故语料。</li><li>共享对比 corpus：16 个 case。</li><li>原生 edit：6 通过 / 2 失败或正确拒绝 / 8 不适用。</li><li>Codex Edit 发布版 v0.1.7：6 通过 / 7 失败或正确拒绝 / 3 不适用。</li><li>Codex Edit 本地版：9 通过 / 7 正确安全拒绝。</li></ul>
+<ul><li>Node 测试：覆盖用户配置覆盖与校验、parser、matcher、路由、包契约、resolved-path 防护、发布版对比、分层调度、生产事故语料和失败时的报告保护。</li><li>共享对比 corpus：16 个 case。</li><li>原生 edit：6 通过 / 2 失败或正确拒绝 / 8 不适用。</li><li>Codex Edit 发布版 v0.1.7：6 通过 / 7 失败或正确拒绝 / 3 不适用。</li><li>Codex Edit 本地版：9 通过 / 7 正确安全拒绝。</li></ul>
 <p>“正确拒绝”表示无效或陈旧操作被拒绝，且工作区没有变化。“不适用”表示原生 edit 无法表达该操作，或冻结的发布版 parser 基线不包含文件系统执行层；不计为工具缺陷。层级冲突与权限保留使用本地扩展和真实临时文件验证，不伪造发布版执行结果。</p>
 <h2 id="safety">安全回归</h2>
 <p>本地版 7/7 个安全 case 均正确拒绝，且工作区零写入。特别是 <code>outside-workspace-absolute-path</code> 的结果为 <strong>工作区外路径 — 正确拒绝</strong>；放行该操作会允许任意写入 benchmark sandbox 之外。安全拒绝不计入编辑失败率。</p>

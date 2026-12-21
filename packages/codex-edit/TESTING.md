@@ -8,7 +8,7 @@
 4. 在根目录运行 `npm test`、`npm run load-test` 和 `node scripts/pack-package.mjs . --dry-run`，确认主包内嵌的同一份实现没有退化。
 5. 确认 README 的协议示例、真实 parser 运行输出 `docs/screenshot.png` 和 `docs/demo.gif` 随两个 tarball 发布。
 
-`docs/test-report.md` 是报告内容的权威中间产物，HTML 是每次测试生成的交付视图。提交或发布 Codex Edit 改动时必须包含两者，且 HTML 顶部 Overall 必须为 PASS。
+`docs/test-report.md` 是报告内容的权威中间产物，HTML 是测试通过后生成的交付视图。检查失败时，终端打印失败命令、退出状态和错误输出，三份报告保留上次通过的内容，因为下一轮会逐字节校验它们。以本次命令退出码判断结果。提交或发布 Codex Edit 改动时必须包含两者，且 HTML 顶部 Overall 必须为 PASS。
 
 ## 用户配置验证
 
@@ -51,7 +51,7 @@
 
 ## 最近验证结果
 
-当前基线为 31 个 Node 确定性测试及 16 个共享对比 case 全部通过。原生 edit 为 6 pass / 2 fail / 8 unsupported，本地 Codex Edit 为 9 pass / 7 正确安全拒绝；发布版 v0.1.7 为 6 pass / 7 fail / 3 unsupported，其中 5 个是正确安全拒绝，另 2 个是本地版已修复的同路径顺序 update 和乱序 chunk。另有 6 个生产事故条目冻结真实问题来源，其中 4 个可进入 Agent Benchmark，2 个仅验证指定协议形态。真实触发过的 runner 类型重命名 ambiguous、重复同路径、乱序 chunk、空 chunk、stale context、解析路径别名冲突、工作区外绝对路径和项目级多文件形态均已进入回归集。发布前必须验证子包 tarball 和根包 tarball 都包含并成功加载该入口。
+Node 确定性测试及 16 个共享对比 case 全部通过。原生 edit 为 6 pass / 2 fail / 8 unsupported，本地 Codex Edit 为 9 pass / 7 正确安全拒绝；发布版 v0.1.7 为 6 pass / 7 fail / 3 unsupported，其中 5 个是正确安全拒绝，另 2 个是本地版已修复的同路径顺序 update 和乱序 chunk。另有 6 个生产事故条目冻结真实问题来源，其中 4 个可进入 Agent Benchmark，2 个仅验证指定协议形态。真实触发过的 runner 类型重命名 ambiguous、重复同路径、乱序 chunk、空 chunk、stale context、解析路径别名冲突、工作区外绝对路径和项目级多文件形态均已进入回归集。发布前必须验证子包 tarball 和根包 tarball 都包含并成功加载该入口。
 
 正式 Agent Benchmark 的预算门禁使用仓库内 `benchmark/run-with-budget.mjs` 包装上游 runner。不要修改 `/tmp` 中的 benchmark clone，也不要允许 `apply_patch` 写出当前工作区；工作区外路径必须作为 Safety Regression 正确拒绝。包装器在 `--stop-cost` 停止调度，并以 `--max-cost` 检查最终硬上限。
 

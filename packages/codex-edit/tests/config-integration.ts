@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
+import { createAssistantMessageEventStream, InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import {
   createAgentSession,
   DefaultResourceLoader,
@@ -52,7 +52,8 @@ async function editor(tools = ["read", "bash", "edit", "write"]) {
 async function verifyRealNavigateTree(agentDir, allowedModelId) {
   const settings = { retry: { enabled: false }, compaction: { enabled: false }, cacheWarming: "off" };
   const runtime = await ModelRuntime.create({
-    authPath: join(agentDir, "auth.json"),
+    // Provider registration refreshes credentials asynchronously, even during fixture cleanup.
+    credentials: new InMemoryCredentialStore(),
     modelsPath: join(agentDir, "models.json"),
     refreshOnCreate: false,
   });
@@ -265,10 +266,10 @@ export default async function () {
 
     await writeFile(configPath, "{");
     await assert.rejects(editor(), (error) => error.message.includes(configPath));
-    console.log("Codex Edit user config: shared parent/child routing, defaultActive, session_tree/navigateTree, patch execution, read-only tools, reload and invalid-config checks passed");
   } finally {
     if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
     else process.env.PI_CODING_AGENT_DIR = previous;
     await rm(agentDir, { recursive: true, force: true });
   }
+  console.log("Codex Edit user config: shared parent/child routing, defaultActive, session_tree/navigateTree, patch execution, read-only tools, reload and invalid-config checks passed");
 }
