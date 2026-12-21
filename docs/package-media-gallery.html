@@ -177,12 +177,12 @@
         <span class="install">pi install npm:@maxiaochao/pi-goal</span>
       </div>
       <div class="meta">
-        <div class="meta-box"><div class="label">Summary · 做什么</div><p><code>/goal</code> 通过五个问题确定验收标准。脚本与独立评判都通过才算完成。独立只读评审 Agent 对每轮检查结果提交结构化判决，失败时也要评审。暂停后用 <code>/goal resume</code> 继续。</p></div>
+        <div class="meta-box"><div class="label">Summary · 做什么</div><p><code>/goal</code> 通过五个问题确定验收标准。脚本通过且独立评审确认后才算完成。评审退回任务时会附上 <code>review.log</code> 路径。暂停后用 <code>/goal resume</code> 继续。</p></div>
         <div class="meta-box why"><div class="label">Why · 为什么做</div><p>让 Agent 自己判断做没做完，它往往给自己定一个容易达到的标准；改由用户审过的命令判断，运行期间还锁住这条命令和它的测试。</p></div>
       </div>
       <div class="media">
         <figure><figcaption>谎称做完被检查送回，修好后 goal 完成（2x HiDPI · <code>pi.image</code>）</figcaption><a href="../packages/goal/docs/screenshot.png"><img src="../packages/goal/docs/screenshot.png" alt="Goal check sends the agent back"></a></figure>
-        <figure><figcaption>检查失败后自动重试，以及 <code>goal_block</code> 主动报告阻塞（HiDPI MP4 · <code>pi.video</code>）</figcaption><video controls preload="metadata" src="../packages/goal/docs/demo.mp4"></video></figure>
+        <figure><figcaption>检查失败后自动重试，以及独立评审发现要求冲突后暂停任务（HiDPI MP4 · <code>pi.video</code>）</figcaption><video controls preload="metadata" src="../packages/goal/docs/demo.mp4"></video></figure>
       </div>
     </section>
 

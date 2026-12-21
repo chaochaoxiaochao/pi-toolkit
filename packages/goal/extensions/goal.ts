@@ -29,13 +29,13 @@ export interface GoalState {
 	judge: string;
 	judgeModel: string;
 	judgeThinking?: ThinkingLevel;
-	// Commit each listed repository started from, keyed by its path from the goal root; the judge sees every change since.
+	// Commit each listed repository started from, keyed by its path from the goal root; the evaluator sees every change since.
 	bases: Record<string, string>;
 	// Goals started before `repos` existed saved only the root repository's commit.
 	base?: string;
 	failures: number;
 	maxFailures: number;
-	// Times the review agent corrected the check files since the goal started or resumed.
+	// Times the independent evaluator corrected the check files since the goal started or resumed.
 	checkFixes?: number;
 	// Paths of the goal file or goal directory and the protected paths, with their SHA-256 at start.
 	locked: Record<string, string>;
@@ -124,11 +124,11 @@ function tail(text: string): string {
 	return text.length > OUTPUT_TAIL_CHARS ? `…${text.slice(-OUTPUT_TAIL_CHARS)}` : text;
 }
 
-const STOP_AND_EXPLAIN = "do not work around it; stop and explain why with the evidence. The review agent decides: it corrects a wrong check itself, and hands the goal to the user when only they can resolve it";
+const STOP_AND_EXPLAIN = "do not work around it; stop and explain why with the evidence. The independent evaluator decides: it corrects a wrong check itself, and hands the goal to the user when only they can resolve it";
 
 function startMessage(name: string, goal: GoalFile, locked: string[], repos: string[]): string {
 	return [
-		`[Goal: ${name}] Work on the goal below until it is done. Each time you stop, Pi runs \`${goal.check}\`, then a separate review agent judges the change against the rubric below, and sends you back while either fails, at most ${goal.maxFailures} times in a row.`,
+		`[Goal: ${name}] Work on the goal below until it is done. Each time you stop, Pi runs \`${goal.check}\`, then an independent evaluator judges the change against the rubric below, and sends you back while either fails, at most ${goal.maxFailures} times in a row.`,
 		`- ${locked.join(", ")} decide whether the goal is done and are locked while it runs. If the check, the rubric or the goal looks wrong or harmful, ${STOP_AND_EXPLAIN}.`,
 		`- Pi collects the diff from these Git repositories: ${repos.join(", ")}. Work outside them does not count.`,
 		`- Publishing and releasing are ${goal.publish === "allowed" ? "allowed" : "not allowed"}.`,
@@ -235,9 +235,9 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		for (const repo of repos) {
 			const dir = resolve(ctx.cwd, repo);
 			const top = existsSync(dir) ? await git(dir, "rev-parse", "--show-toplevel") : undefined;
-			if (!top) throw new Error(`repos: ${repo} is not a Git repository; the judge needs one to see what changed`);
+			if (!top) throw new Error(`repos: ${repo} is not a Git repository; the evaluator needs one to see what changed`);
 			const head = await git(top, "rev-parse", "HEAD");
-			if (!head) throw new Error(`repos: ${repo} has no commit yet; commit once so the judge can see what changed`);
+			if (!head) throw new Error(`repos: ${repo} has no commit yet; commit once so the evaluator can see what changed`);
 			bases[relative(root, realpathSync(top)).split("\\").join("/") || "."] = head;
 		}
 		return bases;
@@ -273,15 +273,15 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 			pi.appendEntry("goal-verdict", verdict);
 			const reason = [verdict.decision + ": " + verdict.summary, ...verdict.evidence, verdict.next_action].filter(Boolean).join("\n");
 			if (verdict.decision === "fix_verify") {
-				if (!fixable) return { kind: "broken", reason: `the review agent found the check defective, and ${dir ? `it was already corrected ${MAX_CHECK_FIXES} times` : "a lone goal file has no check files it may correct"}.\n${reason}` };
-				if (fingerprint(ctx.cwd, fixable) === goal.locked[fixable]) return { kind: "broken", reason: `the review agent found the check defective but did not correct it.\n${reason}` };
+				if (!fixable) return { kind: "broken", reason: `the independent evaluator found the check defective, and ${dir ? `it was already corrected ${MAX_CHECK_FIXES} times` : "a lone goal file has no check files it may correct"}.\n${reason}` };
+				if (fingerprint(ctx.cwd, fixable) === goal.locked[fixable]) return { kind: "broken", reason: `the independent evaluator found the check defective but did not correct it.\n${reason}` };
 				return { kind: "fixed", dir: fixable, reason };
 			}
 			if (verdict.decision === "blocked") return { kind: "broken", reason };
 			return { kind: "verdict", pass: verdict.decision === "complete", reason };
 		} catch (error) {
 			if (ctx.signal?.aborted) return { kind: "aborted" };
-			return { kind: "broken", reason: `the judge model could not run: ${error instanceof Error ? error.message : String(error)}` };
+			return { kind: "broken", reason: `the independent evaluator could not run: ${error instanceof Error ? error.message : String(error)}` };
 		}
 	};
 
@@ -300,7 +300,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		const lines = [`Goal ${state.name}: ${state.status}`, `check: ${state.check}`, `repos: ${Object.keys(state.bases).join(", ")}`];
 		lines.push(`judge: ${state.judgeModel}${state.judgeThinking ? ` (thinking: ${state.judgeThinking})` : ""}`);
 		if (state.status === "active") lines.push(`failures in a row: ${state.failures}/${state.maxFailures}`);
-		if (state.checkFixes) lines.push(`check corrections by the review agent: ${state.checkFixes}/${MAX_CHECK_FIXES}`);
+		if (state.checkFixes) lines.push(`check corrections by the independent evaluator: ${state.checkFixes}/${MAX_CHECK_FIXES}`);
 		if (state.status === "active" && phase) lines.push(`now: ${phase.label} (${elapsed(phase.since)})`);
 		const logs = logPaths(ctx, state.name);
 		lines.push(`logs of the latest round (tail -f): ${logs.check}, ${logs.review}`);
@@ -338,7 +338,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		if (state?.status !== "active" && state?.status !== "blocked") throw new Error("no active or blocked goal to resume");
 		if (state.status === "active") {
 			ctx.ui.notify(`Continuing ${state.name}. Failures: ${state.failures}/${state.maxFailures}.`, "info");
-			pi.sendMessage({ customType: "goal-resume", content: `[Goal: ${state.name}] Continue working on the goal until both the check script and the judge model pass. Follow the rules from the goal start.`, display: false }, { triggerTurn: true });
+			pi.sendMessage({ customType: "goal-resume", content: `[Goal: ${state.name}] Continue working on the goal until both the check script and the independent evaluator pass. Follow the rules from the goal start.`, display: false }, { triggerTurn: true });
 			return;
 		}
 		const { goal, locked } = readGoal(ctx, state.name);
@@ -413,23 +413,24 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		const afterReview = changedLock(ctx.cwd, reviewed);
 		if (afterReview) return sendBack(blockForTamper(ctx, reviewed, afterReview));
 		if (verdict.kind === "aborted") return;
+		const reviewLog = `Independent evaluator log: ${logPaths(ctx, goal.name).review}`;
 		if (verdict.kind === "fixed") {
 			save(ctx, reviewed);
 			const [summary] = verdict.reason.split("\n");
-			ctx.ui.notify(`Goal ${goal.name}: the review agent corrected the check (${reviewed.checkFixes}/${MAX_CHECK_FIXES}): ${summary}`, "warning");
-			return sendBack(`Goal ${goal.name}: the review agent found the check defective and corrected it (correction ${reviewed.checkFixes} of ${MAX_CHECK_FIXES}). This round is not counted as a failure.\n${verdict.reason}\n\nKeep working on the goal; the next time you stop, Pi runs the corrected check. The check files stay locked.`);
+			ctx.ui.notify(`Goal ${goal.name}: the independent evaluator corrected the check (${reviewed.checkFixes}/${MAX_CHECK_FIXES}): ${summary}`, "warning");
+			return sendBack(`Goal ${goal.name}: the independent evaluator found the check defective and corrected it (correction ${reviewed.checkFixes} of ${MAX_CHECK_FIXES}). This round is not counted as a failure.\n${verdict.reason}\n\n${reviewLog}\n\nKeep working on the goal; the next time you stop, Pi runs the corrected check. The check files stay locked.`);
 		}
 		if (verdict.kind === "broken") {
 			save(ctx, { ...goal, status: "blocked", reason: verdict.reason });
 			ctx.ui.notify(`Goal ${goal.name} is blocked: ${verdict.reason}\n${RESUME_HINT}`, "error");
 			reportingBlock = true;
-			return sendBack(`Goal ${goal.name} is blocked.\nReason: ${failure || "the check script passed, but"} ${verdict.reason}.\n\nThis is outside your reach; stop working and report without further tools, following the goal's Report section. ${REPORT_HINT}`);
+			return sendBack(`Goal ${goal.name} is blocked.\nReason: ${failure || "the check script passed, but"} ${verdict.reason}.\n\n${reviewLog}\n\nThis is outside your reach; stop working and report without further tools, following the goal's Report section. ${REPORT_HINT}`);
 		}
-		if (!verdict.pass) failure = `${failure || "the check script passed, but the judge model rejected the change against the rubric."}\n\n${verdict.reason}`;
+		if (!verdict.pass) failure = `${failure || "the check script passed, but the independent evaluator rejected the change against the rubric."}\n\n${verdict.reason}\n\n${reviewLog}`;
 
 		if (!failure) {
 			save(ctx, { ...goal, status: "complete" });
-			ctx.ui.notify(`Goal ${goal.name} is complete: the check and the judge passed.`, "info");
+			ctx.ui.notify(`Goal ${goal.name} is complete: the check script and the independent evaluator passed.`, "info");
 			return;
 		}
 
@@ -443,7 +444,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		}
 		save(ctx, { ...goal, failures });
 		ctx.ui.notify(`Goal ${goal.name} is not done (failure ${failures} of ${goal.maxFailures}): ${summary}`, "warning");
-		return sendBack(`Goal ${goal.name} is not done (failure ${failures} of ${goal.maxFailures} in a row).\nReason: ${summary}${details}\n\nKeep working until both the check script and the judge model pass. Nobody will answer questions; follow the rules from the goal start.`);
+		return sendBack(`Goal ${goal.name} is not done (failure ${failures} of ${goal.maxFailures} in a row).\nReason: ${summary}${details}\n\nKeep working until both the check script and the independent evaluator pass. Nobody will answer questions; follow the rules from the goal start.`);
 	});
 
 	pi.registerCommand("goal", {

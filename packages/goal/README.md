@@ -35,6 +35,8 @@ pi update npm:@maxiaochao/pi-goal
 
 Enter `/goal Document the greeting command` in a Git repository. Review the five answers and the proposed check before starting.
 
+When the independent evaluator sends work back, `[goal-check]` includes the path to `review.log`. Use `/goal status` to find both logs.
+
 [Usage & troubleshooting](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/usage.md) · [Configuration](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/configuration.md) · [Example JSON](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/examples/personal-setup/goal.json) · [goal.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/examples/greet/goal.md) · [check.sh](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/examples/greet/check.sh)
 
 ## Testing

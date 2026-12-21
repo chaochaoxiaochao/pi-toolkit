@@ -35,6 +35,8 @@ pi update npm:@maxiaochao/pi-goal
 
 在 Git 仓库输入 `/goal 给问候命令补充使用说明`。启动前确认五个问题的答案，并审查验收命令。
 
+独立评审退回任务时，`[goal-check]` 会附上 `review.log` 路径。用 `/goal status` 可查看检查和评审两份日志的路径。
+
 [用法与排错](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/usage.zh-CN.md) · [配置参考](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/configuration.zh-CN.md) · [配置示例](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/examples/personal-setup/goal.json) · [goal.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/examples/greet/goal.md) · [check.sh](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/examples/greet/check.sh)
 
 ## 测试

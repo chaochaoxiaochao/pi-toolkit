@@ -148,7 +148,7 @@ try {
 	delete knownModels["test/judge-1"];
 	await run("把 X 改成 Y");
 	assert.match(lastNotice().message, /No chat model is available for review/);
-	assert.equal(messages.length, 0, "without a review agent the interview does not start");
+	assert.equal(messages.length, 0, "without an evaluator model the interview does not start");
 	knownModels["test/judge-1"] = judgeModel;
 
 	await run("把 X 改成 Y");
@@ -169,7 +169,7 @@ try {
 	try {
 		knownModels["test/judge-2"] = { provider: "test", id: "judge-2" };
 		await run("task with two reviewers");
-		assert.match(messages.at(-1).message.content, /these reviewers: `test\/judge-1`, `test\/judge-2`, and its thinking/, "without goal.json every available review agent is offered");
+		assert.match(messages.at(-1).message.content, /these reviewers: `test\/judge-1`, `test\/judge-2`, and its thinking/, "without goal.json every available evaluator model is offered");
 		writeFileSync(join(agentDir, "goal.json"), JSON.stringify({ judgeModel: "test/judge-2", judgeThinking: "high" }));
 		await run("task with a configured judge");
 		assert.match(messages.at(-1).message.content, /these reviewers: `test\/judge-2`, and its thinking level \(high\)\./, "goal.json names the only judge offered and its thinking level");
@@ -220,11 +220,11 @@ try {
 	assert.deepEqual(started.options, { triggerTurn: true });
 	assert.match(started.message.content, /^\[Goal: demo\]/);
 	assert.match(started.message.content, new RegExp(`Pi runs \`bash ${acceptance}\``));
-	assert.match(started.message.content, /then a separate review agent judges the change against the rubric below/);
+	assert.match(started.message.content, /then an independent evaluator judges the change against the rubric below/);
 	assert.match(started.message.content, /## Judge rubric\n- README\.md has a usage example\./);
 	assert.match(started.message.content, /Publishing and releasing are not allowed/);
 	assert.match(started.message.content, /Nobody will answer questions while the goal runs\./);
-	assert.match(started.message.content, /needs something the goal does not allow .*outside your reach blocks you, do not work around it; stop and explain why with the evidence\. The review agent decides/);
+	assert.match(started.message.content, /needs something the goal does not allow .*outside your reach blocks you, do not work around it; stop and explain why with the evidence\. The independent evaluator decides/);
 	assert.match(started.message.content, /If the check, the rubric or the goal looks wrong or harmful, do not work around it; stop and explain why[\s\S]*it corrects a wrong check itself, and hands the goal to the user when only they can resolve it\./);
 	assert.doesNotMatch(started.message.content, /goal_block/);
 	assert.deepEqual(Object.keys(branch.at(-1).data.bases), ["."], "without repos the goal root's repository is judged");
@@ -265,12 +265,12 @@ try {
 	const checkLog = join(tmpdir(), "pi-goal", `goal-test-${process.pid}`, "demo", "check.log");
 	assert.match(first.entries[1].content, new RegExp(`Full output: ${checkLog.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")}`), "the worker can read the whole check output");
 	assert.match(readFileSync(checkLog, "utf8"), /^\$ bash tests\/acceptance\/demo\.sh\n[\s\S]*done\.txt is missing\n[\s\S]*# exit 1: /, "the check output is streamed to a log");
-	assert.equal(reviews.at(-1).log, join(dirname(checkLog), "review.log"), "the review agent logs beside the check");
+	assert.equal(reviews.at(-1).log, join(dirname(checkLog), "review.log"), "the independent evaluator logs beside the check");
 	await run("status");
 	assert.match(lastNotice().message, new RegExp(`logs of the latest round \\(tail -f\\): .*check\\.log, .*review\\.log`));
 	assert.match(first.entries[1].content, /done\.txt is missing/);
 	assert.match(first.entries[1].content, /Nobody will answer questions; follow the rules from the goal start\.$/);
-	assert.equal(reviews.at(-1).fixable, undefined, "a lone goal file has no check files the review agent may correct");
+	assert.equal(reviews.at(-1).fixable, undefined, "a lone goal file has no check files the independent evaluator may correct");
 	assert.equal(statuses.get("goal"), `🎯 demo · failures 1/${MAX_FAILURES}`);
 	await settle();
 	const blocked = await settle();
@@ -347,7 +347,7 @@ try {
 	replies.push("blocked");
 	const judgedBlocked = await settle();
 	assert.match(judgedBlocked.entries[1].content, /is blocked\.\nReason: the check script failed: [\s\S]*blocked: Independent review[\s\S]*report without further tools/);
-	assert.equal(branch.at(-1).data.status, "blocked", "only the review agent's verdict blocks the goal");
+	assert.equal(branch.at(-1).data.status, "blocked", "only the independent evaluator's verdict blocks the goal");
 	assert.equal(branch.at(-1).data.failures, 0, "a blocked verdict is not counted as a failure");
 	assert.equal((await toolCall("write", { path: acceptance, content: "x" })).block, true, "the report turn cannot edit the check");
 	assert.equal((await toolCall("bash", { command: `bash ${acceptance}` })).block, true, "the report turn cannot run the check by hand");
@@ -360,7 +360,7 @@ try {
 	assert.match((await settle()).entries[1].content, /done\.txt is still missing/, "resume locks the fixed check");
 	replies.push("fix_verify");
 	const unfixable = await settle();
-	assert.match(unfixable.entries[1].content, /the review agent found the check defective, and a lone goal file has no check files it may correct/);
+	assert.match(unfixable.entries[1].content, /the independent evaluator found the check defective, and a lone goal file has no check files it may correct/);
 	assert.equal(branch.at(-1).data.status, "blocked");
 	await handlers.get("agent_settled")({ aborted: false }, ctx);
 	await run("stop");
@@ -412,7 +412,8 @@ try {
 	assert.match(asked.prompt, /README\.md has a usage example\.[\s\S]*README\.md names the output\./);
 	assert.match(asked.prompt, /## Diff since the goal started/);
 	assert.match(asked.prompt, /### README\.md\n# Demo/);
-	assert.match(rejected.entries[1].content, /the check script passed, but the judge model rejected[\s\S]*README\.md names the output/);
+	assert.match(rejected.entries[1].content, /the check script passed, but the independent evaluator rejected[\s\S]*README\.md names the output/);
+	assert.ok(rejected.entries[1].content.includes(`Independent evaluator log: ${reviews.at(-1).log}`));
 	assert.doesNotMatch(rejected.entries[1].content, /usage example/);
 	replies.push("abort");
 	assert.equal(await settle(), undefined, "an aborted review neither passes nor counts");
@@ -430,7 +431,7 @@ try {
 	assert.equal(await settle(), undefined, "passing check and complete verdict finish the goal");
 	assert.equal(branch.at(-1).data.status, "complete");
 	rmSync(join(defaultAgentDir, "goal.json"));
-	assert.match(lastNotice().message, /the check and the judge passed/);
+	assert.match(lastNotice().message, /the check script and the independent evaluator passed/);
 
 	branch.push({ type: "custom", customType: "goal-state", data: { ...branch.at(-1).data, bases: undefined, base: "a".repeat(40) } });
 	await handlers.get("session_start")({ reason: "resume" }, ctx);
@@ -494,7 +495,7 @@ try {
 
 	replies.push({ check: "test -f app/ready.txt || { echo 'app/ready.txt is missing'; exit 1; }\n" });
 	const fixed = await settleIn();
-	assert.equal(reviews.at(-1).fixable, realpathSync(nestedDir), "the review agent may correct the files in the goal directory");
+	assert.equal(reviews.at(-1).fixable, realpathSync(nestedDir), "the independent evaluator may correct the files in the goal directory");
 	assert.match(fixed.entries[0].content, /corrected it \(correction 1 of 2\)\. This round is not counted as a failure\.\nfix_verify: check\.sh looked for the wrong file[\s\S]*the next time you stop, Pi runs the corrected check/);
 	assert.equal(branch.at(-1).data.status, "active");
 	assert.equal(branch.at(-1).data.failures, 0);
@@ -514,9 +515,9 @@ try {
 	await settleIn();
 	assert.equal(branch.at(-1).data.checkFixes, 2);
 	await settleIn();
-	assert.equal(reviews.at(-1).fixable, undefined, "after two corrections the review agent may not correct the check again");
+	assert.equal(reviews.at(-1).fixable, undefined, "after two corrections the independent evaluator may not correct the check again");
 	await runIn("status");
-	assert.match(lastNotice().message, /check corrections by the review agent: 2\/2/);
+	assert.match(lastNotice().message, /check corrections by the independent evaluator: 2\/2/);
 	replies.push("fix_verify");
 	assert.match((await settleIn()).entries[0].content, /it was already corrected 2 times/);
 	await handlers.get("agent_settled")({ aborted: false }, parentCtx);

@@ -616,7 +616,7 @@ async function recordGoal() {
         await s.hold(400);
         await s.type("/goal start greet", { chunkSize: 3, delayMs: 70 });
         await s.key("\r", 250);
-        await s.waitFor("is not done", { timeoutMs: 30_000 });
+        await s.waitFor("Independent evaluator log:", { timeoutMs: 30_000 });
         await s.hold(1400);
         await s.waitFor("is complete", { timeoutMs: 30_000 });
         await s.hold(800);
