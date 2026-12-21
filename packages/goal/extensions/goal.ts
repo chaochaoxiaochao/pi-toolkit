@@ -1,6 +1,8 @@
 import { CONFIG_DIR_NAME, getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { runCheck as spawnCheck, type CheckResult } from "../src/check-runner.ts";
 import { evaluate, findEvaluator, recentActivity } from "../src/evaluator.ts";
 import { fingerprint } from "../src/fingerprint.ts";
 import { GOAL_NAME, isThinkingLevel, JUDGE_MODEL, parseGoalFile, THINKING_LEVELS, type GoalFile, type ThinkingLevel } from "../src/goal-file.ts";
@@ -56,6 +58,12 @@ export function parseCommand(args: string): Command {
 }
 
 const goalsDir = (cwd: string) => join(cwd, CONFIG_DIR_NAME, "goals");
+
+// Outside the locked goal directory; each round overwrites them, so `tail -f` follows the current one.
+export const logPaths = (ctx: ExtensionContext, name: string) => {
+	const dir = join(tmpdir(), "pi-goal", ctx.sessionManager.getSessionId(), name);
+	return { check: join(dir, "check.log"), review: join(dir, "review.log") };
+};
 
 interface GoalConfig {
 	judgeModel?: string;
@@ -199,7 +207,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		return { goal, locked, dir: hasDir ? dir : undefined };
 	};
 
-	const runCheck = (ctx: ExtensionContext, check: string) => pi.exec("bash", ["-c", check], { cwd: ctx.cwd, timeout: CHECK_TIMEOUT_MS });
+	const runCheck = (ctx: ExtensionContext, name: string, check: string) => spawnCheck(check, ctx.cwd, logPaths(ctx, name).check, CHECK_TIMEOUT_MS, ctx.signal);
 
 	const during = async <T>(ctx: ExtensionContext, label: string, work: () => Promise<T>): Promise<T> => {
 		phase = { label, since: Date.now() };
@@ -248,7 +256,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 
 	type JudgeOutcome = { kind: "verdict"; pass: boolean; reason: string } | { kind: "fixed"; dir: string; reason: string } | { kind: "aborted" } | { kind: "broken"; reason: string };
 
-	const runJudge = async (ctx: ExtensionContext, goal: GoalState, check: Awaited<ReturnType<typeof runCheck>>): Promise<JudgeOutcome> => {
+	const runJudge = async (ctx: ExtensionContext, goal: GoalState, check: CheckResult): Promise<JudgeOutcome> => {
 		try {
 			const root = realpathSync(ctx.cwd);
 			const repos: EvidenceRepo[] = Object.entries(goal.bases).map(([label, base]) => ({ dir: resolve(root, label), label, base }));
@@ -261,7 +269,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 				`Check: ${goal.check}`, `Exit: ${check.code} (killed: ${check.killed})`, tail(check.stdout + "\n" + check.stderr),
 				`Recent worker activity:\n${recentActivity(ctx)}`, evidence,
 			].join("\n");
-			const verdict = await review(ctx, goal.judgeModel, prompt, check.code === 0 && !check.killed, goal.judgeThinking, fixable && resolve(root, fixable));
+			const verdict = await review(ctx, goal.judgeModel, prompt, check.code === 0 && !check.killed, goal.judgeThinking, fixable && resolve(root, fixable), logPaths(ctx, goal.name).review);
 			pi.appendEntry("goal-verdict", verdict);
 			const reason = [verdict.decision + ": " + verdict.summary, ...verdict.evidence, verdict.next_action].filter(Boolean).join("\n");
 			if (verdict.decision === "fix_verify") {
@@ -286,7 +294,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		}
 	};
 
-	const describe = (): string => {
+	const describe = (ctx: ExtensionContext): string => {
 		if (pending) return `Goal ${pending}`;
 		if (!state) return "No goal in this session. Run /goal <task> to set one up.";
 		const lines = [`Goal ${state.name}: ${state.status}`, `check: ${state.check}`, `repos: ${Object.keys(state.bases).join(", ")}`];
@@ -294,6 +302,8 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		if (state.status === "active") lines.push(`failures in a row: ${state.failures}/${state.maxFailures}`);
 		if (state.checkFixes) lines.push(`check corrections by the review agent: ${state.checkFixes}/${MAX_CHECK_FIXES}`);
 		if (state.status === "active" && phase) lines.push(`now: ${phase.label} (${elapsed(phase.since)})`);
+		const logs = logPaths(ctx, state.name);
+		lines.push(`logs of the latest round (tail -f): ${logs.check}, ${logs.review}`);
 		if (state.reason) lines.push(`reason: ${state.reason}`);
 		if (state.status === "blocked") lines.push(RESUME_HINT);
 		return lines.join("\n");
@@ -302,7 +312,8 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 	const activate = (ctx: ExtensionContext, name: string, goal: GoalFile, locked: Record<string, string>, bases: Record<string, string>) => {
 		const resumed = state?.status === "blocked";
 		save(ctx, { name, status: "active", check: goal.check, judge: goal.judge, judgeModel: goal.judgeModel, judgeThinking: goal.judgeThinking ?? readGoalConfig().judgeThinking, bases, failures: 0, maxFailures: goal.maxFailures, locked });
-		ctx.ui.notify(`Goal ${name} ${resumed ? "resumed with the original Git baseline" : "started"}. Failures: 0/${goal.maxFailures}.`, "info");
+		const logs = logPaths(ctx, name);
+		ctx.ui.notify(`Goal ${name} ${resumed ? "resumed with the original Git baseline" : "started"}. Failures: 0/${goal.maxFailures}.\nFollow each round with: tail -f ${logs.check} ${logs.review}`, "info");
 		pi.sendMessage({ customType: "goal-start", content: startMessage(name, goal, Object.keys(locked), Object.keys(bases)), display: false }, { triggerTurn: true });
 	};
 
@@ -314,8 +325,8 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		await warnUncommittable(ctx, Object.keys(locked));
 		pending = `${name} · initial check: ${goal.check}`;
 		showStatus(ctx);
-		ctx.ui.notify(`Starting ${name}: checking whether the goal is already met. This can take up to ${CHECK_TIMEOUT_MS / 60000} minutes. No action needed.`, "info");
-		const result = await runCheck(ctx, goal.check);
+		ctx.ui.notify(`Starting ${name}: checking whether the goal is already met. This can take up to ${CHECK_TIMEOUT_MS / 60000} minutes. No action needed. Output: ${logPaths(ctx, name).check}`, "info");
+		const result = await runCheck(ctx, name, goal.check);
 		if (result.killed) throw new Error(`the check did not finish within ${CHECK_TIMEOUT_MS / 60000} minutes; fix it before starting`);
 		if (result.code === 0) throw new Error("the check already passes. Review the goal and check before starting a new run.");
 		activate(ctx, name, goal, locked, bases);
@@ -384,7 +395,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		const changed = changedLock(ctx.cwd, goal);
 		if (changed) return sendBack(blockForTamper(ctx, goal, changed));
 
-		const result = await during(ctx, "running check", () => runCheck(ctx, goal.check));
+		const result = await during(ctx, "running check", () => runCheck(ctx, goal.name, goal.check));
 		if (state !== goal || ctx.signal?.aborted) return;
 		const afterCheck = changedLock(ctx.cwd, goal);
 		if (afterCheck) return sendBack(blockForTamper(ctx, goal, afterCheck));
@@ -392,7 +403,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		if (result.code !== 0 || result.killed) {
 			const outcome = result.killed ? `did not finish within ${CHECK_TIMEOUT_MS / 60000} minutes` : `exited ${result.code}`;
 			failure = `the check script failed: \`${goal.check}\` ${outcome}.`;
-			failure += `\n\n${tail(`${result.stdout}\n${result.stderr}`.trim())}`;
+			failure += `\n\n${tail(`${result.stdout}\n${result.stderr}`.trim())}\n\nFull output: ${logPaths(ctx, goal.name).check}`;
 		}
 		const verdict = await during(ctx, "reviewing", () => runJudge(ctx, goal, result));
 		if (state !== goal || ctx.signal?.aborted) return;
@@ -454,7 +465,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		handler: async (args, ctx) => {
 			try {
 				const command = parseCommand(args);
-				if (command.kind === "status") return ctx.ui.notify(describe(), "info");
+				if (command.kind === "status") return ctx.ui.notify(describe(ctx), "info");
 				if (pending) return ctx.ui.notify(`Goal ${pending}. Please wait; no need to repeat the command.`, "info");
 				if (command.kind === "stop") {
 					if (state?.status !== "active" && state?.status !== "blocked") throw new Error("no active or blocked goal to stop");

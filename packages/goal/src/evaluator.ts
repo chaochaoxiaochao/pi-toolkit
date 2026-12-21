@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { createWriteStream, mkdirSync, mkdtempSync, realpathSync, rmSync, type WriteStream } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
 	createAgentSession, DefaultResourceLoader, getAgentDir, SessionManager, SettingsManager,
-	type ExtensionAPI, type ExtensionContext, type ModelRuntime,
+	type AgentSessionEvent, type ExtensionAPI, type ExtensionContext, type ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
 import { fingerprint } from "./fingerprint.ts";
 import type { ThinkingLevel } from "./goal-file.ts";
@@ -69,8 +69,29 @@ export function recentActivity(ctx: ExtensionContext) {
 	return history.slice(-8000);
 }
 
+const brief = (value: unknown) => {
+	const text = typeof value === "string" ? value : JSON.stringify(value) ?? "";
+	return text.length > 600 ? `${text.slice(0, 600)}…` : text;
+};
+
+function record(out: WriteStream, event: AgentSessionEvent) {
+	if (event.type === "message_update") {
+		const update = event.assistantMessageEvent;
+		if (update.type === "thinking_start") out.write("\n[thinking] ");
+		if (update.type === "text_start") out.write("\n");
+		if (update.type === "text_delta" || update.type === "thinking_delta") out.write(update.delta);
+	}
+	if (event.type === "tool_execution_start") out.write(`\n→ ${event.toolName} ${brief(event.args)}\n`);
+	if (event.type === "tool_execution_end") {
+		const content = (event.result as { content?: { type: string; text?: string }[] } | undefined)?.content;
+		const text = content?.filter((part) => part.type === "text").map((part) => part.text).join("\n") ?? event.result;
+		out.write(`← ${event.isError ? "error" : "ok"}: ${brief(text)}\n`);
+	}
+}
+
 // `fixable` is the goal directory when the evaluator may correct the check files in it.
-export async function evaluate(ctx: ExtensionContext, name: string, prompt: string, passed: boolean, thinking?: ThinkingLevel, fixable?: string) {
+// `log` receives the prompt and the evaluator's thinking, text and tool calls as they stream.
+export async function evaluate(ctx: ExtensionContext, name: string, prompt: string, passed: boolean, thinking?: ThinkingLevel, fixable?: string, log?: string) {
 	const model = findEvaluator(ctx, name);
 	const cwd = realpathSync(ctx.cwd);
 	const writable = fixable && realpathSync(fixable);
@@ -80,6 +101,9 @@ export async function evaluate(ctx: ExtensionContext, name: string, prompt: stri
 	const attempt = { attemptId: randomUUID(), reportPath: join(directory, "report.json"), reminderPath: join(directory, "reminded") };
 	let verdict: Static<typeof Verdict> | undefined;
 	let failure = "Evaluator ended without a valid verdict";
+	if (log) mkdirSync(dirname(log), { recursive: true });
+	const out = log ? createWriteStream(log) : undefined;
+	out?.write(`# evaluator: ${name}${thinking ? ` (thinking: ${thinking})` : ""}\n# started: ${new Date().toISOString()}\n\n## Prompt\n${prompt}\n\n## Review\n`);
 	function extension(pi: ExtensionAPI) {
 		pi.on("tool_call", (event) => {
 			const path = (event.input as { path?: unknown }).path;
@@ -133,6 +157,7 @@ export async function evaluate(ctx: ExtensionContext, name: string, prompt: stri
 		const abort = () => { void session.abort(); };
 		const timeout = setTimeout(() => { failure = "Evaluator timed out"; abort(); }, 5 * 60_000);
 		signal?.addEventListener("abort", abort, { once: true });
+		const unsubscribe = out ? session.subscribe((event) => record(out, event)) : undefined;
 		try {
 			await session.bindExtensions({});
 			const tools = session.getActiveToolNames().sort();
@@ -141,13 +166,19 @@ export async function evaluate(ctx: ExtensionContext, name: string, prompt: stri
 			await session.prompt(prompt, { expandPromptTemplates: false });
 			signal?.throwIfAborted();
 			if (!verdict) throw new Error(failure);
+			out?.write(`\n## Verdict\n${JSON.stringify(verdict, null, 2)}\n`);
 			return { attemptId: attempt.attemptId, ...verdict };
+		} catch (error) {
+			out?.write(`\n## Failed\n${error instanceof Error ? error.message : String(error)}\n`);
+			throw error;
 		} finally {
+			unsubscribe?.();
 			clearTimeout(timeout);
 			signal?.removeEventListener("abort", abort);
 			session.dispose();
 		}
 	} finally {
+		out?.end();
 		rmSync(directory, { recursive: true, force: true });
 	}
 }

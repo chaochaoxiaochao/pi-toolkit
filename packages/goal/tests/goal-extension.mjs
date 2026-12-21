@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
 import registerGoal, { parseCommand } from "../extensions/goal.ts";
+import { runCheck } from "../src/check-runner.ts";
 
 const MAX_FAILURES = 3;
 
@@ -65,7 +66,7 @@ const pi = {
 	appendEntry(customType, data) { branch.push({ type: "custom", customType, data: structuredClone(data) }); },
 	sendMessage(message, options) { messages.push({ message, options }); },
 	async exec(command, args, options) {
-		if (command === "bash") seenStatuses.push(statuses.get("goal"));
+		assert.notEqual(command, "bash", "the check streams to its log instead of pi.exec");
 		const result = spawnSync(command, args, { cwd: options.cwd, encoding: "utf8" });
 		return { code: result.status, stdout: result.stdout, stderr: result.stderr, killed: false };
 	},
@@ -83,15 +84,18 @@ const ctx = {
 	},
 	ui: {
 		notify(message, level) { notifications.push({ message, level }); },
-		setStatus(key, value) { if (value === undefined) statuses.delete(key); else statuses.set(key, value); },
+		setStatus(key, value) {
+			if (value === undefined) statuses.delete(key); else statuses.set(key, value);
+			if (value?.includes("running check") && !seenStatuses.includes(value)) seenStatuses.push(value);
+		},
 	},
-	sessionManager: { getBranch: () => branch },
+	sessionManager: { getBranch: () => branch, getSessionId: () => `goal-test-${process.pid}` },
 	async waitForIdle() {},
 };
 const lastNotice = () => notifications.at(-1);
 
-registerGoal(pi, async (ctx, name, prompt, passed, thinking, fixable) => {
-	reviews.push({ name, prompt, passed, thinking, fixable });
+registerGoal(pi, async (ctx, name, prompt, passed, thinking, fixable, log) => {
+	reviews.push({ name, prompt, passed, thinking, fixable, log });
 	seenStatuses.push(statuses.get("goal"));
 	const reply = replies.shift();
 	if (reply instanceof Error) throw reply;
@@ -111,6 +115,21 @@ const settle = (entries = [{ type: "custom_message", customType: "other", conten
 const toolCall = (toolName, input) => handlers.get("tool_call")({ toolName, input }, ctx);
 
 try {
+	{
+		const log = join(mkdtempSync(join(tmpdir(), "pi-goal-runner-")), "nested", "check.log");
+		const started = Date.now();
+		const running = runCheck("echo first; sleep 30 & sleep 30", tmpdir(), log, 60_000, AbortSignal.timeout(1500));
+		await new Promise((resolve) => setTimeout(resolve, 700));
+		assert.match(readFileSync(log, "utf8"), /first\n/, "output reaches the log while the check runs");
+		const stopped = await running;
+		assert.equal(stopped.killed, true);
+		assert.notEqual(stopped.code, 0, "a killed check never reads as success");
+		assert.ok(Date.now() - started < 6000, "aborting kills the whole process group, background jobs included");
+		const timedOut = await runCheck("sleep 30", tmpdir(), log, 300);
+		assert.equal(timedOut.killed, true);
+		assert.match(readFileSync(log, "utf8"), /# exit \d+ \(killed\)/);
+	}
+
 	assert.deepEqual(parseCommand("start a b"), { kind: "interview", task: "start a b" }, "start with more than one word is a task");
 	assert.deepEqual(parseCommand("  stop  "), { kind: "stop" });
 	assert.throws(() => parseCommand("start"), /usage/);
@@ -243,6 +262,12 @@ try {
 	assert.equal(first.entries[0].content, "keep me", "earlier settle entries are preserved");
 	assert.equal(first.entries[1].customType, "goal-check");
 	assert.match(first.entries[1].content, /is not done \(failure 1 of 3 in a row\)\.\nReason: the check script failed: .* exited 1\./);
+	const checkLog = join(tmpdir(), "pi-goal", `goal-test-${process.pid}`, "demo", "check.log");
+	assert.match(first.entries[1].content, new RegExp(`Full output: ${checkLog.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")}`), "the worker can read the whole check output");
+	assert.match(readFileSync(checkLog, "utf8"), /^\$ bash tests\/acceptance\/demo\.sh\n[\s\S]*done\.txt is missing\n[\s\S]*# exit 1: /, "the check output is streamed to a log");
+	assert.equal(reviews.at(-1).log, join(dirname(checkLog), "review.log"), "the review agent logs beside the check");
+	await run("status");
+	assert.match(lastNotice().message, new RegExp(`logs of the latest round \\(tail -f\\): .*check\\.log, .*review\\.log`));
 	assert.match(first.entries[1].content, /done\.txt is missing/);
 	assert.match(first.entries[1].content, /Nobody will answer questions; follow the rules from the goal start\.$/);
 	assert.equal(reviews.at(-1).fixable, undefined, "a lone goal file has no check files the review agent may correct");
@@ -523,5 +548,6 @@ try {
 	if (originalAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
 	else process.env.PI_CODING_AGENT_DIR = originalAgentDir;
 	rmSync(project, { recursive: true, force: true });
+	rmSync(join(tmpdir(), "pi-goal", `goal-test-${process.pid}`), { recursive: true, force: true });
 }
 console.log("Goal extension tests passed");

@@ -23,6 +23,14 @@ It runs in the foreground by default. For a background run, start Pi in another 
 
 **After a pause**, fix the cause and use `/goal resume`. For a blocked goal, `/goal start <same-name>` does the same: reload the files, reset the failure count, keep existing Git baselines and skip the initial check. Do not stop first. `/goal stop` ends the run; a subsequent start records new baselines. A fresh start can spend up to 30 minutes checking whether the goal is already met. Use `/goal status` to see progress. The worker receives the full instructions without printing them in the terminal.
 
+**Watching a round.** The check and the evaluator run outside the chat; the footer shows which one is running and for how long. Both stream to logs, which `/goal start`, `/goal resume` and `/goal status` print:
+
+```bash
+tail -f /tmp/pi-goal/<session-id>/<name>/check.log /tmp/pi-goal/<session-id>/<name>/review.log
+```
+
+`check.log` holds the check command's output as it runs, then its exit code. `review.log` holds the prompt the evaluator received, then its thinking, text and tool calls, then its verdict. Each round overwrites both. When the check fails, the worker gets the end of the output and the path to the full log. The directory is the system temporary directory, which may not be `/tmp`.
+
 ## Semantics
 
 - **The worker cannot mark a goal done.** Only the reviewer can call `goal_verdict`, and a failed check rules out `complete`.

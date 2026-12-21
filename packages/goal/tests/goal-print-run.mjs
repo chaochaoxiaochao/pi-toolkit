@@ -79,6 +79,10 @@ What changed.
 	assert.deepEqual(stuckStates, [["active", 0, 0], ["active", 0, 1], ["complete", 0, 1]], "a corrected check is not a worker failure");
 	assert.deepEqual(stuck.filter((entry) => entry.customType === "goal-verdict").map((entry) => entry.data.decision), ["fix_verify", "complete"]);
 	assert.match(stuck.find((entry) => entry.customType === "goal-check").content, /corrected it \(correction 1 of 2\)[\s\S]*now tests done\.txt/);
+	const logs = join(tmpdir(), "pi-goal", stuck[0].id, "stuck");
+	assert.match(readFileSync(join(logs, "check.log"), "utf8"), /^\$ bash \.pi\/goals\/stuck\/check\.sh\n[\s\S]*# exit 0: /, "the last round's check output stays in its log");
+	assert.match(readFileSync(join(logs, "review.log"), "utf8"), /^# evaluator: [\s\S]*## Prompt\n[\s\S]*## Review\n[\s\S]*→ goal_verdict [\s\S]*## Verdict\n[\s\S]*"decision": "complete"/, "the review agent's work streams to its log");
+	rmSync(join(tmpdir(), "pi-goal", stuck[0].id), { recursive: true, force: true });
 
 	const template = readFileSync(join(project, ".pi/goals/demo/goal.md"), "utf8")
 		.replace(acceptance, ".pi/goals/review/check.sh");
