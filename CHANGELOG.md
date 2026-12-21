@@ -1,3 +1,7 @@
+## 2026-12-21 - v0.18.10
+
+- goal v0.1.9: Keep debugging separate from verified checks and let the evaluator diagnose script-reported timeouts without fixed check or review deadlines.
+
 ## 2026-12-21 - v0.18.9
 
 - goal v0.1.8: Identify the independent evaluator in goal feedback and include the review.log path.

@@ -1,6 +1,6 @@
 {
   "name": "@maxiaochao/pi-goal",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "Turn a vague task into a reviewed goal through a fixed interview, then keep Pi working until the goal's check command passes.",
   "type": "module",
   "keywords": [
