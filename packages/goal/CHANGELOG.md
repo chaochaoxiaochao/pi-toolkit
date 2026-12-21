@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-21 - v0.1.3
 
+- Goal evaluator-only verdicts, resume for blocked goals, footer status during check and review
 - Resume a blocked goal on same-name start. Keep its Git baseline, show startup progress and hide the long worker instructions.
 - Replace classifier scoring and thresholds with a read-only Pi evaluator for both failed and passing checks. Set `judge_model` to a tool-capable chat model (`provider/model`). Require a structured `goal_verdict` through the shared report protocol.
 

@@ -1,3 +1,7 @@
+## 2026-12-21 - v0.18.3
+
+- goal v0.1.3: Goal evaluator-only verdicts, resume for blocked goals, footer status during check and review
+
 ## 2026-12-18 - v0.18.2
 
 - goal v0.1.2: Allow /goal resume to continue an active goal without resetting its failure count
