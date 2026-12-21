@@ -1,3 +1,7 @@
+## 2026-12-21 - v0.1.6
+
+- Only the evaluator stops a goal: remove goal_block; fix_verify lets the evaluator correct the check files, relocked and run next round
+
 ## 2026-12-21 - v0.1.5
 
 - Resumed goals treat earlier check and review errors as stale
