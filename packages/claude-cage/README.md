@@ -4,7 +4,7 @@
 
 [![npm version](https://img.shields.io/npm/v/@maxiaochao/pi-claude-cage)](https://www.npmjs.com/package/@maxiaochao/pi-claude-cage)
 [![Pi compatibility](https://img.shields.io/badge/Pi-%3E%3D1.6.0-blue)](https://pi.dev)
-[![Standalone](https://img.shields.io/badge/pi--toolkit-optional%20companion-teal)](https://github.com/chaochaoxiaochao/pi-toolkit#optional-companion-packages)
+[![Standalone](https://img.shields.io/badge/pi--toolkit-optional%20companion-teal)](https://github.com/chaochaoxiaochao/pi-toolkit#optional-integrations)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/claude-cage/package.json)
 
 Bridge Claude Code inside a **Linux Cage VM** into Pi over persistent stdio while executing all file edits, Bash commands, and 1-hour cache warming natively on the host. *(Experimental optional provider.)*
@@ -22,25 +22,6 @@ pi install npm:@maxiaochao/pi-claude-cage
 pi update npm:@maxiaochao/pi-claude-cage
 ```
 
-Create `~/.pi/agent/claude-cage.json` (absolute paths; `executable`/`config` on host, `servicePath` in guest):
-
-```json
-{
-  "executable": "/home/alex/.local/opt/claude-cage-wired/0.2.1-wired.2/cage",
-  "config": "/home/alex/.claude-cage-wired/config.json",
-  "servicePath": "/home/guest/.local/share/pi-claude-cage/service.mjs"
-}
-```
-
-Then inside Pi (sign in via Cage Workbench, not `/login`):
-
-```text
-/reload
-/claude-cage-setup
-/claude-cage-status
-/model
-```
-
 ## Demo
 
 ![Status and host read tool over Claude Cage stdio bridge](docs/screenshot.png)
@@ -52,12 +33,11 @@ Then inside Pi (sign in via Cage Workbench, not `/login`):
 
 </details>
 
-## Key Behavior
+## Quick start
 
-- **Persistent stdio, zero LAN ports:** Each Pi runtime lazily owns one `cage run --claude-account auto` child (≤ 256 MiB framed NDJSON). Sends full transcript once, then incremental appends.
-- **1-hour prompt-cache warming:** Start with `PI_CACHE_RETENTION=long pi` to enable verified `long: 3600` cache retention on adaptive-thinking models. User turns immediately preempt active warming without replay.
-- **Strict isolation & fail-closed updates:** Credentials never leave the VM (`CLAUDE_CONFIG_DIR` / `ANTHROPIC_BASE_URL` stay guest-local). After package updates, run `/reload` and `/claude-cage-setup`; protocol or revision drift fails closed.
-- **Failure handling:** Provider/billing/5-hour-limit errors keep the connection usable without replay; protocol corruption or process loss closes the connection cleanly (run `/reload` to reconnect).
+Set the three paths in `claude-cage.json` first. Then use `/reload`, `/claude-cage-setup` and `/claude-cage-status` in Pi.
+
+[Usage & troubleshooting](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/claude-cage/docs/usage.md) · [Configuration](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/claude-cage/docs/configuration.md) · [Example JSON](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/examples/personal-setup/claude-cage.json)
 
 ## Docs & Testing
 

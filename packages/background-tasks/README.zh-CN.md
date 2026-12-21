@@ -34,30 +34,11 @@ pi update npm:@maxiaochao/pi-background-tasks
 
 </details>
 
-## Agent 工具（`background_task`）
+## 快速开始
 
-固定为 `model-only`（不通过 Codemode 暴露）。最多 **2** 个并发运行任务；默认超时 **1800s**（范围 `1`–`7200`，不接受无超时）。
+在有测试脚本的项目里告诉 Pi：“用后台任务运行 `npm test`，结束后告诉我退出码。”按 `Alt+J` 查看进度。
 
-```text
-background_task({ action: "start", command: "npm test", description: "Run test suite", timeout: 600 })
-background_task({ action: "output", id: "<task-id>" })
-background_task({ action: "list" })
-background_task({ action: "cancel", id: "<task-id>" })
-```
-
-## 交互与底栏控制
-
-点击最底部状态行的 **`1 shell` / `N shells`** 或按 **`Alt+J`**：
-
-- **单个运行中任务：** 直接进入 **Shell details**。**多个任务：** 进入 **Background** 列表（`↑`/`↓`、`Enter` 或点击，展示运行中 + 最近 20 条已完成）。
-- **快捷键：** `←` 返回列表，`Esc` 关闭，`x` 停止选中任务。打开面板时自动隐藏底栏，关闭后恢复。
-- 直接基于 Pi 原生 `createLocalBashOperations()` 本地执行，无 `/bg` 命令，不依赖终端复用器。
-
-## 完成唤醒、缓存保活与限制
-
-- **安全边界投递：** 仅在任务完成时唤醒主 Agent，只汇报**状态与日志路径**（不自动灌入原始 stdout/stderr）；读取已完成任务的 `output` 后自动消费提醒。
-- **等待期缓存保活：** 主会话空闲等待后台任务时，Toolkit Core 在缓存 TTL 的 90% 处触发隐藏刷新（`toolkit-cache-refresh`，不进对话历史），掉命中或用户发言即停止。详见 [cache-renewal.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/docs/cache-renewal.md)。
-- **输出与清理上限：** `output` 返回末尾 **100 行 / 8 KiB**；磁盘日志单任务上限 **32 MiB**、单会话 **256 MiB**（`0700`/`0600` 临时文件）。退出、`/new`、`/resume`、`/fork`、`/reload` 时清理进程组与临时日志。
+[用法与排错](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/background-tasks/docs/usage.zh-CN.md)
 
 ## 测试
 

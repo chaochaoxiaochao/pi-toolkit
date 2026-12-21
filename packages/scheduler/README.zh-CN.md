@@ -31,20 +31,11 @@ pi update npm:@maxiaochao/pi-scheduler
 
 </details>
 
-```text
-/schedule Check CI; report completion or failure.        # 默认每 20s 一次
-/schedule add 5m Check deployment health.                # 自定义周期（1s–7d）
-/schedule list                                           # 查看活动定时任务
-/schedule cancel [schedule-id]                           # 仅有一个时可省略 ID
-/schedule clear                                          # 清空全部
-```
+## 快速开始
 
-Agent 工具：`schedule({ action: "add" | "list" | "cancel" | "clear", every?, prompt?, id? })`（`add` 必须传 `every`）。
+输入 `/schedule add 5m 检查测试进度`，再用 `/schedule list` 查看。
 
-## 语义
-
-- **安全投递：** 统一通过 `followUp` 排队等待当前回合结束；同一 schedule 最多积压 **1** 次，漏拍自动合并。
-- **会话级清理：** `/new`、`/resume`、`/fork`、`/reload` 或退出时自动清理全部 timer。
+[用法与排错](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/scheduler/docs/usage.zh-CN.md)
 
 ## 测试
 

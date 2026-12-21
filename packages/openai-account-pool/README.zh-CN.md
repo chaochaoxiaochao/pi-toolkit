@@ -31,19 +31,11 @@ pi update npm:@maxiaochao/pi-openai-account-pool
 
 </details>
 
-```text
-/codex_pool            交互式添加向导（首次自动迁移现有登录）
-/codex_pool status     显示状态面板并后台刷新 5h/周配额（★首选、●当前会话）
-/codex_pool use [n]    设置全局首选账号（`use auto` 恢复编号顺序）
-/codex_pool remove     移除账号（支持 `remove 2` 或 `remove email`）
-/codex_pool off        卸载前恢复原生单账号登录
-```
+## 快速开始
 
-## 切换策略与凭据边界
+运行 `/codex_pool` 进入交互式设置，用 `/codex_pool status` 检查是否可用。
 
-- **严格切号条件：** **仅**在结构化 `usage_limit_reached` 或明确授权失效（`invalid_grant`、强制刷新后仍 `401`），且**尚未向外输出任何内容前**切换。普通 `429`、`5xx` 与网络错误绝不切号。
-- **凭据权威：** `~/.pi/agent/auth.json` 仍是唯一凭据存储（主 `openai-codex` 条目只存非秘密引用）。跨进程冷却与 30 秒单探针恢复租约存在 `~/.pi/agent/openai-account-pool/state.json`。
-- **会话粘性：** 活动会话保持绑定当前可用账号以保住 Prompt Cache；过期令牌加锁刷新，避免多进程重复换票。
+[用法与排错](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/openai-account-pool/docs/usage.zh-CN.md)
 
 ## 测试
 

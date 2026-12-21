@@ -1,0 +1,11 @@
+{
+  "defaultConcurrency": 1,
+  "maxConcurrency": 3,
+  "personas": {
+    "worker": {
+      "extensions": [
+        "@maxiaochao/pi-codex-edit:codex-edit"
+      ]
+    }
+  }
+}

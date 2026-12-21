@@ -22,25 +22,6 @@ pi install npm:@maxiaochao/pi-claude-cage
 pi update npm:@maxiaochao/pi-claude-cage
 ```
 
-创建 `~/.pi/agent/claude-cage.json`（全部使用绝对路径；`executable`/`config` 在宿主机，`servicePath` 在客机）：
-
-```json
-{
-  "executable": "/home/alex/.local/opt/claude-cage-wired/0.2.1-wired.2/cage",
-  "config": "/home/alex/.claude-cage-wired/config.json",
-  "servicePath": "/home/guest/.local/share/pi-claude-cage/service.mjs"
-}
-```
-
-在 Pi 中完成安装与校验（账号在 Cage Workbench 登录，不用 `/login`）：
-
-```text
-/reload
-/claude-cage-setup
-/claude-cage-status
-/model
-```
-
 ## 演示
 
 ![通过 Claude Cage stdio 桥在宿主机 Pi 执行 read 工具](docs/screenshot.png)
@@ -52,12 +33,11 @@ pi update npm:@maxiaochao/pi-claude-cage
 
 </details>
 
-## 核心机制
+## 快速开始
 
-- **单条持久 stdio，无局域网端口：** 每个 Pi 运行时按需持有单个 `cage run --claude-account auto` 子进程（≤ 256 MiB 帧长 NDJSON），首次发送完整会话，后续增量追加。
-- **1 小时 Prompt Cache 保活：** 使用 `PI_CACHE_RETENTION=long pi` 在支持自适应思考的模型上开启 `long: 3600` 缓存，用户新回合会立即抢占正在进行的保活请求且不重放。
-- **凭据隔离与 fail-closed 更新：** 凭据不离开虚拟机（`CLAUDE_CONFIG_DIR` 与 `ANTHROPIC_BASE_URL` 留在客机）。更新后执行 `/reload` 与 `/claude-cage-setup`，协议或版本不匹配会显式失败。
-- **故障边界：** Provider 限流/计费错误保持连接可用且不重放；协议损坏或进程中断会安全关闭连接，执行 `/reload` 重连。
+先在 `claude-cage.json` 中设置三个路径，再在 Pi 中依次执行 `/reload`、`/claude-cage-setup` 和 `/claude-cage-status`。
+
+[用法与排错](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/claude-cage/docs/usage.zh-CN.md) · [配置参考](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/claude-cage/docs/configuration.zh-CN.md) · [配置示例](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/examples/personal-setup/claude-cage.json)
 
 ## 文档与测试
 

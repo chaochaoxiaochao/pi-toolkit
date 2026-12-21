@@ -1,0 +1,42 @@
+# Goal 使用指南
+
+[README](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/README.zh-CN.md) · [配置参考](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/configuration.zh-CN.md) · [配置示例](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/examples/personal-setup/goal.json)
+
+## 跟着做
+
+准备一个有初始提交的临时 Git 仓库和 Node.js。将示例中的两个文件放到 `.pi/goals/greet/`，在 `goal.md` 指定可用且支持工具的评审模型，并先阅读脚本。执行 `/goal start greet`。首次检查应发现缺少文件；工作模型补齐文件后，脚本检查两种输入，评审检查是否硬编码以及文档是否完整。
+
+[goal.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/examples/greet/goal.md) · [check.sh](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/examples/greet/check.sh)
+
+```text
+/goal start greet
+/goal status
+```
+
+使用现成示例只需要这两条命令。要从头设计其他目标，则从 `/goal <任务>` 开始。
+
+1. **提问。** `/goal <任务>` 把一份固定的脚本（`prompts/interview.md`）发给模型。模型先读代码，再在一轮里问固定的五个问题，每题附上推荐答案：目标、怎样算做完（列出验收条目和检查命令）、禁区、能否发布、报告写什么。它起草验收测试和 goal 文件，并展示检查现在会失败。它不开始做任务。
+2. **开始。** `/goal start <名>` 校验文件，运行一次检查。如果检查已经通过就拒绝开始，否则把 goal 发给模型。
+3. **循环。** 模型每次要停下（`agent_before_settle`），扩展就运行检查。无论结果如何，独立只读评审 Agent 都会分析本轮结果。脚本通过且评审判定完成才算达标。没通过就把失败原因、检查输出或未满足的条目交给工作模型。默认连续失败三次后暂停（`blocked`）。修好原因后用 `/goal resume` 继续。
+
+默认在前台运行。要在后台跑，就在另一个终端或 Herdr 窗格里启动 Pi，把命令作为第一条消息：`pi "/goal start <名>"`。打印模式（`-p`）下，命令会等到 goal 结束才返回。
+
+**暂停后怎么继续？** 修好原因后执行 `/goal resume`。在 `blocked` 状态，`/goal start <同名目标>` 也会恢复：重新读取文件、清零失败次数、保留已有仓库的 Git 基准，跳过首次检查。不要先 `stop`。`/goal stop` 会结束这次任务，之后重新启动会记录新的基准。新任务启动时先检查是否已经达标，最长 30 分钟，可用 `/goal status` 看进度。完整指令仍发给工作模型，不再刷屏。
+
+## 行为
+
+- **工作模型不能宣布完成。** 只有评审能调用 `goal_verdict`，检查失败时不允许提交 `complete`。
+- **主动报告阻塞。** 只有 `active` 的 goal 提供 `goal_block(reason)`。遇到验收脚本错误或危险、必须越权才能继续、外部条件无法满足时，模型可直接调用，不必先失败一次。普通测试失败仍应修复实现。调用后状态变为 `blocked`，不增加失败次数，不再自动跑检查或评判。`/goal status` 可查看原因。模型在本轮只能写报告，不能继续调用工具。你确认后可在普通对话里让它修脚本，再用 `/goal resume` 重新锁定文件并继续。
+- **使用限制。** 启动时的首次检查仍会执行，先确认脚本安全。如果使用 `--tools` 白名单，须包含 `goal_block`。否则模型只能文字报告，不能阻止自动重试。
+- **锁定文件。** goal 运行期间，写 goal 目录和 `protect` 里任何路径都会被拦住；每次检查前还会比对它们的 SHA-256，往 goal 目录里新增文件也算改动。文件被改过，即使检查现在通过，goal 也会变为 blocked。锁定的路径被 Git 忽略时，`/goal start` 会提醒，因为这样它没法和 goal 一起提交。
+- **状态存在会话里。** 状态和失败次数是会话条目，会跟着 `/resume`、`/fork` 和 `/tree` 走。按 Esc，或者模型调用在 Pi 重试后仍然失败（限流、余额为零），都会跳过这一次检查且不计失败，goal 保持活动。
+- **每次工具调用后比对哈希。** 脚本绕过写入锁改了锁定文件，这次调用一结束 goal 就变为 blocked。
+- **发布** 只是给模型的指令，扩展不强制执行。如果很重要，用项目守卫来强制。
+
+## 限制
+
+写入锁只匹配工具参数和命令文本。模型自己写脚本再运行、`sh -c`、用变量拼路径，都能绕过它；这时下一次停下时的哈希比对会把 goal 变为 blocked。
+
+## 常见问题
+
+用 `/goal status` 查看当前状态。如果是检查本身有误，在暂停期间修复，再执行 `/goal resume`。不要先停掉任务，否则重新启动会记录新基准。能在主会话聊天的模型不一定支持独立评审。评审无法提交时，检查模型是否支持在 Pi 独立会话中调用工具。

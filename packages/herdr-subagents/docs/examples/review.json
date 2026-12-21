@@ -1,0 +1,17 @@
+{
+  "label": "review",
+  "concurrency": 2,
+  "background": true,
+  "tasks": [
+    {
+      "name": "behavior",
+      "agent": "reviewer",
+      "prompt": "Review the current diff for incorrect behavior. Cite file and line. Do not edit files."
+    },
+    {
+      "name": "coverage",
+      "agent": "explorer",
+      "prompt": "Identify missing tests for the current diff. Do not edit files."
+    }
+  ]
+}

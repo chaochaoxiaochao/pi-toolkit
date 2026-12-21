@@ -1,0 +1,37 @@
+# Goal configuration
+
+[README](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/README.md) · [Usage & troubleshooting](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/usage.md)
+
+Example: [`goal.json`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/examples/personal-setup/goal.json). Merge the fields you need into `~/.pi/agent/goal.json`. Do not overwrite an existing file blindly.
+
+```json
+{
+  "judgeModel": "openai/gpt-4.1"
+}
+```
+
+`judgeModel` is an **interview recommendation**, not a runtime override. Without it, the interview lists available chat models. The accepted goal file sets the independent reviewer. Check that the example model is available to you, supports tools and can run in a side session. Do not use an ACP main-turn-only model.
+
+## Project file
+
+Put [goal.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/examples/greet/goal.md) · [check.sh](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/examples/greet/check.sh) together under `.pi/goals/greet/`. Each target repository needs an initial commit. The goal root is the directory where Pi runs.
+
+| Field | Rule |
+|---|---|
+| `check` | Required Bash command. Exit 0 means success. The time limit is 30 minutes. Use an explicit `cd` if needed. |
+| `publish` | Required: `allowed` or `forbidden`. This is an instruction, not an OS permission check. |
+| `judge` | Required multiline string, one criterion per line. |
+| `judge_model` | Required `provider/model`; does not follow a change to the worker model. |
+| `max_failures` | Positive integer, default 3. |
+| `repos` | Nonempty list of relative Git repository paths. Defaults to `[.]`. Include nested repositories explicitly for Git evidence. |
+| `protect` | Optional list of extra files to lock; the goal directory is already locked. |
+
+Include nonempty `## Objective`, `## Done`, `## Off limits` and `## Report` sections. Do not edit the criteria during a run. Review the check before the interview executes it.
+
+## Read-only evaluator
+
+Choose a chat model with Pi side-session and tool support using `provider/model`. Start checks model availability before running the initial check. That initial check establishes that work remains; it does not trigger a review.
+
+After each work round, a fresh Pi session receives the objective, rubric, Git changes, check result and recent worker activity (last 8,000 characters each for output and activity). It can read files under the goal root, including ignored files. Use a trusted provider and keep sensitive data out of the workspace and logs. The reviewer cannot run shell commands or edit files.
+
+Only `goal_verdict` counts. `complete` requires a passing check. `continue` returns evidence to the worker. `fix_verify` and `blocked` pause for review; neither edits the check. One missing verdict gets one reminder. A second omission, a provider error or a five-minute review timeout blocks the goal. The session stores accepted verdicts with their attempt IDs.

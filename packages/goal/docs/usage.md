@@ -1,0 +1,42 @@
+# Goal usage
+
+[README](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/README.md) · [Configuration](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/configuration.md) · [Example JSON](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/examples/personal-setup/goal.json)
+
+## Try it
+
+Use a disposable Git repository with an initial commit and Node.js. Put the two example files in `.pi/goals/greet/`. Select an available tool-capable reviewer in `goal.md` and inspect the shell script. Run `/goal start greet`. The initial check should find the missing files. After the worker writes them, the script tests two inputs and the reviewer checks for hard-coding and documentation.
+
+[goal.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/examples/greet/goal.md) · [check.sh](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/examples/greet/check.sh)
+
+```text
+/goal start greet
+/goal status
+```
+
+These two commands are enough for the supplied files. To design a different goal from scratch, start with `/goal <task>` instead.
+
+1. **Interview.** `/goal <task>` sends the model a fixed script (`prompts/interview.md`). It reads the code, then asks exactly five questions in one round, each with a recommended answer: objective, what done means (shown as acceptance items and a check command), off-limits, whether publishing is allowed, and what the report contains. It drafts the acceptance test and the goal file, and shows that the check fails now. It does not start the work.
+2. **Start.** `/goal start <name>` validates the file, runs the check once and refuses to start if it already passes, then sends the goal to the model.
+3. **Loop.** Each time the model stops (`agent_before_settle`), the extension runs the check. An independent read-only evaluator reviews both passing and failing checks. Completion requires both the check and the judge to pass. The worker gets the failure reason, including the check output or rejected rubric items. After three consecutive failures by default the goal is **blocked**. Fix the cause and run `/goal resume`.
+
+It runs in the foreground by default. For a background run, start Pi in another terminal or Herdr pane with the command as its first message: `pi "/goal start <name>"`. In print mode (`-p`) the command waits until the goal settles.
+
+**After a pause**, fix the cause and use `/goal resume`. For a blocked goal, `/goal start <same-name>` does the same: reload the files, reset the failure count, keep existing Git baselines and skip the initial check. Do not stop first. `/goal stop` ends the run; a subsequent start records new baselines. A fresh start can spend up to 30 minutes checking whether the goal is already met. Use `/goal status` to see progress. The worker receives the full instructions without printing them in the terminal.
+
+## Semantics
+
+- **The worker cannot mark a goal done.** Only the reviewer can call `goal_verdict`, and a failed check rules out `complete`.
+- **Hand back a blocked goal.** Only active goals offer `goal_block(reason)`. The model can call it before any failure if a locked check or requirement is faulty or unsafe, proceeding requires a forbidden action, or an external dependency prevents progress. Ordinary test failures still call for a fix. The tool sets `blocked` without counting a failure or running the check or judge again. `/goal status` shows the reason. The rest of the run is for reporting only, with no further tools. Review the issue, fix it yourself or ask the model in a new turn, then `/goal resume` to lock the updated files and continue.
+- **Limits on blocking.** Review the check before starting: the initial check still runs. If you use a `--tools` allowlist, include `goal_block`. Without it, a text report alone does not prevent automatic retries.
+- **Locked files.** While a goal is active, writes to the goal directory and every `protect` path are blocked, and their SHA-256 is compared before each check; adding a file to the goal directory counts as a change. A changed file blocks the goal even if the check now passes. `/goal start` warns when Git ignores a locked path, because then it cannot be committed with the goal.
+- **Session state.** Status and failure count are session entries, so they follow `/resume`, `/fork` and `/tree`. Pressing Escape, or a model call that fails after Pi's retries (rate limit, empty balance), skips the check for that stop without counting a failure; the goal stays active.
+- **Tamper check after every tool call.** A locked file changed by a script that got past the write lock blocks the goal right after that call.
+- **Publishing** is an instruction to the model, not enforced by the extension. Enforce it with a project guard if it matters.
+
+## Limits
+
+The write lock matches tool arguments and command text. A script the model writes and runs, `sh -c`, or a variable path gets past it; the hash comparison then blocks the goal at the next stop.
+
+## Troubleshooting
+
+`/goal status` shows the current state. If the check itself is wrong, fix it while blocked, then run `/goal resume`. Do not stop first: starting a new run records a new baseline. A model that works in the main chat may not support side sessions. If the reviewer cannot submit, choose one that supports tool calls in a separate Pi session.

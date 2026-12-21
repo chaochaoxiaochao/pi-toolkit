@@ -31,27 +31,11 @@ pi update npm:@maxiaochao/pi-codex-edit
 
 </details>
 
-- 支持 `Add File`、`Delete File`、`Update File`（多 hunk 与同路径顺序更新）及 `Move to`（保留可执行权限位）。
-- 写盘前完整内存预检，安全拦截越界路径、危险软链、路径冲突与过期上下文。
+## 快速开始
 
-## 配置
+用 `/model` 选择匹配的模型，检查底栏是否显示 `editor: apply_patch`。
 
-在 `~/.pi/agent/codex-edit.json` 覆盖默认列表（升级不丢失，修改后 `/reload` 生效）：
-
-```json
-{
-  "enabled": true,
-  "models": ["gpt-5.6-*", "gpt-5.7-*"]
-}
-```
-
-当 `enabled` 为 true、`model.api` 为 `openai-responses` 或 `openai-codex-responses` 且 `model.id` 命中 `models`（默认 `["gpt-5.6-*"]`）时自动启用。
-
-在 **Herdr Subagents** 中按 Persona 显式开启（`~/.pi/agent/herdr-subagents.json`）：
-
-```json
-{ "personas": { "worker": { "extensions": ["@maxiaochao/pi-codex-edit:codex-edit"] } } }
-```
+[用法与排错](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/codex-edit/docs/usage.zh-CN.md) · [配置参考](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/codex-edit/docs/configuration.zh-CN.md) · [配置示例](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/examples/personal-setup/codex-edit.json)
 
 ## 基准与测试
 

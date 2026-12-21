@@ -31,24 +31,11 @@ pi update npm:@maxiaochao/pi-worktree
 
 </details>
 
-- **用户命令：** `/worktree start <name> [--base <ref>]` 将当前持久化会话派生到 `<repo>/.worktrees/<name>` 并立即切换，原会话文件保持不变。
-- **Agent 工具（`enter_worktree`）：** 复用 `pi-worktree create --json`，在当前回合结束后自动切换；已在目标 worktree 中时（`already-active`）直接继续不中断。详见 [`skills/pi-worktree/SKILL.md`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/worktree/skills/pi-worktree/SKILL.md)。
-- **Antigravity（Pi ACP）：** 响应 Pi ACP 的 `worktree:acp-request`，交出同一个 `enter_worktree`，让 AGY 像其他模型一样切换 Pi 会话。创建、复用和切换走同一段代码。
-- **模型恢复：** 如果 Pi 切换了服务商或模型，Worktree 会刷新一次原服务商并尝试恢复原模型。失败时会话停在新 worktree，不自动发起下一轮。请用 `/model` 选择模型后继续。
+## 快速开始
 
-## CLI 命令
+在 Git 仓库的持久化 Pi 会话中输入 `/worktree start docs-demo`。
 
-```bash
-pi-worktree create [--base <ref>] [--json] <name>
-pi-worktree list
-pi-worktree info <name>
-pi-worktree out
-pi-worktree remove [--force|-f] <name> [<name> ...]
-pi-worktree prune
-```
-
-- `create` 在主仓库或任意子 worktree 中均幂等，统一创建在 `<main>/.worktrees/<name>` 下，避免嵌套。
-- `remove` 对脏目录或未合入 `main` 的分支逐一确认；`--force` 跳过确认但仍严格保护主目录、当前目录与锁定 worktree。
+[用法与排错](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/worktree/docs/usage.zh-CN.md)
 
 ## 测试
 

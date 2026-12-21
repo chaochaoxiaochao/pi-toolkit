@@ -1,0 +1,5 @@
+{
+  "executable": "/opt/example/cage",
+  "config": "/etc/example/cage.json",
+  "servicePath": "/example/guest-home/.local/share/pi-claude-cage/service.mjs"
+}

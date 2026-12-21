@@ -4,7 +4,7 @@
 
 [![npm version](https://img.shields.io/npm/v/@maxiaochao/pi-codex-edit)](https://www.npmjs.com/package/@maxiaochao/pi-codex-edit)
 [![Pi compatibility](https://img.shields.io/badge/Pi-%3E%3D1.3.0-blue)](https://pi.dev)
-[![Bundled](https://img.shields.io/badge/pi--toolkit-included-purple)](https://github.com/chaochaoxiaochao/pi-toolkit#bundled-packages-enabled-by-default)
+[![Bundled](https://img.shields.io/badge/pi--toolkit-included-purple)](https://github.com/chaochaoxiaochao/pi-toolkit#standalone-packages)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/codex-edit/package.json)
 
 Model-aware editing for Pi: automatically switches to `editor: apply_patch` for GPT/Codex models while keeping native `edit` for all other models.
@@ -31,27 +31,11 @@ pi update npm:@maxiaochao/pi-codex-edit
 
 </details>
 
-- Supports `Add File`, `Delete File`, `Update File` (multi-hunk & sequential updates), and `Move to` (preserving executable bits).
-- Full in-memory preflight rejects workspace escapes, unsafe symlinks, path conflicts, and ambiguous or stale hunks before touching disk.
+## Quick start
 
-## Configuration
+Select a matching model with `/model` and check for `editor: apply_patch` in the footer.
 
-Override defaults in `~/.pi/agent/codex-edit.json` (survives updates; run `/reload` after editing):
-
-```json
-{
-  "enabled": true,
-  "models": ["gpt-5.6-*", "gpt-5.7-*"]
-}
-```
-
-Active when `enabled` is true, `model.api` is `openai-responses` or `openai-codex-responses`, and `model.id` matches any pattern in `models` (default `["gpt-5.6-*"]`).
-
-For **Herdr Subagents**, enable explicitly per Persona in `~/.pi/agent/herdr-subagents.json`:
-
-```json
-{ "personas": { "worker": { "extensions": ["@maxiaochao/pi-codex-edit:codex-edit"] } } }
-```
+[Usage & troubleshooting](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/codex-edit/docs/usage.md) · [Configuration](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/codex-edit/docs/configuration.md) · [Example JSON](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/examples/personal-setup/codex-edit.json)
 
 ## Benchmarks & Testing
 

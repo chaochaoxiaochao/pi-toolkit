@@ -19,6 +19,8 @@
 
 </details>
 
+[使用指南](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/docs/usage.zh-CN.md) · [配置参考](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/docs/configuration.zh-CN.md) · [整套配置示例](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/examples/personal-setup/README.zh-CN.md)
+
 ## 全量安装
 
 需要 **Pi 1.3.0 或更新版本**。一条命令安装下方的 [7 个子包](#按需安装)、[常用技能](#常用技能)，以及这些主包独有的功能：
@@ -103,31 +105,11 @@ pi update npm:@maxiaochao/pi-goal
 - **后台 Shell：** 点击最底栏 `1 shell` 计数或按 `Alt+J` 打开面板查看实时输出与日志（按 `x` 终止任务）。
 - **Codex 编辑路由：** 切换到 Codex 模型（`gpt-5.6-*`）时，左下角状态自动由 `editor: edit` 切为 `editor: apply_patch`。
 
-## 常用配置
+## 详细文档
 
-- **开启 OpenAI 12h Prompt Cache（主包内置）：** 启动时设置 `PI_CACHE_RETENTION=long`，自动将 `openai`（`openai-responses`）GPT-6 请求的缓存 TTL 从 `30m` 升至 `12h`（不影响 `openai-codex` 与其他模型；同时为 `pi-claude-cage` 自适应思考模型开启 1h 缓存保活）：
-  ```bash
-  PI_CACHE_RETENTION=long pi
-  ```
-- **Codex Edit 模型匹配规则**（`~/.pi/agent/codex-edit.json`，修改后执行 `/reload`）：
-  ```json
-  {
-    "enabled": true,
-    "models": ["gpt-5.6-*"]
-  }
-  ```
-- **Herdr Subagents 并发与 Persona**（全局 `~/.pi/agent/herdr-subagents.json` 或项目 `.pi/herdr-subagents.json`，自定义 Persona Markdown 放在 `herdr-subagents/agents/<name>.md`）：
-  ```json
-  {
-    "defaultConcurrency": 2,
-    "maxConcurrency": 4,
-    "personas": {
-      "worker": { "extensions": ["@maxiaochao/pi-codex-edit:codex-edit"] }
-    }
-  }
-  ```
-
-- **可选扩展配置入口：** `pi-claude-cage` 使用 `~/.pi/agent/claude-cage.json`（见[配置文档](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/claude-cage/README.zh-CN.md)）；`pi-openai-account-pool` 通过 `/codex_pool` 管理账号池（见[使用文档](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/openai-account-pool/README.zh-CN.md)）；`pi-acp` 可选 `~/.pi/agent/acp.json`（见[配置文档](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/README.zh-CN.md)）。
+- [使用指南](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/docs/usage.zh-CN.md)：从第一个任务到验收，了解暂停后如何继续。
+- [配置参考](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/docs/configuration.zh-CN.md)：按功能查找配置位置、作用范围和生效方式。
+- [整套配置示例](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/examples/personal-setup/README.zh-CN.md)：按需组合主题、编辑工具、独立评审和外部集成。
 
 ## 常用技能
 

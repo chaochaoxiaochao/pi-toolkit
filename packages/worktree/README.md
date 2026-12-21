@@ -4,7 +4,7 @@
 
 [![npm version](https://img.shields.io/npm/v/@maxiaochao/pi-worktree)](https://www.npmjs.com/package/@maxiaochao/pi-worktree)
 [![Pi compatibility](https://img.shields.io/badge/Pi-%3E%3D1.3.0-blue)](https://pi.dev)
-[![Bundled](https://img.shields.io/badge/pi--toolkit-included-purple)](https://github.com/chaochaoxiaochao/pi-toolkit#bundled-packages-enabled-by-default)
+[![Bundled](https://img.shields.io/badge/pi--toolkit-included-purple)](https://github.com/chaochaoxiaochao/pi-toolkit#standalone-packages)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/worktree/package.json)
 
 Git worktree CLI (`pi-worktree`), bash completion, `/worktree` extension, and agent skill—fork and switch your live Pi session into an isolated branch without losing context.
@@ -31,24 +31,11 @@ pi update npm:@maxiaochao/pi-worktree
 
 </details>
 
-- **User command:** `/worktree start <name> [--base <ref>]` forks the current persistent session into `<repo>/.worktrees/<name>` and switches immediately (original session file stays untouched).
-- **Agent tool (`enter_worktree`):** calls `pi-worktree create --json`, finishes the turn, and switches cleanly after `agent_settled`; `already-active` continues without forking. See [`skills/pi-worktree/SKILL.md`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/worktree/skills/pi-worktree/SKILL.md).
-- **Antigravity (Pi ACP):** answers Pi ACP's `worktree:acp-request` with the same `enter_worktree`, so AGY switches the Pi session like other models. Creation, reuse and switching run the same code.
-- **Model recovery:** If Pi switches to another provider or model, Worktree refreshes the original provider once and tries to restore the selection. If that fails, you stay in the new worktree without an automatic turn. Use `/model` before continuing.
+## Quick start
 
-## CLI Reference
+In a persistent Pi session inside a Git repository, enter `/worktree start docs-demo`.
 
-```bash
-pi-worktree create [--base <ref>] [--json] <name>
-pi-worktree list
-pi-worktree info <name>
-pi-worktree out
-pi-worktree remove [--force|-f] <name> [<name> ...]
-pi-worktree prune
-```
-
-- `create` is idempotent from main or linked worktrees (always places worktrees under `<main>/.worktrees/<name>`, never nested).
-- `remove` prompts on dirty worktrees or branches unmerged into `main`; `--force` skips prompts while still protecting main, current, and locked worktrees.
+[Usage & troubleshooting](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/worktree/docs/usage.md)
 
 ## Testing
 

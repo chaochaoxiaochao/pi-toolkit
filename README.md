@@ -19,6 +19,8 @@ Extend [Pi](https://pi.dev) with background tasks, independent goal reviews, mul
 
 </details>
 
+[Usage guide](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/docs/usage.md) · [Configuration](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/docs/configuration.md) · [Example setup](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/examples/personal-setup/README.md)
+
 ## Full toolkit
 
 Requires **Pi 1.3.0+**. One install gives you all [seven packages below](#standalone-packages), [workflow skills](#featured-skills), and the following toolkit-only features:
@@ -103,31 +105,11 @@ Enter these commands in Pi after installing the corresponding features. The last
 - **Background shells:** click `1 shell` in the bottom footer or press `Alt+J` to inspect output and stop jobs (`x` to cancel).
 - **Codex editing:** switch to a Codex model (`gpt-5.6-*`) and watch the bottom-left footer change from `editor: edit` to `editor: apply_patch`.
 
-## Configuration
+## Guides
 
-- **OpenAI 12h prompt cache (built-in):** start Pi with `PI_CACHE_RETENTION=long` to upgrade `openai` (`openai-responses`) GPT-6 payloads from `30m` to `12h` TTL (leaves `openai-codex` and other models untouched; also enables 1h cache warming on `pi-claude-cage` adaptive-thinking models):
-  ```bash
-  PI_CACHE_RETENTION=long pi
-  ```
-- **Codex Edit routing** (`~/.pi/agent/codex-edit.json`, run `/reload` after editing):
-  ```json
-  {
-    "enabled": true,
-    "models": ["gpt-5.6-*"]
-  }
-  ```
-- **Herdr Subagents & Personas** (`~/.pi/agent/herdr-subagents.json` or project `.pi/herdr-subagents.json`, plus custom Persona Markdown in `herdr-subagents/agents/<name>.md`):
-  ```json
-  {
-    "defaultConcurrency": 2,
-    "maxConcurrency": 4,
-    "personas": {
-      "worker": { "extensions": ["@maxiaochao/pi-codex-edit:codex-edit"] }
-    }
-  }
-  ```
-
-- **Optional companion configs:** `~/.pi/agent/claude-cage.json` for `pi-claude-cage` ([setup guide](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/claude-cage/README.md)); `/codex_pool` for `pi-openai-account-pool` ([pool guide](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/openai-account-pool/README.md)); optional `~/.pi/agent/acp.json` for `pi-acp` ([ACP guide](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/README.md)).
+- [Usage guide](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/docs/usage.md) — run a small task, review the result and recover from a pause.
+- [Configuration](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/docs/configuration.md) — find a setting, its scope and when it takes effect.
+- [Example setup](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/examples/personal-setup/README.md) — combine a theme, model routing, review and optional integrations without copying private settings.
 
 ## Featured skills
 

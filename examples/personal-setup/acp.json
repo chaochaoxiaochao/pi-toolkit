@@ -1,0 +1,11 @@
+{
+  "agents": {
+    "agy": {
+      "adapter": "antigravity",
+      "command": "agy",
+      "args": [
+        "acp"
+      ]
+    }
+  }
+}
