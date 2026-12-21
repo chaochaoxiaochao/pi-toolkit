@@ -1,3 +1,7 @@
+## 2026-12-21 - v0.1.4
+
+- Goal evaluator thinking level via judge_thinking and judgeThinking
+
 ## 2026-12-21 - v0.1.3
 
 - Goal evaluator-only verdicts, resume for blocked goals, footer status during check and review
