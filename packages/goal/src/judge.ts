@@ -4,8 +4,6 @@ import { resolve } from "node:path";
 const DIFF_CHARS = 40_000;
 const FILE_CHARS = 20_000;
 const TOTAL_FILE_CHARS = 120_000;
-// A rubric item holds only when the decision model is confident it does; goal.json and the goal file can change it.
-export const DEFAULT_PASS_PROBABILITY = 0.9;
 
 type Exec = (command: string, args: string[], cwd: string) => Promise<{ code: number; stdout: string }>;
 
@@ -60,19 +58,4 @@ export async function collectEvidence(exec: Exec, repos: EvidenceRepo[]): Promis
 
 export function rubricItems(rubric: string): string[] {
 	return rubric.split("\n").map((line) => line.replace(/^\s*(?:[-*]|\d+[.)])\s*/, "").trim()).filter(Boolean);
-}
-
-export function classifierQuestions(items: string[]) {
-	return Object.fromEntries(items.map((item, index) => [`item_${index + 1}`, {
-		type: "bool" as const,
-		instructions: `Judge only from state.evidence, which shows every change since the goal started. Does the change meet this rubric item: ${item}`,
-		criteria: { true: "The evidence shows the item is met", false: "The item is not met, or the evidence does not show it" },
-	}]));
-}
-
-export function classifierVerdict(items: string[], answers: Record<string, { type: string; probability?: number }>, passProbability = DEFAULT_PASS_PROBABILITY): { pass: boolean; reason: string } {
-	const scored = items.map((item, index) => ({ item, probability: answers[`item_${index + 1}`]?.probability }));
-	const failed = scored.filter(({ probability }) => typeof probability !== "number" || probability < passProbability);
-	if (failed.length === 0) return { pass: true, reason: "every rubric item holds" };
-	return { pass: false, reason: `rubric items not met (each needs p >= ${passProbability}):\n${failed.map(({ item, probability }) => `- ${item} (p=${typeof probability === "number" ? probability.toFixed(2) : "no answer"})`).join("\n")}` };
 }

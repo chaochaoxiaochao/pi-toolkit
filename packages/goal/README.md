@@ -7,7 +7,7 @@
 [![Bundled](https://img.shields.io/badge/pi--toolkit-included-purple)](https://github.com/chaochaoxiaochao/pi-toolkit#bundled-packages-enabled-by-default)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/package.json)
 
-Turn a vague task into a reviewed goal through a fixed interview (`/goal <task>`), then keep Pi working until the goal's check command passes.
+Turn a vague task into a reviewed goal through a fixed interview (`/goal <task>`), then keep Pi working until the check passes and an independent reviewer confirms completion.
 
 **Why:** An agent that decides for itself when it is done tends to pick a bar it can reach. Here a command the user approved decides, and the run cannot edit that command or its tests while it works.
 
@@ -41,7 +41,7 @@ pi update npm:@maxiaochao/pi-goal
 
 1. **Interview.** `/goal <task>` sends the model a fixed script (`prompts/interview.md`). It reads the code, then asks exactly five questions in one round, each with a recommended answer: objective, what done means (shown as acceptance items and a check command), off-limits, whether publishing is allowed, and what the report contains. It drafts the acceptance test and the goal file, and shows that the check fails now. It does not start the work.
 2. **Start.** `/goal start <name>` validates the file, runs the check once and refuses to start if it already passes, then sends the goal to the model.
-3. **Loop.** Each time the model stops (`agent_before_settle`), the extension runs the check. A classifier reviews only passing checks; an optional read-only evaluator reviews both outcomes. Completion requires both the check and the judge to pass. The worker gets the failure reason, including the check output or rejected rubric items. After three consecutive failures by default the goal is **blocked**. Fix the cause and run `/goal resume`.
+3. **Loop.** Each time the model stops (`agent_before_settle`), the extension runs the check. An independent read-only evaluator reviews both passing and failing checks. Completion requires both the check and the judge to pass. The worker gets the failure reason, including the check output or rejected rubric items. After three consecutive failures by default the goal is **blocked**. Fix the cause and run `/goal resume`.
 
 It runs in the foreground by default. For a background run, start Pi in another terminal or Herdr pane with the command as its first message: `pi --approve "/goal start <name>"`. In print mode (`-p`) the command waits until the goal settles.
 
@@ -63,7 +63,7 @@ check: bash .pi/goals/csv-quotes/check.sh && npm test
 publish: allowed        # or forbidden
 judge: |                # rubric for what a command cannot test, one item per line
   README shows how to run it, with the exact output.
-judge_model: opencode/jev-1.13-free   # a decision (classifier) model
+judge_model: openai-codex/gpt-6.3-astra
 ---
 ## Objective
 ## Done
@@ -74,30 +74,28 @@ judge_model: opencode/jev-1.13-free   # a decision (classifier) model
 Every field and section above is required, so a skipped interview question stops the goal from starting. Optional fields:
 
 ```yaml
-repos: [., services/api]         # default: [.]; Git repositories the judge sees, relative to the goal root
+repos: [., services/api]         # default: [.]; Git repositories used for evidence, relative to the goal root
 protect: [fixtures/input.csv]    # files outside the goal directory to lock as well
 max_failures: 5                  # default: 3
-pass_probability: 0.8            # default: goal.json, else 0.9
 ```
 
 The goal root is the directory Pi runs in. The check runs there with bash and is stopped after 30 minutes; it must `cd` into a repository itself when the project's commands need that. A goal from 0.1.0, a lone `.pi/goals/<name>.md` with its tests under `protect`, still works.
 
-**Several repositories.** When the root is a parent folder whose `.gitignore` hides the repository the task changes, or holds several repositories, list each one under `repos`. A repository that is not listed is invisible to the judge: its changes do not count.
+**Several repositories.** When the root is a parent folder whose `.gitignore` hides the repository the task changes, or holds several repositories, list each one under `repos`. Only listed repositories contribute Git changes. This does not restrict the evaluator’s read access.
 
 ## Configuration
 
 `~/.pi/agent/goal.json`, optional:
 
 ```json
-{ "judgeModel": "opencode/jev-1.13-free", "passProbability": 0.9 }
+{ "judgeModel": "openai-codex/gpt-6.3-astra" }
 ```
 
-- `judgeModel`: the decision model the interview offers. A provider can list decision models your account cannot call; without this setting the interview offers every available one.
-- `passProbability`: the probability each rubric item needs, above 0 and at most 1. A goal's `pass_probability` overrides it.
+`judgeModel` selects the reviewer recommended in the interview. Without it the interview lists available chat models. The goal file’s `judge_model` controls the review independently of the main session’s model.
 
 ### Read-only evaluator
 
-To review failed checks too, set `judge_model: agent:provider/model` in the goal, or `judgeModel` with the same prefix for the interview. Use a chat model that supports Pi side sessions and tools. This replaces the classifier for that goal; probability thresholds apply only to classifiers. The startup check still runs before work begins.
+Choose a chat model with Pi side-session and tool support using `provider/model`. Start checks model availability before running the initial check. That initial check establishes that work remains; it does not trigger a review.
 
 After each work round, a fresh Pi session receives the objective, rubric, Git changes, check result and recent worker activity (last 8,000 characters each for output and activity). It can read files under the goal root, including ignored files. Use a trusted provider and keep sensitive data out of the workspace and logs. The reviewer cannot run shell commands or edit files.
 
@@ -105,12 +103,11 @@ Only `goal_verdict` counts. `complete` requires a passing check. `continue` retu
 
 ## Semantics
 
-- **The check decides, not the model.** The model has no tool to mark a goal done.
+- **The worker cannot mark a goal done.** Only the reviewer can call `goal_verdict`, and a failed check rules out `complete`.
 - **Hand back a blocked goal.** Only active goals offer `goal_block(reason)`. The model can call it before any failure if a locked check or requirement is faulty or unsafe, proceeding requires a forbidden action, or an external dependency prevents progress. Ordinary test failures still call for a fix. The tool sets `blocked` without counting a failure or running the check or judge again. `/goal status` shows the reason. The rest of the run is for reporting only, with no further tools. Review the issue, fix it yourself or ask the model in a new turn, then `/goal resume` to lock the updated files and continue.
 - **Limits on blocking.** Review the check before starting: the initial check still runs. If you use a `--tools` allowlist, include `goal_block`. Without it, a text report alone does not prevent automatic retries.
 - **Locked files.** While a goal is active, writes to the goal directory and every `protect` path are blocked, and their SHA-256 is compared before each check; adding a file to the goal directory counts as a change. A changed file blocks the goal even if the check now passes. `/goal start` warns when Git ignores a locked path, because then it cannot be committed with the goal.
 - **Session state.** Status and failure count are session entries, so they follow `/resume`, `/fork` and `/tree`. Pressing Escape, or a model call that fails after Pi's retries (rate limit, empty balance), skips the check for that stop without counting a failure; the goal stays active.
-- **Judge.** A passing check is not enough: a separate model call with a fresh context gets the rubric and every change since the goal started in each listed repository (diff plus changed and new files, paths prefixed with the repository) and must accept it. The decision (classifier) model answers one yes/no question per rubric item. Its answer is the probability that the item holds, and each item needs at least `pass_probability`. `/goal start` probes the judge once, so missing credentials show up before the run. A judge that cannot run blocks the goal instead of counting against the model.
 - **Tamper check after every tool call.** A locked file changed by a script that got past the write lock blocks the goal right after that call.
 - **Publishing** is an instruction to the model, not enforced by the extension. Enforce it with a project guard if it matters.
 

@@ -18,7 +18,7 @@ const Verdict = Type.Object({
 }, { additionalProperties: false });
 
 export function findEvaluator(ctx: ExtensionContext, name: string) {
-	const [provider, ...id] = name.slice("agent:".length).split("/");
+	const [provider, ...id] = name.split("/");
 	const model = ctx.modelRegistry.find(provider, id.join("/"));
 	if (!model || !ctx.modelRegistry.getAvailable().some((item) => item.provider === provider && item.id === model.id)) {
 		throw new Error(`Evaluator ${name} is unavailable; choose a chat model with credentials and tool support.`);

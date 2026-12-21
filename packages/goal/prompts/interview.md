@@ -10,7 +10,7 @@ Turn it into a goal file the user approves. Do not start the task itself. The go
 
 Read the code the task touches, the project's `AGENTS.md` and any testing guide near that code. Decide yourself everything the code answers. Look up facts; never ask the user for them.
 
-The goal root is the directory Pi runs in. Find the Git repositories the task changes; they become `repos`. The judge sees only changes in listed repositories: a repository nested in the root, or one the root's `.gitignore` ignores, is invisible unless listed. List `.` too when the root is itself a repository the task changes. Inside a listed repository, new files count unless Git ignores them.
+The goal root is the directory Pi runs in. Find the Git repositories the task changes; they become `repos`. Pi collects Git evidence only for listed repositories. Include nested and ignored repositories explicitly. List `.` too when the root is itself a repository the task changes. Inside a listed repository, new files count unless Git ignores them.
 
 ## 2. Ask the fixed questions
 
@@ -23,7 +23,7 @@ Ask exactly these five questions, in one round, numbered Q1 to Q5. Add no other 
 ```
 
 1. **Objective.** What the task must achieve, in one paragraph.
-2. **Done.** List the acceptance items, one line each, and the check command that tests them. The check is a command that exits 0 only when every item holds, for example a new acceptance test followed by the project's own test command. Pi runs it with bash from the goal root and stops it after {{checkMinutes}} minutes; it must `cd` into a repository itself when the project's commands need that. State the `repos` you found. Draft the acceptance test now and show its assertions; the user answers only whether the items are right. Then the judge rubric: put items a command cannot test there, such as documentation quality; when every item is tested by the check, recommend one item that sums up the objective. {{judgeInstructions}} Say how many failed tries in a row end the run (default 3).
+2. **Done.** List the acceptance items, one line each, and the check command that tests them. The check is a command that exits 0 only when every item holds, for example a new acceptance test followed by the project's own test command. Pi runs it with bash from the goal root and stops it after {{checkMinutes}} minutes; it must `cd` into a repository itself when the project's commands need that. State the `repos` you found. Draft the acceptance test now and show its assertions; the user answers only whether the items are right. Then the judge rubric: put items a command cannot test there, such as documentation quality; when every item is tested by the check, recommend one item that sums up the objective. Recommend a model with tool support from these reviewers: {{judges}}. Explain that after each check, successful or not, an independent read-only agent reviews the goal, recent worker activity, check output and changes. It may read files under the goal root. Say how many failed tries in a row end the run (default 3).
 3. **Off limits.** Paths, behaviour or commands the run must not touch beyond what `AGENTS.md` already forbids.
 4. **Publishing.** Whether the run may publish or release. Recommend `allowed` unless the project forbids it.
 5. **Report.** What the final report must contain. Recommend: commits, commands run with their exit codes, unfinished parts, and assumptions made.
@@ -44,9 +44,8 @@ protect:                 # only for files outside the goal directory
   - <another file the check depends on>
 judge: |
   <rubric, one item per line>
-judge_model: <exact judge ID from Q2, including any agent: prefix>
+judge_model: <provider/model selected in Q2>
 max_failures: 3          # only when the user wants another number
-pass_probability: 0.9    # only when the user wants another judge threshold
 ---
 ## Objective
 <Q1>

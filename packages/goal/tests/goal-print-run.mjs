@@ -59,7 +59,7 @@ What changed.
 
 	const entries = readFileSync(sessionFile, "utf8").trim().split("\n").map((line) => JSON.parse(line));
 	const states = entries.filter((entry) => entry.type === "custom" && entry.customType === "goal-state").map((entry) => [entry.data.status, entry.data.failures]);
-	assert.deepEqual(states, [["active", 0], ["active", 1], ["complete", 1]], "complete needs the check and the decision model to pass");
+	assert.deepEqual(states, [["active", 0], ["active", 1], ["complete", 1]], "complete needs the check and the independent reviewer to pass");
 	const blocked = entries.find((entry) => entry.type === "message" && entry.message.role === "toolResult" && entry.message.toolName === "write");
 	assert.equal(blocked.message.isError, true);
 	assert.match(JSON.stringify(blocked.message.content), /is locked while it runs/);
@@ -80,7 +80,7 @@ What changed.
 	assert.equal(stuck.some((entry) => entry.type === "custom_message" && entry.customType === "goal-check"), false, "the check is not run after the model blocks the goal");
 
 	const template = readFileSync(join(project, ".pi/goals/demo/goal.md"), "utf8")
-		.replace("goal-fixture/judge", "agent:goal-fixture/deterministic").replace(acceptance, ".pi/goals/review/check.sh");
+		.replace(acceptance, ".pi/goals/review/check.sh");
 	mkdirSync(join(project, ".pi/goals/review"));
 	writeFileSync(join(project, ".pi/goals/review/check.sh"), check);
 	for (const name of ["review", "defective", "silent", "invalid"]) {

@@ -1,7 +1,7 @@
 ## Unreleased
 
 - Resume a blocked goal on same-name start. Keep its Git baseline, show startup progress and hide the long worker instructions.
-- Allow `agent:provider/model` to review both failed and passing checks in a read-only Pi session. Require a structured `goal_verdict` through the shared report protocol.
+- Replace classifier scoring and thresholds with a read-only Pi evaluator for both failed and passing checks. Set `judge_model` to a tool-capable chat model (`provider/model`). Require a structured `goal_verdict` through the shared report protocol.
 
 - Add the `goal_block(reason)` tool, active only while a goal runs: the model calls it when the locked goal, check or rubric is wrong or harmful, the next step needs something the goal forbids, or a blocker is outside its reach. The goal becomes blocked with the model's reason and no counted failure, its files unlock, and the check does not run again; `/goal resume` continues after the fix. The start message, the lock reason and each send-back point to it, and fall back to "stop and say so in your report" when a `--tools` allowlist leaves it out.
 

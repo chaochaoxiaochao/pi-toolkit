@@ -76,21 +76,16 @@ const pi = {
 		return { code: result.status, stdout: result.stdout, stderr: result.stderr, killed: false };
 	},
 };
-const judgeModel = { type: "classifier", provider: "test", id: "judge-1" };
-const knownClassifiers = { "test/judge-1": judgeModel };
-const classifyCalls = [];
-const classifyReplies = [];
+const judgeModel = { provider: "test", id: "judge-1" };
+const knownModels = { "test/judge-1": judgeModel };
+const reviews = [];
+const replies = [];
 const ctx = {
 	cwd: project,
 	hasUI: true,
 	modelRegistry: {
-		async getAvailableOfType(type) { return type === "classifier" ? Object.values(knownClassifiers) : []; },
-		findOfType(type, provider, id) { return type === "classifier" ? knownClassifiers[`${provider}/${id}`] : undefined; },
-		async classify(model, context) {
-			classifyCalls.push({ model, context });
-			const allPass = Object.fromEntries(Object.keys(context.questions).map((key) => [key, { type: "bool", probability: 0.9 }]));
-			return classifyReplies.shift() ?? { stopReason: "stop", answers: allPass };
-		},
+		getAvailable() { return Object.values(knownModels); },
+		find(provider, id) { return knownModels[`${provider}/${id}`]; },
 	},
 	ui: {
 		notify(message, level) { notifications.push({ message, level }); },
@@ -101,7 +96,16 @@ const ctx = {
 };
 const lastNotice = () => notifications.at(-1);
 
-registerGoal(pi);
+registerGoal(pi, async (ctx, name, prompt, passed) => {
+	reviews.push({ name, prompt, passed });
+	const reply = replies.shift();
+	if (reply instanceof Error) throw reply;
+	if (reply === "abort") {
+		ctx.signal = AbortSignal.abort();
+		throw ctx.signal.reason;
+	}
+	return { decision: reply ?? (passed ? "complete" : "continue"), summary: "Independent review", evidence: ["README.md names the output."] };
+});
 const goal = commands.get("goal");
 const run = (args) => goal.handler(args, ctx);
 const settle = (entries = [{ type: "custom_message", customType: "other", content: "keep me", display: false }], outcome = "completed") => handlers.get("agent_before_settle")({ entries, outcome }, ctx);
@@ -131,11 +135,11 @@ try {
 	assert.equal(await settle(), undefined, "without a goal, settling is untouched");
 	assert.equal(await toolCall("write", { path: goalFile, content: "x" }), undefined, "without a goal, the interview may write the goal file");
 
-	delete knownClassifiers["test/judge-1"];
+	delete knownModels["test/judge-1"];
 	await run("把 X 改成 Y");
-	assert.match(lastNotice().message, /needs a decision \(classifier\) model to judge it, and none has working credentials/);
-	assert.equal(messages.length, 0, "without a decision model the interview does not start");
-	knownClassifiers["test/judge-1"] = judgeModel;
+	assert.match(lastNotice().message, /No chat model is available for review/);
+	assert.equal(messages.length, 0, "without a review agent the interview does not start");
+	knownModels["test/judge-1"] = judgeModel;
 
 	await run("把 X 改成 Y");
 	assert.equal(messages.length, 1);
@@ -146,23 +150,23 @@ try {
 	assert.match(messages[0].message.content, /from the goal root and stops it after 30 minutes; it must `cd` into a repository itself/);
 	assert.match(messages[0].message.content, /ignore the directory's contents \(`\.pi\/\*`\)/);
 	assert.match(messages[0].message.content, /Ask exactly these five questions/);
-	assert.match(messages[0].message.content, /these decision models: `test\/judge-1`\./, "the interview offers the decision models that can run, not a fixed one");
+	assert.match(messages[0].message.content, /these reviewers: `test\/judge-1`\./, "the interview offers the reviewers that can run, not a fixed one");
 	assert.doesNotMatch(messages[0].message.content, /\{\{/);
 
 	const agentDir = join(project, "agent");
 	mkdirSync(agentDir);
 	process.env.PI_CODING_AGENT_DIR = agentDir;
 	try {
-		knownClassifiers["test/judge-2"] = { type: "classifier", provider: "test", id: "judge-2" };
-		await run("task with two decision models");
-		assert.match(messages.at(-1).message.content, /these decision models: `test\/judge-1`, `test\/judge-2`\./, "without goal.json every available decision model is offered");
+		knownModels["test/judge-2"] = { provider: "test", id: "judge-2" };
+		await run("task with two reviewers");
+		assert.match(messages.at(-1).message.content, /these reviewers: `test\/judge-1`, `test\/judge-2`\./, "without goal.json every available review agent is offered");
 		writeFileSync(join(agentDir, "goal.json"), JSON.stringify({ judgeModel: "test/judge-2" }));
 		await run("task with a configured judge");
-		assert.match(messages.at(-1).message.content, /these decision models: `test\/judge-2`\./, "goal.json names the only judge offered");
+		assert.match(messages.at(-1).message.content, /these reviewers: `test\/judge-2`\./, "goal.json names the only judge offered");
 		writeFileSync(join(agentDir, "goal.json"), JSON.stringify({ judgeModel: "test/missing" }));
 		const before = messages.length;
 		await run("task with a wrong judge");
-		assert.match(lastNotice().message, /judge model test\/missing is not a known decision model; available: test\/judge-1, test\/judge-2/);
+		assert.match(lastNotice().message, /Evaluator test\/missing is unavailable/);
 		writeFileSync(join(agentDir, "goal.json"), JSON.stringify({ judgeModel: "judge-2" }));
 		await run("task with a malformed judge");
 		assert.match(lastNotice().message, /goal\.json: judgeModel must be `provider\/model`/);
@@ -172,7 +176,7 @@ try {
 		assert.equal(messages.length, before, "a bad goal.json stops the interview");
 	} finally {
 		process.env.PI_CODING_AGENT_DIR = defaultAgentDir;
-		delete knownClassifiers["test/judge-2"];
+		delete knownModels["test/judge-2"];
 	}
 
 	await run("start missing");
@@ -203,7 +207,7 @@ try {
 	assert.deepEqual(started.options, { triggerTurn: true });
 	assert.match(started.message.content, /^\[Goal: demo\]/);
 	assert.match(started.message.content, new RegExp(`Pi runs \`bash ${acceptance}\``));
-	assert.match(started.message.content, /then a separate decision model judges the change against the rubric below/);
+	assert.match(started.message.content, /then a separate review agent judges the change against the rubric below/);
 	assert.match(started.message.content, /## Judge rubric\n- README\.md has a usage example\./);
 	assert.match(started.message.content, /Publishing and releasing are not allowed/);
 	assert.match(started.message.content, /Nobody will answer questions while the goal runs\./);
@@ -213,7 +217,7 @@ try {
 	assert.deepEqual(activeTools.slice(0, 3), ["read", "bash", "write"], "other active tools are kept");
 	assert.deepEqual(Object.keys(branch.at(-1).data.bases), ["."], "without repos the goal root's repository is judged");
 	assert.match(branch.at(-1).data.bases["."], /^[0-9a-f]{40}$/, "the goal records the commit it started from");
-	assert.match(started.message.content, /The judge sees only changes in these Git repositories: \.\. Work outside them does not count\./);
+	assert.match(started.message.content, /Pi collects the diff from these Git repositories: \.\. Work outside them does not count\./);
 	assert.match(started.message.content, /## Objective\nCreate done\.txt\./);
 
 	await run("another task");
@@ -236,6 +240,8 @@ try {
 	assert.equal(await toolCall("write", { path: "src/done.ts", content: "x" }), undefined, "other files stay writable");
 
 	const first = await settle();
+	assert.equal(reviews.at(-1).passed, false, "failed checks are reviewed too");
+	assert.match(reviews.at(-1).prompt, /Exit: 1[\s\S]*done\.txt is missing/);
 	assert.equal(first.continue, true);
 	assert.equal(first.entries[0].content, "keep me", "earlier settle entries are preserved");
 	assert.equal(first.entries[1].customType, "goal-check");
@@ -277,11 +283,11 @@ try {
 	assert.equal(branch.at(-1).data.failures, 1, "a failed model call is not counted");
 	assert.equal(branch.at(-1).data.status, "active");
 	assert.match(lastNotice().message, /the model call failed, so the check did not run/);
-	const judgeCallsBefore = classifyCalls.length;
+	const judgeCallsBefore = reviews.length;
 	await run("resume");
 	assert.equal(branch.at(-1).data.status, "active");
 	assert.equal(branch.at(-1).data.failures, 1, "resuming an active goal keeps its failure count");
-	assert.equal(classifyCalls.length, judgeCallsBefore, "resuming an active goal does not re-probe the judge");
+	assert.equal(reviews.length, judgeCallsBefore, "resuming an active goal does not re-probe the judge");
 	assert.equal(messages.at(-1).message.customType, "goal-resume");
 	assert.deepEqual(messages.at(-1).options, { triggerTurn: true });
 	assert.match(messages.at(-1).message.content, /^\[Goal: demo\] Continue working on the goal/);
@@ -392,74 +398,43 @@ try {
 	markUndone();
 	writeFileSync(join(goalsDir, "chat.md"), goalText.replace("judge_model: test/judge-1", "judge_model: test/chat-1"));
 	await run("start chat");
-	assert.match(lastNotice().message, /judge model test\/chat-1 is not a known decision model; available: test\/judge-1/, "a chat model cannot judge");
-
-	classifyReplies.push({ stopReason: "error", errorMessage: "No API key for test", answers: {} });
+	assert.match(lastNotice().message, /Evaluator test\/chat-1 is unavailable/);
+	const available = ctx.modelRegistry.getAvailable;
+	ctx.modelRegistry.getAvailable = () => [];
 	await run("start demo");
-	assert.match(lastNotice().message, /the judge model cannot be used: No API key for test; log in to its provider/, "a decision model without credentials is found before the run");
+	assert.match(lastNotice().message, /Evaluator test\/judge-1 is unavailable/, "credentials checked before starting");
+	ctx.modelRegistry.getAvailable = available;
 	assert.equal(branch.at(-1).data.status, "stopped");
 	await run("start demo");
 	assert.equal(branch.at(-1).data.status, "active");
 	markDone();
 	writeFileSync(join(project, "README.md"), "# Demo\n\n    node demo.mjs\n");
-	classifyReplies.push({ stopReason: "stop", answers: { item_1: { type: "bool", probability: 0.93 }, item_2: { type: "bool", probability: 0.2 } } });
+	replies.push("continue");
 	const rejected = await settle();
-	const asked = classifyCalls.at(-1);
-	assert.deepEqual(asked.model, judgeModel, "judge_model picks the decision model");
-	assert.deepEqual(asked.context.state.rubric_items, ["README.md has a usage example.", "README.md names the output."]);
-	assert.match(asked.context.state.evidence, /## Diff since the goal started/);
-	assert.match(asked.context.state.evidence, /### README\.md\n# Demo/, "new files are shown to the judge");
-	assert.doesNotMatch(asked.context.state.evidence, /keep me/, "the judge does not see the working conversation");
-	assert.deepEqual(Object.keys(asked.context.questions), ["item_1", "item_2"]);
-	assert.equal(asked.context.questions.item_2.type, "bool");
-	assert.match(asked.context.questions.item_2.instructions, /README\.md names the output\./);
-	assert.match(rejected.entries[1].content, /is not done \(failure 1 of 3 in a row\)\.\nReason: the check script passed, but the judge model rejected the change against the rubric\.[\s\S]*rubric items not met \(each needs p >= 0\.9\):\n- README\.md names the output\. \(p=0\.20\)/);
-	assert.doesNotMatch(rejected.entries[1].content, /usage example/, "only failing items are reported");
-	classifyReplies.push({ stopReason: "aborted", answers: {} });
-	assert.equal(await settle(), undefined, "an aborted judge neither passes nor counts");
+	const asked = reviews.at(-1);
+	assert.equal(asked.name, "test/judge-1");
+	assert.equal(asked.passed, true);
+	assert.match(asked.prompt, /README\.md has a usage example\.[\s\S]*README\.md names the output\./);
+	assert.match(asked.prompt, /## Diff since the goal started/);
+	assert.match(asked.prompt, /### README\.md\n# Demo/);
+	assert.match(rejected.entries[1].content, /the check script passed, but the judge model rejected[\s\S]*README\.md names the output/);
+	assert.doesNotMatch(rejected.entries[1].content, /usage example/);
+	replies.push("abort");
+	assert.equal(await settle(), undefined, "an aborted review neither passes nor counts");
+	delete ctx.signal;
 	assert.equal(branch.at(-1).data.failures, 1);
-	classifyReplies.push({ stopReason: "error", errorMessage: "rate limited", answers: {} });
+	replies.push(new Error("rate limited"));
 	const broken = await settle();
-	assert.match(broken.entries[1].content, /is blocked\.\nReason: the check script passed, but the judge model call failed: rate limited\.\n\nThis is outside your reach/);
+	assert.match(broken.entries[1].content, /is blocked\.[\s\S]*rate limited/);
 	assert.equal(branch.at(-1).data.status, "blocked");
-	assert.equal(branch.at(-1).data.failures, 1, "a judge that cannot run is not counted as the model's failure");
+	assert.equal(branch.at(-1).data.failures, 1, "a reviewer error is not counted against the worker");
+	await handlers.get("agent_settled")({ aborted: false }, ctx);
 	await run("status");
-	assert.match(lastNotice().message, /judge: test\/judge-1, each rubric item needs p >= 0\.9/);
+	assert.match(lastNotice().message, /judge: test\/judge-1\n/);
 	await run("resume");
-	classifyReplies.push({ stopReason: "stop", answers: { item_1: { type: "bool", probability: 0.95 }, item_2: { type: "bool", probability: 0.8 } } });
-	assert.match((await settle()).entries[1].content, /rubric items not met \(each needs p >= 0\.9\):\n- README\.md names the output\. \(p=0\.80\)/, "p=0.8 is not confident enough");
-	classifyReplies.push({ stopReason: "stop", answers: { item_1: { type: "bool", probability: 0.95 }, item_2: { type: "bool", probability: 0.9 } } });
-	assert.equal(await settle(), undefined, "every item at p >= 0.9 completes the goal");
+	assert.equal(await settle(), undefined, "passing check and complete verdict finish the goal");
 	assert.equal(branch.at(-1).data.status, "complete");
 	assert.match(lastNotice().message, /the check and the judge passed/);
-
-	const thresholdDir = join(project, "agent-threshold");
-	mkdirSync(thresholdDir);
-	process.env.PI_CODING_AGENT_DIR = thresholdDir;
-	writeFileSync(join(thresholdDir, "goal.json"), JSON.stringify({ passProbability: 0.95 }));
-	markUndone();
-	await run("start demo");
-	await run("status");
-	assert.match(lastNotice().message, /each rubric item needs p >= 0\.95/, "goal.json sets the threshold");
-	markDone();
-	classifyReplies.push({ stopReason: "stop", answers: { item_1: { type: "bool", probability: 0.99 }, item_2: { type: "bool", probability: 0.93 } } });
-	assert.match((await settle()).entries[1].content, /each needs p >= 0\.95[\s\S]*\(p=0\.93\)/, "p=0.93 misses a goal.json threshold of 0.95");
-	await run("stop");
-
-	markUndone();
-	writeFileSync(join(goalsDir, "lenient.md"), goalText.replace("publish: forbidden\n", "publish: forbidden\npass_probability: 0.75\n"));
-	await run("start lenient");
-	markDone();
-	classifyReplies.push({ stopReason: "stop", answers: { item_1: { type: "bool", probability: 0.95 }, item_2: { type: "bool", probability: 0.8 } } });
-	assert.equal(await settle(), undefined, "pass_probability in the goal file overrides goal.json");
-	assert.equal(branch.at(-1).data.status, "complete");
-	assert.equal(branch.at(-1).data.passProbability, 0.75);
-
-	writeFileSync(join(thresholdDir, "goal.json"), JSON.stringify({ passProbability: 2 }));
-	markUndone();
-	await run("start demo");
-	assert.match(lastNotice().message, /goal\.json: passProbability must be a number above 0 and at most 1/);
-	process.env.PI_CODING_AGENT_DIR = defaultAgentDir;
 
 	branch.push({ type: "custom", customType: "goal-state", data: { ...branch.at(-1).data, bases: undefined, base: "a".repeat(40) } });
 	await handlers.get("session_start")({ reason: "resume" }, ctx);
@@ -522,7 +497,7 @@ try {
 	writeFileSync(join(parent, "app", "main.txt"), "new\n");
 	writeFileSync(join(parent, "app", "done.txt"), "done\n");
 	assert.equal(await handlers.get("agent_before_settle")({ entries: [], outcome: "completed" }, parentCtx), undefined);
-	const evidence = classifyCalls.at(-1).context.state.evidence;
+	const evidence = reviews.at(-1).prompt;
 	assert.match(evidence, /--- a\/app\/main\.txt\n\+\+\+ b\/app\/main\.txt/, "a listed repository's diff is shown with its path");
 	assert.match(evidence, /### app\/done\.txt\ndone/, "new files in a listed repository are shown");
 	assert.match(evidence, /### lib\/\n\(a nested repository; its changes are shown only when the goal lists it under repos\)/, "an unlisted nested repository is named, not read as a deleted file");
