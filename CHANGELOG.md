@@ -1,3 +1,7 @@
+## 2026-12-21 - v0.18.8
+
+- goal v0.1.7: Stream the goal check and review agent to tail-able logs; kill the whole check process group on timeout or Escape
+
 ## 2026-12-21 - v0.18.7
 
 - goal v0.1.6: Only the evaluator stops a goal: remove goal_block; fix_verify lets the evaluator correct the check files, relocked and run next round
