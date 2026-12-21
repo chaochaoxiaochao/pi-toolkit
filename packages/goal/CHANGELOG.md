@@ -1,3 +1,7 @@
+## 2026-12-21 - v0.1.10
+
+- Show a green completion message below the worker's last reply and keep a green complete status in the footer
+
 ## 2026-12-21 - v0.1.9
 
 - Keep debugging separate from verified checks and let the evaluator diagnose script-reported timeouts without fixed check or review deadlines.
