@@ -36,6 +36,10 @@ Include nonempty `## Objective`, `## Done`, `## Off limits` and `## Report` sect
 
 Choose a chat model with Pi side-session and tool support using `provider/model`. Start checks model availability before running the initial check. Only a timeout triggers review at startup.
 
+For a directory goal, use `check: bash "$GOAL_DIR/check.sh"`. The working directory stays at the project root. `GOAL_DIR` points to a fresh copy of the locked goal directory. Resolve helpers relative to that path, not the project’s `.pi/goals/` directory. Keep only regular files and directories there; links and special files cannot be copied. Files listed in `protect` outside that directory are not copied.
+
+The exact legacy command `bash .pi/goals/<name>/check.sh` also runs from the copy. Other shell commands are not rewritten: replace hard-coded paths yourself. Lone `.md` goals have no copy.
+
 Goal sets no overall deadline for the check or evaluator. Provider request limits still apply. Put timeouts on steps that can hang in `check.sh`. Reserve exit 124 for a timeout and propagate it to the top-level command. For example, with GNU `timeout`:
 
 ```bash

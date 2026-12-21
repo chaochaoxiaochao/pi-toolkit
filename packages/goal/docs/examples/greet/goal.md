@@ -1,5 +1,5 @@
 ---
-check: bash .pi/goals/greet/check.sh
+check: bash "$GOAL_DIR/check.sh"
 publish: forbidden
 judge_model: openai/gpt-4.1
 judge_thinking: high

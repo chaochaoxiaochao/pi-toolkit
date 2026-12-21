@@ -1,5 +1,5 @@
 import { CONFIG_DIR_NAME, getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { runCheck as spawnCheck, type CheckResult } from "../src/check-runner.ts";
@@ -7,6 +7,7 @@ import { evaluate, findEvaluator, recentActivity } from "../src/evaluator.ts";
 import { fingerprint } from "../src/fingerprint.ts";
 import { GOAL_NAME, isThinkingLevel, JUDGE_MODEL, parseGoalFile, THINKING_LEVELS, type GoalFile, type ThinkingLevel } from "../src/goal-file.ts";
 import { collectEvidence, type EvidenceRepo } from "../src/judge.ts";
+import { copyGoal } from "../src/workspace.ts";
 
 const OUTPUT_TAIL_CHARS = 8000;
 const STATE_ENTRY = "goal-state";
@@ -58,6 +59,12 @@ export function parseCommand(args: string): Command {
 }
 
 const goalsDir = (cwd: string) => join(cwd, CONFIG_DIR_NAME, "goals");
+
+function checkSource(goal: GoalState) {
+	const dir = `${CONFIG_DIR_NAME}/goals/${goal.name}`;
+	const hash = goal.locked[dir];
+	return hash ? { dir, hash } : undefined;
+}
 
 // Outside the locked goal directory; each round overwrites them, so `tail -f` follows the current one.
 export const logPaths = (ctx: ExtensionContext, name: string) => {
@@ -144,6 +151,15 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 	const interview = readFileSync(new URL("../prompts/interview.md", import.meta.url), "utf8");
 	let state: GoalState | undefined;
 	let reportingBlock = false;
+	let workspace: string | undefined;
+	const discardWorkspace = () => {
+		const old = workspace;
+		workspace = undefined;
+		if (old) rmSync(old, { recursive: true, force: true });
+	};
+	const debugHint = () => workspace
+		? `\nDisposable debug copy: ${workspace}\nUse the newest debug copy for imports, execution and debugging, never the locked originals. Set GOAL_DIR to that path for your own commands. Pi checks a separate fresh copy. Keep your work outside both copies.`
+		: "";
 	let pending: string | undefined;
 	// The settle-time check and review run outside the chat, so the footer is the only sign they are running.
 	let phase: { label: string; since: number } | undefined;
@@ -167,7 +183,25 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 	const save = (ctx: ExtensionContext, next: GoalState) => {
 		state = next;
 		pi.appendEntry(STATE_ENTRY, next);
+		if (next.status !== "active") discardWorkspace();
 		showStatus(ctx);
+	};
+
+	const blockCopyError = (ctx: ExtensionContext, goal: GoalState, error: unknown) => {
+		const reason = `Could not prepare the check workspace: ${error instanceof Error ? error.message : String(error)}`;
+		save(ctx, { ...goal, status: "blocked", reason });
+		ctx.ui.notify(`${reason}\n${RESUME_HINT}`, "error");
+		return `Goal ${goal.name} is blocked. ${reason}\nStop and report without further tools. ${REPORT_HINT}`;
+	};
+
+	const refreshWorkspace = (ctx: ExtensionContext, goal: GoalState) => {
+		try {
+			discardWorkspace();
+			const source = checkSource(goal);
+			if (source) workspace = copyGoal(ctx.cwd, source, "debug");
+		} catch (error) {
+			return blockCopyError(ctx, goal, error);
+		}
 	};
 
 	const restore = (ctx: ExtensionContext) => {
@@ -178,6 +212,8 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 			if (entry.type === "custom" && entry.customType === STATE_ENTRY) state = entry.data as GoalState;
 		}
 		if (state && !state.bases) state = { ...state, bases: state.base ? { ".": state.base } : {} };
+		if (state?.status === "active") refreshWorkspace(ctx, state);
+		else discardWorkspace();
 		showStatus(ctx);
 	};
 
@@ -207,7 +243,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		return { goal, locked, dir: hasDir ? dir : undefined };
 	};
 
-	const runCheck = (ctx: ExtensionContext, name: string, check: string) => spawnCheck(check, ctx.cwd, logPaths(ctx, name).check, ctx.signal);
+	const runCheck = (ctx: ExtensionContext, goal: GoalState) => spawnCheck(goal.check, ctx.cwd, logPaths(ctx, goal.name).check, ctx.signal, checkSource(goal));
 
 	const during = async <T>(ctx: ExtensionContext, label: string, work: () => Promise<T>): Promise<T> => {
 		phase = { label, since: Date.now() };
@@ -266,7 +302,8 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 			const fixable = dir && goal.locked[dir] && (goal.checkFixes ?? 0) < MAX_CHECK_FIXES ? dir : undefined;
 			const prompt = [
 				`Goal ${goal.name} (publish: ${publish})`, body, `Rubric:\n${goal.judge}`,
-				`Check: ${goal.check}`, `Check status: ${check.status}`, `Exit: ${check.code}`, tail(check.stdout + "\n" + check.stderr),
+				`Check: ${goal.check}`, ...(dir ? [`GOAL_DIR is a fresh copy of ${dir}. Inspect the originals in ${dir}; any authorized fix_verify edits belong there.`] : []),
+				`Check status: ${check.status}`, `Exit: ${check.code}`, tail(check.stdout + "\n" + check.stderr),
 				`Recent worker activity:\n${recentActivity(ctx)}`, evidence,
 			].join("\n");
 			const verdict = await review(ctx, goal.judgeModel, prompt, check.status === "passed", goal.judgeThinking, fixable && resolve(root, fixable), logPaths(ctx, goal.name).review);
@@ -314,6 +351,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		if (!state) return "No goal in this session. Run /goal <task> to set one up.";
 		const lines = [`Goal ${state.name}: ${state.status}`, `check: ${state.check}`, `repos: ${Object.keys(state.bases).join(", ")}`];
 		if (state.lastCheck) lines.push(`last check: ${state.lastCheck}`);
+		if (workspace) lines.push(`debug copy: ${workspace}`);
 		lines.push(`judge: ${state.judgeModel}${state.judgeThinking ? ` (thinking: ${state.judgeThinking})` : ""}`);
 		if (state.status === "active") lines.push(`failures in a row: ${state.failures}/${state.maxFailures}`);
 		if (state.checkFixes) lines.push(`check corrections by the independent evaluator: ${state.checkFixes}/${MAX_CHECK_FIXES}`);
@@ -341,7 +379,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 			while (true) {
 				pending = `${name} · initial check: ${goal.check}`;
 				showStatus(ctx);
-				const result = await runCheck(ctx, name, goal.check);
+				const result = await runCheck(ctx, next);
 				if (result.status === "aborted" || ctx.signal?.aborted) return;
 				const changed = changedLock(ctx.cwd, next);
 				if (changed) throw new Error(`${changed} changed during the initial check`);
@@ -367,9 +405,10 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 				break;
 			}
 		}
+		if (refreshWorkspace(ctx, next)) return;
 		save(ctx, next);
 		ctx.ui.notify(`Goal ${name} ${previous ? "resumed with the original Git baseline" : "started"}. Failures: 0/${goal.maxFailures}.\nFollow each round with: tail -f ${logs.check} ${logs.review}`, "info");
-		pi.sendMessage({ customType: "goal-start", content: startMessage(name, goal, Object.keys(locked), Object.keys(bases)) + feedback, display: false }, { triggerTurn: true });
+		pi.sendMessage({ customType: "goal-start", content: startMessage(name, goal, Object.keys(locked), Object.keys(bases)) + feedback + debugHint(), display: false }, { triggerTurn: true });
 	};
 
 	// An active goal (after a failed model call, Escape, or session reload) continues with its current count and locks.
@@ -377,8 +416,9 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 	const resume = async (ctx: ExtensionContext) => {
 		if (state?.status !== "active" && state?.status !== "blocked") throw new Error("no active or blocked goal to resume");
 		if (state.status === "active") {
+			if (refreshWorkspace(ctx, state)) return;
 			ctx.ui.notify(`Continuing ${state.name}. Failures: ${state.failures}/${state.maxFailures}.`, "info");
-			pi.sendMessage({ customType: "goal-resume", content: `[Goal: ${state.name}] Continue working on the goal until both the check script and the independent evaluator pass. Follow the rules from the goal start.`, display: false }, { triggerTurn: true });
+			pi.sendMessage({ customType: "goal-resume", content: `[Goal: ${state.name}] Continue working on the goal until both the check script and the independent evaluator pass. Follow the rules from the goal start.${debugHint()}`, display: false }, { triggerTurn: true });
 			return;
 		}
 		await start(ctx, state.name, state);
@@ -392,8 +432,10 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 
 	pi.on("session_start", async (_event, ctx) => restore(ctx));
 	pi.on("session_tree", async (_event, ctx) => restore(ctx));
+	pi.on("session_shutdown", discardWorkspace);
 	pi.on("agent_settled", () => { reportingBlock = false; });
 	pi.on("before_agent_start", (event) => {
+		if (state?.status === "active" && workspace) return { systemPrompt: event.systemPrompt + debugHint() };
 		if (state?.status !== "blocked") return;
 		return { systemPrompt: `${event.systemPrompt}\n\nGoal ${state.name} is paused. ${REPORT_HINT} A clean Git working tree is not required to resume.` };
 	});
@@ -431,7 +473,14 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		const changed = changedLock(ctx.cwd, goal);
 		if (changed) return sendBack(blockForTamper(ctx, goal, changed));
 
-		const result = await during(ctx, "running check", () => runCheck(ctx, goal.name, goal.check));
+		let result: CheckResult;
+		try {
+			result = await during(ctx, "running check", () => runCheck(ctx, goal));
+		} catch (error) {
+			if (state !== goal || ctx.signal?.aborted) return;
+			reportingBlock = true;
+			return sendBack(blockCopyError(ctx, goal, error));
+		}
 		if (state !== goal || ctx.signal?.aborted) return;
 		const afterCheck = changedLock(ctx.cwd, goal);
 		if (afterCheck) return sendBack(blockForTamper(ctx, goal, afterCheck));
@@ -447,10 +496,15 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		const { verdict, reviewed } = review;
 		const reviewLog = `Independent evaluator log: ${logPaths(ctx, goal.name).review}`;
 		if (verdict.kind === "fixed") {
+			const copyError = refreshWorkspace(ctx, reviewed);
+			if (copyError) {
+				reportingBlock = true;
+				return sendBack(copyError);
+			}
 			save(ctx, reviewed);
 			const [summary] = verdict.reason.split("\n");
 			ctx.ui.notify(`Goal ${goal.name}: the independent evaluator corrected the check (${reviewed.checkFixes}/${MAX_CHECK_FIXES}): ${summary}`, "warning");
-			return sendBack(`Goal ${goal.name}: the independent evaluator found the check defective and corrected it (correction ${reviewed.checkFixes} of ${MAX_CHECK_FIXES}). This round is not counted as a failure.\n${verdict.reason}\n\n${reviewLog}\n\nKeep working on the goal; the next time you stop, Pi runs the corrected check. The check files stay locked.`);
+			return sendBack(`Goal ${goal.name}: the independent evaluator found the check defective and corrected it (correction ${reviewed.checkFixes} of ${MAX_CHECK_FIXES}). This round is not counted as a failure.\n${verdict.reason}\n\n${reviewLog}\n\nKeep working on the goal; the next time you stop, Pi runs the corrected check. The check files stay locked.${debugHint()}`);
 		}
 		if (verdict.kind === "broken") {
 			save(ctx, { ...reviewed, status: "blocked", reason: verdict.reason });

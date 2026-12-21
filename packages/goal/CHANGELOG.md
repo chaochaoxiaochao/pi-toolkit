@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Give the worker a disposable debug copy. Run the standard check in a fresh verified copy each time and keep evaluator corrections in the original goal directory.
 - Remove the fixed check and evaluator deadlines. Checks can report a timeout with exit 124 for independent review, including at startup.
 
 ## 2026-12-21 - v0.1.8

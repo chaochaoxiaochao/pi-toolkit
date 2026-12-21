@@ -134,8 +134,8 @@ try {
     authPath: join(agent, 'test-auth.json'), modelsPath: join(agent, 'models.json'), refreshOnCreate: false,
   });
   assert.ok(runtime.getModel(...goal.judgeModel.split('/')), 'Example model is absent from the offline Pi catalog');
-  assert.equal(goal.check, 'bash .pi/goals/greet/check.sh');
-  const check = () => spawnSync('bash', ['.pi/goals/greet/check.sh'], { cwd, encoding: 'utf8', timeout: 5000 });
+  assert.equal(goal.check, 'bash "$GOAL_DIR/check.sh"');
+  const check = () => spawnSync('bash', ['-c', goal.check], { cwd, env: { ...process.env, GOAL_DIR: goalDir }, encoding: 'utf8', timeout: 5000 });
   assert.equal(check().status, 1);
   writeFileSync(join(cwd, 'README.md'), 'Hello, world!\nHello, Blue Sky!\n');
   writeFileSync(join(cwd, 'greet.mjs'), 'console.log("Hello, world!");\n');

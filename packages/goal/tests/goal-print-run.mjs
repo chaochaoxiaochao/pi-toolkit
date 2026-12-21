@@ -33,7 +33,7 @@ Nothing else.
 What changed.
 `);
 	mkdirSync(join(project, ".pi/goals/stuck"), { recursive: true });
-	writeFileSync(join(project, ".pi/goals/stuck/check.sh"), "echo check >> stuck-runs.txt\ntest -f other.txt\n");
+	writeFileSync(join(project, ".pi/goals/stuck/check.sh"), 'echo check >> stuck-runs.txt\necho "$GOAL_DIR" >> copies.txt\ntouch "$(dirname "$0")/scratch"\ntest -f other.txt\n');
 	writeFileSync(join(project, ".pi/goals/stuck/goal.md"), readFileSync(join(project, ".pi/goals/demo/goal.md"), "utf8").replace(acceptance, ".pi/goals/stuck/check.sh"));
 	const git = (...args) => execFileSync("git", args, { cwd: project, stdio: "ignore" });
 	git("init", "-q");
@@ -74,13 +74,17 @@ What changed.
 	assert.equal(readFileSync(join(project, ".pi/goals/stuck/check.sh"), "utf8"), "echo check >> stuck-runs.txt\ntest -f done.txt\n", "the evaluator corrected the check");
 	assert.equal(readFileSync(join(project, ".pi/goals/stuck/goal.md"), "utf8"), stuckGoal, "the evaluator cannot change goal.md");
 	assert.equal(readFileSync(join(project, "stuck-runs.txt"), "utf8"), "check\ncheck\ncheck\n", "startup, the defective check, then the corrected check");
+	const copies = readFileSync(join(project, "copies.txt"), "utf8").trim().split("\n");
+	assert.equal(new Set(copies).size, 2);
+	assert.ok(copies.every((path) => path && !existsSync(path)), "each check copy is removed");
+	assert.equal(existsSync(join(project, ".pi/goals/stuck/scratch")), false, "the legacy command ran from the copy");
 	const stuck = readFileSync(stuckFile, "utf8").trim().split("\n").map((line) => JSON.parse(line));
 	const stuckStates = stuck.filter((entry) => entry.type === "custom" && entry.customType === "goal-state").map((entry) => [entry.data.status, entry.data.failures, entry.data.checkFixes ?? 0]);
 	assert.deepEqual(stuckStates, [["active", 0, 0], ["active", 0, 1], ["complete", 0, 1]], "a corrected check is not a worker failure");
 	assert.deepEqual(stuck.filter((entry) => entry.customType === "goal-verdict").map((entry) => entry.data.decision), ["fix_verify", "complete"]);
 	assert.match(stuck.find((entry) => entry.customType === "goal-check").content, /corrected it \(correction 1 of 2\)[\s\S]*now tests done\.txt/);
 	const logs = join(tmpdir(), "pi-goal", stuck[0].id, "stuck");
-	assert.match(readFileSync(join(logs, "check.log"), "utf8"), /^\$ bash \.pi\/goals\/stuck\/check\.sh\n[\s\S]*# exit 0: /, "the last round's check output stays in its log");
+	assert.match(readFileSync(join(logs, "check.log"), "utf8"), /^\$ bash "\$GOAL_DIR\/check\.sh"\n[\s\S]*# exit 0: /, "the last round's check output stays in its log");
 	assert.match(readFileSync(join(logs, "review.log"), "utf8"), /^# evaluator: [\s\S]*## Prompt\n[\s\S]*## Review\n[\s\S]*→ goal_verdict [\s\S]*## Verdict\n[\s\S]*"decision": "complete"/, "the review agent's work streams to its log");
 	rmSync(join(tmpdir(), "pi-goal", stuck[0].id), { recursive: true, force: true });
 

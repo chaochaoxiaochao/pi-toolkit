@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
@@ -161,6 +161,7 @@ try {
 	assert.match(messages[0].message.content, new RegExp(`${CONFIG_DIR_NAME}/goals/<name>/goal\\.md`));
 	assert.match(messages[0].message.content, /from the goal root; it must `cd` into a repository itself/);
 	assert.match(messages[0].message.content, /set a justified timeout.*exit 124/);
+	assert.match(messages[0].message.content, /check: bash "\$GOAL_DIR\/check\.sh"/);
 	assert.match(messages[0].message.content, /ignore the directory's contents \(`\.pi\/\*`\)/);
 	assert.match(messages[0].message.content, /Ask exactly these five questions/);
 	assert.match(messages[0].message.content, /these reviewers: `test\/judge-1`, and its thinking level \(omit it to use the Pi default\)\./, "the interview offers the reviewers that can run, not a fixed one");
@@ -456,7 +457,7 @@ try {
 	commitAll(join(parent, "lib"));
 	writeFileSync(join(parent, ".gitignore"), `app/\n${CONFIG_DIR_NAME}/\n`);
 	writeFileSync(join(nestedDir, "check.sh"), "test -f app/done.txt || { echo 'app/done.txt is missing'; exit 1; }\n");
-	const nestedGoal = goalText.replace(`check: bash ${acceptance}`, `check: bash ${nested}/check.sh`).replace(`protect:\n  - ${acceptance}\n`, "repos:\n  - .\n  - app/\n");
+	const nestedGoal = goalText.replace(`check: bash ${acceptance}`, 'check: bash "$GOAL_DIR/check.sh"').replace(`protect:\n  - ${acceptance}\n`, "repos:\n  - .\n  - app/\n");
 	writeFileSync(join(nestedDir, "goal.md"), nestedGoal.replace("  - app/\n", "  - missing\n"));
 	gitIn(parent, "init", "-q");
 	gitIn(parent, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "base");
@@ -485,6 +486,16 @@ try {
 
 	const settleIn = () => handlers.get("agent_before_settle")({ entries: [], outcome: "completed" }, parentCtx);
 	const nestedCheck = readFileSync(join(nestedDir, "check.sh"), "utf8");
+	const debugPath = (message) => {
+		const path = message.match(/Disposable debug copy: (.+)/)?.[1];
+		assert.ok(path && path.startsWith(join(tmpdir(), "pi-goal-debug-")));
+		return path;
+	};
+	const debug = debugPath(messages.at(-1).message.content);
+	assert.equal(readFileSync(join(debug, "check.sh"), "utf8"), nestedCheck);
+	writeFileSync(join(debug, "check.sh"), "exit 0\n");
+	writeFileSync(join(debug, "build.cache"), "not evidence");
+	assert.equal(await handlers.get("tool_result")({ content: [] }, parentCtx), undefined);
 	const toolCallIn = (toolName, input) => handlers.get("tool_call")({ toolName, input }, parentCtx);
 	for (const [toolName, input] of [
 		["write", { path: `${nested}/check.sh`, content: "exit 0" }],
@@ -498,6 +509,24 @@ try {
 
 	replies.push({ check: "test -f app/ready.txt || { echo 'app/ready.txt is missing'; exit 1; }\n" });
 	const fixed = await settleIn();
+	assert.equal(reviews.at(-1).passed, false, "a passing debug copy cannot satisfy the gate");
+	assert.match(reviews.at(-1).prompt, /app\/done.txt is missing/);
+	assert.equal(existsSync(debug), false);
+	const refreshed = debugPath(fixed.entries[0].content);
+	assert.equal(existsSync(join(refreshed, "build.cache")), false);
+	const corrected = readFileSync(join(nestedDir, "check.sh"), "utf8");
+	assert.match(corrected, /app\/ready\.txt/);
+	assert.equal(readFileSync(join(refreshed, "check.sh"), "utf8"), corrected);
+	await handlers.get("session_shutdown")({}, parentCtx);
+	assert.equal(existsSync(refreshed), false);
+	await handlers.get("session_start")({ reason: "resume" }, parentCtx);
+	const restored = debugPath(instructions().systemPrompt);
+	assert.equal(readFileSync(join(restored, "check.sh"), "utf8"), corrected, "session restore uses the corrected original");
+	await runIn("resume");
+	assert.equal(existsSync(restored), false);
+	const resumed = debugPath(messages.at(-1).message.content);
+	await runIn("status");
+	assert.ok(lastNotice().message.includes(`debug copy: ${resumed}`));
 	assert.equal(reviews.at(-1).fixable, realpathSync(nestedDir), "the independent evaluator may correct the files in the goal directory");
 	assert.match(fixed.entries[0].content, /corrected it \(correction 1 of 2\)\. This round is not counted as a failure\.\nfix_verify: check\.sh looked for the wrong file[\s\S]*the next time you stop, Pi runs the corrected check/);
 	assert.equal(branch.at(-1).data.status, "active");
@@ -508,6 +537,7 @@ try {
 	assert.match((await settleIn()).entries[0].content, /app\/ready\.txt is missing/, "the next round runs the corrected check");
 	replies.push("fix_verify");
 	assert.match((await settleIn()).entries[0].content, /found the check defective but did not correct it/, "fix_verify without a correction blocks the goal");
+	assert.equal(existsSync(resumed), false);
 	assert.equal(branch.at(-1).data.status, "blocked");
 	await handlers.get("agent_settled")({ aborted: false }, parentCtx);
 	writeFileSync(join(nestedDir, "check.sh"), nestedCheck);
@@ -577,6 +607,21 @@ try {
 	assert.equal(branch.at(-1).data.status, "blocked");
 	assert.equal(branch.at(-1).data.failures, 1);
 	assert.equal(branch.at(-1).data.lastCheck, "timed_out");
+	await runIn("stop");
+	symlinkSync(join(parent, "app", "main.txt"), join(nestedDir, "link"));
+	await runIn("start nested");
+	assert.match(lastNotice().message, /Only regular files and directories can be copied/);
+	assert.equal(branch.at(-1).data.status, "stopped", "never fall back to executing an original with links");
+	rmSync(join(nestedDir, "link"));
+	writeFileSync(script, "exit 1\n");
+	await runIn("start nested");
+	const beforeShutdown = debugPath(messages.at(-1).message.content);
+	await handlers.get("session_shutdown")({}, parentCtx);
+	writeFileSync(script, "exit 0\n");
+	await handlers.get("session_start")({ reason: "resume" }, parentCtx);
+	assert.equal(branch.at(-1).data.status, "blocked", "session restore must not accept a changed original");
+	assert.match(branch.at(-1).data.reason, /Copy does not match locked/);
+	assert.equal(existsSync(beforeShutdown), false);
 } finally {
 	if (originalAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
 	else process.env.PI_CODING_AGENT_DIR = originalAgentDir;

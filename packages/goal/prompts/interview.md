@@ -38,7 +38,7 @@ Pick a short name: lowercase letters, digits and hyphens. Each goal gets its own
 
 ```markdown
 ---
-check: <the check command, run with bash from the goal root, e.g. bash {{dir}}/<name>/check.sh>
+check: bash "$GOAL_DIR/check.sh"
 publish: allowed | forbidden
 repos:                   # only when it is not just the goal root
   - <each repository the task changes, relative to the goal root>
@@ -65,7 +65,9 @@ max_failures: 3          # only when the user wants another number
 
 The whole goal directory and every path under `protect` are locked while the goal runs, so the run cannot weaken its own check or rubric. The judge compares each listed repository against the commit it was at when the goal starts, so each must be a Git repository with a commit. If Git ignores `{{dir}}/`, change `.gitignore` so it can be committed: Git cannot re-include a path inside an ignored directory, so ignore the directory's contents (`{{configDir}}/*`) rather than the directory (`{{configDir}}/`), then add `!{{dir}}/`.
 
-Run the check once. It must fail now; if it passes, it does not test the task, so fix the test. A timeout alone does not demonstrate the expected failure. Show the failing output.
+Pi sets `GOAL_DIR` to a fresh copy for every check. Use `$GOAL_DIR` or the script's own directory for sibling files, not a hard-coded path into `{{dir}}`. The working directory is the project root. Keep the goal directory free of symlinks and special files.
+
+Before starting, test the draft once from a disposable copy of the goal directory with `GOAL_DIR` set to that copy. It must fail now; if it passes, it does not test the task, so fix the test. A timeout alone does not demonstrate the expected failure. Show the failing output.
 
 ## 4. Hand over
 

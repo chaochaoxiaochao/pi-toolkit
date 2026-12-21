@@ -35,7 +35,7 @@ pi update npm:@maxiaochao/pi-goal
 
 Enter `/goal Document the greeting command` in a Git repository. Review the five answers and the proposed check before starting.
 
-When the independent evaluator sends work back, `[goal-check]` includes the path to `review.log`. Use `/goal status` to find both logs.
+When the independent evaluator sends work back, `[goal-check]` includes the path to `review.log`. Use `/goal status` to find both logs and the disposable debug copy. Standard checks run from separate fresh copies; the evaluator corrects the original files.
 
 Goal has no overall check or review deadline. Set timeouts in the check script and return 124 so the evaluator can diagnose the timed-out step.
 

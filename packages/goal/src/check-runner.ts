@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
-import { createWriteStream, mkdirSync } from "node:fs";
+import { createWriteStream, mkdirSync, rmSync } from "node:fs";
 import { constants } from "node:os";
 import { dirname } from "node:path";
+import { copyGoal, type CheckSource } from "./workspace.ts";
 
 export interface CheckResult {
 	status: "passed" | "failed" | "timed_out" | "aborted";
@@ -16,12 +17,25 @@ const FORCE_KILL_MS = 5000;
 const DRAIN_MS = 2000;
 
 // Streams output to `log` as it arrives, so `tail -f` follows a long check; keeps only the end in memory.
-export function runCheck(check: string, cwd: string, log: string, signal?: AbortSignal): Promise<CheckResult> {
+export async function runCheck(check: string, cwd: string, log: string, signal?: AbortSignal, source?: CheckSource): Promise<CheckResult> {
+	if (!source) return execute(check, cwd, log, signal);
+	const copy = copyGoal(cwd, source, "run");
+	try {
+		// Support the original interview template without rewriting arbitrary shell commands.
+		const command = check === `bash ${source.dir}/check.sh` ? 'bash "$GOAL_DIR/check.sh"' : check;
+		return await execute(command, cwd, log, signal, copy);
+	} finally {
+		rmSync(copy, { recursive: true, force: true });
+	}
+}
+
+function execute(check: string, cwd: string, log: string, signal?: AbortSignal, copy?: string): Promise<CheckResult> {
 	mkdirSync(dirname(log), { recursive: true });
 	const file = createWriteStream(log);
 	file.write(`$ ${check}\n# cwd: ${cwd}\n# started: ${new Date().toISOString()}\n`);
 	const group = process.platform !== "win32";
-	const child = spawn("bash", ["-c", check], { cwd, detached: group, stdio: ["ignore", "pipe", "pipe"] });
+	const env = copy ? { ...process.env, GOAL_DIR: copy } : process.env;
+	const child = spawn("bash", ["-c", check], { cwd, env, detached: group, stdio: ["ignore", "pipe", "pipe"] });
 	let stdout = "";
 	let stderr = "";
 	let killed = false;

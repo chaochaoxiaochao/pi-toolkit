@@ -554,7 +554,7 @@ async function recordGoal() {
     writeFileSync(join(projectDir, "greet.mjs"), `console.log("Hello");\n`);
     writeFileSync(join(projectDir, ".pi/goals/greet/check.sh"), `out=$(node greet.mjs); [ "$out" = "Hello, Pi!" ] || { echo "expected 'Hello, Pi!', got '$out'"; exit 1; }\n`);
     writeFileSync(join(projectDir, ".pi/goals/greet/goal.md"), [
-      "---", "check: bash .pi/goals/greet/check.sh", "publish: forbidden",
+      "---", 'check: bash "$GOAL_DIR/check.sh"', "publish: forbidden",
       "judge: |", "  - greet.mjs stays a one-line script.", "judge_model: demo/gpt-5.4-codex", "---",
       "## Objective", "Make greet.mjs print `Hello, Pi!`.", "",
       "## Done", "- `node greet.mjs` prints exactly `Hello, Pi!`", "",
