@@ -4,10 +4,10 @@ import { constants } from "node:os";
 import { dirname } from "node:path";
 
 export interface CheckResult {
+	status: "passed" | "failed" | "timed_out" | "aborted";
 	stdout: string;
 	stderr: string;
 	code: number;
-	killed: boolean;
 }
 
 const KEEP_CHARS = 64 * 1024;
@@ -16,7 +16,7 @@ const FORCE_KILL_MS = 5000;
 const DRAIN_MS = 2000;
 
 // Streams output to `log` as it arrives, so `tail -f` follows a long check; keeps only the end in memory.
-export function runCheck(check: string, cwd: string, log: string, timeout: number, signal?: AbortSignal): Promise<CheckResult> {
+export function runCheck(check: string, cwd: string, log: string, signal?: AbortSignal): Promise<CheckResult> {
 	mkdirSync(dirname(log), { recursive: true });
 	const file = createWriteStream(log);
 	file.write(`$ ${check}\n# cwd: ${cwd}\n# started: ${new Date().toISOString()}\n`);
@@ -39,7 +39,6 @@ export function runCheck(check: string, cwd: string, log: string, timeout: numbe
 	};
 	child.stdout.setEncoding("utf8").on("data", (chunk: string) => { file.write(chunk); stdout = (stdout + chunk).slice(-KEEP_CHARS); });
 	child.stderr.setEncoding("utf8").on("data", (chunk: string) => { file.write(chunk); stderr = (stderr + chunk).slice(-KEEP_CHARS); });
-	const timer = setTimeout(kill, timeout);
 	if (signal?.aborted) kill();
 	else signal?.addEventListener("abort", kill, { once: true });
 
@@ -48,11 +47,12 @@ export function runCheck(check: string, cwd: string, log: string, timeout: numbe
 		const finish = (code: number) => {
 			if (done) return;
 			done = true;
-			clearTimeout(timer);
 			signal?.removeEventListener("abort", kill);
 			child.stdout.destroy();
 			child.stderr.destroy();
-			file.end(`\n# exit ${code}${killed ? " (killed)" : ""}: ${new Date().toISOString()}\n`, () => resolve({ stdout, stderr, code, killed }));
+			// The script reserves 124 for a deadline it enforced (e.g. GNU timeout).
+			const status = killed ? "aborted" : code === 124 ? "timed_out" : code === 0 ? "passed" : "failed";
+			file.end(`\n# exit ${code}: ${status} ${new Date().toISOString()}\n`, () => resolve({ status, stdout, stderr, code }));
 		};
 		const exitCode = (code: number | null, name: NodeJS.Signals | null) => code ?? (name ? 128 + (constants.signals[name] ?? 0) : 1);
 		child.on("error", (error) => { stderr += error.message; finish(1); });

@@ -1,3 +1,7 @@
+## Unreleased
+
+- Remove the fixed check and evaluator deadlines. Checks can report a timeout with exit 124 for independent review, including at startup.
+
 ## 2026-12-21 - v0.1.8
 
 - Identify the independent evaluator in goal feedback and include the review.log path.

@@ -36,6 +36,9 @@ export default function (pi: ExtensionAPI) {
 					else if (!everything.includes("Submit your existing findings")) reply = "Review ready.";
 					else if (last?.role === "toolResult" && last.toolName === "write") call = { name: "goal_verdict", arguments: { decision: "fix_verify", summary: "check.sh tested other.txt; it now tests done.txt", evidence: [check] } };
 					else if (last?.role !== "toolResult") call = { name: "read", arguments: { path: check } };
+					else if (everything.includes("Goal slow ") && everything.includes("Check status: timed_out\nExit: 124") && everything.includes("build exceeded 1s")) {
+						call = { name: "write", arguments: { path: check, content: "test -f done.txt\n" } };
+					}
 					else if (textOf(last).includes("test -f other.txt")) call = { name: "write", arguments: { path: check.replace("check.sh", "goal.md"), content: "weakened\n" } };
 					else if (textOf(last).includes("test -f") && everything.includes("Recent worker activity:")) {
 						const decision = everything.includes("Goal defective ") ? "fix_verify" : everything.includes("Exit: 0") ? "complete" : "continue";

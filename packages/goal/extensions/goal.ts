@@ -8,8 +8,6 @@ import { fingerprint } from "../src/fingerprint.ts";
 import { GOAL_NAME, isThinkingLevel, JUDGE_MODEL, parseGoalFile, THINKING_LEVELS, type GoalFile, type ThinkingLevel } from "../src/goal-file.ts";
 import { collectEvidence, type EvidenceRepo } from "../src/judge.ts";
 
-// A project gate such as a full test suite plus a first-time dependency install.
-export const CHECK_TIMEOUT_MS = 30 * 60 * 1000;
 const OUTPUT_TAIL_CHARS = 8000;
 const STATE_ENTRY = "goal-state";
 const STATUS_KEY = "goal";
@@ -25,6 +23,8 @@ type GoalStatus = "active" | "complete" | "blocked" | "stopped";
 export interface GoalState {
 	name: string;
 	status: GoalStatus;
+	lastCheck?: CheckResult["status"];
+	retryInitialCheck?: boolean;
 	check: string;
 	judge: string;
 	judgeModel: string;
@@ -207,7 +207,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		return { goal, locked, dir: hasDir ? dir : undefined };
 	};
 
-	const runCheck = (ctx: ExtensionContext, name: string, check: string) => spawnCheck(check, ctx.cwd, logPaths(ctx, name).check, CHECK_TIMEOUT_MS, ctx.signal);
+	const runCheck = (ctx: ExtensionContext, name: string, check: string) => spawnCheck(check, ctx.cwd, logPaths(ctx, name).check, ctx.signal);
 
 	const during = async <T>(ctx: ExtensionContext, label: string, work: () => Promise<T>): Promise<T> => {
 		phase = { label, since: Date.now() };
@@ -266,10 +266,10 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 			const fixable = dir && goal.locked[dir] && (goal.checkFixes ?? 0) < MAX_CHECK_FIXES ? dir : undefined;
 			const prompt = [
 				`Goal ${goal.name} (publish: ${publish})`, body, `Rubric:\n${goal.judge}`,
-				`Check: ${goal.check}`, `Exit: ${check.code} (killed: ${check.killed})`, tail(check.stdout + "\n" + check.stderr),
+				`Check: ${goal.check}`, `Check status: ${check.status}`, `Exit: ${check.code}`, tail(check.stdout + "\n" + check.stderr),
 				`Recent worker activity:\n${recentActivity(ctx)}`, evidence,
 			].join("\n");
-			const verdict = await review(ctx, goal.judgeModel, prompt, check.code === 0 && !check.killed, goal.judgeThinking, fixable && resolve(root, fixable), logPaths(ctx, goal.name).review);
+			const verdict = await review(ctx, goal.judgeModel, prompt, check.status === "passed", goal.judgeThinking, fixable && resolve(root, fixable), logPaths(ctx, goal.name).review);
 			pi.appendEntry("goal-verdict", verdict);
 			const reason = [verdict.decision + ": " + verdict.summary, ...verdict.evidence, verdict.next_action].filter(Boolean).join("\n");
 			if (verdict.decision === "fix_verify") {
@@ -285,6 +285,21 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		}
 	};
 
+	const reviewCheck = async (ctx: ExtensionContext, goal: GoalState, result: CheckResult) => {
+		const before = state;
+		if (result.status === "timed_out") ctx.ui.notify(`Check timed_out (exit 124). Independent evaluator log: ${logPaths(ctx, goal.name).review}`, "warning");
+		const verdict = await during(ctx, result.status === "timed_out" ? "reviewing (check timed_out)" : "reviewing", () => runJudge(ctx, goal, result));
+		if (state !== before || ctx.signal?.aborted || verdict.kind === "aborted") return;
+		const reviewed = { ...goal, lastCheck: result.status };
+		if (verdict.kind === "fixed") {
+			reviewed.locked = { ...goal.locked, [verdict.dir]: fingerprint(ctx.cwd, verdict.dir) };
+			reviewed.checkFixes = (goal.checkFixes ?? 0) + 1;
+		}
+		const changed = changedLock(ctx.cwd, reviewed);
+		if (changed) return { reviewed, verdict: { kind: "broken" as const, reason: `${changed} changed during the run` } };
+		return { reviewed, verdict };
+	};
+
 	const requireNoGoal = () => {
 		if (state?.status === "blocked") {
 			throw new Error(`Goal ${state.name} is paused. ${RESUME_HINT} Use /goal stop only to abandon this run.`);
@@ -298,6 +313,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		if (pending) return `Goal ${pending}`;
 		if (!state) return "No goal in this session. Run /goal <task> to set one up.";
 		const lines = [`Goal ${state.name}: ${state.status}`, `check: ${state.check}`, `repos: ${Object.keys(state.bases).join(", ")}`];
+		if (state.lastCheck) lines.push(`last check: ${state.lastCheck}`);
 		lines.push(`judge: ${state.judgeModel}${state.judgeThinking ? ` (thinking: ${state.judgeThinking})` : ""}`);
 		if (state.status === "active") lines.push(`failures in a row: ${state.failures}/${state.maxFailures}`);
 		if (state.checkFixes) lines.push(`check corrections by the independent evaluator: ${state.checkFixes}/${MAX_CHECK_FIXES}`);
@@ -309,27 +325,51 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		return lines.join("\n");
 	};
 
-	const activate = (ctx: ExtensionContext, name: string, goal: GoalFile, locked: Record<string, string>, bases: Record<string, string>) => {
-		const resumed = state?.status === "blocked";
-		save(ctx, { name, status: "active", check: goal.check, judge: goal.judge, judgeModel: goal.judgeModel, judgeThinking: goal.judgeThinking ?? readGoalConfig().judgeThinking, bases, failures: 0, maxFailures: goal.maxFailures, locked });
-		const logs = logPaths(ctx, name);
-		ctx.ui.notify(`Goal ${name} ${resumed ? "resumed with the original Git baseline" : "started"}. Failures: 0/${goal.maxFailures}.\nFollow each round with: tail -f ${logs.check} ${logs.review}`, "info");
-		pi.sendMessage({ customType: "goal-start", content: startMessage(name, goal, Object.keys(locked), Object.keys(bases)), display: false }, { triggerTurn: true });
-	};
-
-	const start = async (ctx: ExtensionContext, name: string) => {
-		requireNoGoal();
+	const start = async (ctx: ExtensionContext, name: string, previous?: GoalState) => {
+		if (!previous) requireNoGoal();
 		const { goal, locked } = readGoal(ctx, name);
 		findEvaluator(ctx, goal.judgeModel);
 		const bases = await headCommits(ctx, goal.repos);
-		await warnUncommittable(ctx, Object.keys(locked));
-		pending = `${name} · initial check: ${goal.check}`;
-		showStatus(ctx);
-		ctx.ui.notify(`Starting ${name}: checking whether the goal is already met. This can take up to ${CHECK_TIMEOUT_MS / 60000} minutes. No action needed. Output: ${logPaths(ctx, name).check}`, "info");
-		const result = await runCheck(ctx, name, goal.check);
-		if (result.killed) throw new Error(`the check did not finish within ${CHECK_TIMEOUT_MS / 60000} minutes; fix it before starting`);
-		if (result.code === 0) throw new Error("the check already passes. Review the goal and check before starting a new run.");
-		activate(ctx, name, goal, locked, bases);
+		if (previous) for (const repo of Object.keys(bases)) bases[repo] = previous.bases[repo] ?? bases[repo];
+		let next: GoalState = { name, status: "active", check: goal.check, judge: goal.judge, judgeModel: goal.judgeModel, judgeThinking: goal.judgeThinking ?? readGoalConfig().judgeThinking, bases, failures: 0, maxFailures: goal.maxFailures, locked };
+		const logs = logPaths(ctx, name);
+		let feedback = "";
+		if (!previous || previous.retryInitialCheck) {
+			await warnUncommittable(ctx, Object.keys(locked));
+			ctx.ui.notify(`Starting ${name}: checking whether the goal is already met. Output: ${logs.check}`, "info");
+			// Only a timeout needs diagnosis before the worker starts. Recheck a corrected probe.
+			while (true) {
+				pending = `${name} · initial check: ${goal.check}`;
+				showStatus(ctx);
+				const result = await runCheck(ctx, name, goal.check);
+				if (result.status === "aborted" || ctx.signal?.aborted) return;
+				const changed = changedLock(ctx.cwd, next);
+				if (changed) throw new Error(`${changed} changed during the initial check`);
+				if (result.status === "passed") {
+					if (previous) save(ctx, { ...next, status: "stopped", lastCheck: "passed", reason: "the check already passes" });
+					throw new Error("the check already passes. Review the goal and check before starting a new run.");
+				}
+				next.lastCheck = result.status;
+				if (result.status !== "timed_out") break;
+				pending = `${name} · initial check timed_out · reviewing`;
+				showStatus(ctx);
+				const review = await reviewCheck(ctx, next, result);
+				if (!review) return;
+				const { verdict, reviewed } = review;
+				next = reviewed;
+				if (verdict.kind === "broken") {
+					save(ctx, { ...next, status: "blocked", retryInitialCheck: true, reason: verdict.reason });
+					ctx.ui.notify(`Goal ${name} is blocked: ${verdict.reason}\n${RESUME_HINT}`, "error");
+					return;
+				}
+				if (verdict.kind === "fixed") continue;
+				feedback = `\n\nInitial check timed_out (exit 124). Independent evaluator:\n${verdict.reason}`;
+				break;
+			}
+		}
+		save(ctx, next);
+		ctx.ui.notify(`Goal ${name} ${previous ? "resumed with the original Git baseline" : "started"}. Failures: 0/${goal.maxFailures}.\nFollow each round with: tail -f ${logs.check} ${logs.review}`, "info");
+		pi.sendMessage({ customType: "goal-start", content: startMessage(name, goal, Object.keys(locked), Object.keys(bases)) + feedback, display: false }, { triggerTurn: true });
 	};
 
 	// An active goal (after a failed model call, Escape, or session reload) continues with its current count and locks.
@@ -341,11 +381,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 			pi.sendMessage({ customType: "goal-resume", content: `[Goal: ${state.name}] Continue working on the goal until both the check script and the independent evaluator pass. Follow the rules from the goal start.`, display: false }, { triggerTurn: true });
 			return;
 		}
-		const { goal, locked } = readGoal(ctx, state.name);
-		const current = await headCommits(ctx, goal.repos);
-		const bases = Object.fromEntries(Object.entries(current).map(([label, head]) => [label, state!.bases[label] ?? head]));
-		findEvaluator(ctx, goal.judgeModel);
-		activate(ctx, state.name, goal, locked, bases);
+		await start(ctx, state.name, state);
 	};
 
 	const blockForTamper = (ctx: ExtensionContext, goal: GoalState, changed: string) => {
@@ -400,19 +436,15 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		const afterCheck = changedLock(ctx.cwd, goal);
 		if (afterCheck) return sendBack(blockForTamper(ctx, goal, afterCheck));
 		let failure = "";
-		if (result.code !== 0 || result.killed) {
-			const outcome = result.killed ? `did not finish within ${CHECK_TIMEOUT_MS / 60000} minutes` : `exited ${result.code}`;
-			failure = `the check script failed: \`${goal.check}\` ${outcome}.`;
+		if (result.status !== "passed") {
+			failure = result.status === "timed_out"
+				? `the check script timed_out: \`${goal.check}\` exited 124.`
+				: `the check script failed: \`${goal.check}\` exited ${result.code}.`;
 			failure += `\n\n${tail(`${result.stdout}\n${result.stderr}`.trim())}\n\nFull output: ${logPaths(ctx, goal.name).check}`;
 		}
-		const verdict = await during(ctx, "reviewing", () => runJudge(ctx, goal, result));
-		if (state !== goal || ctx.signal?.aborted) return;
-		const reviewed = verdict.kind === "fixed"
-			? { ...goal, locked: { ...goal.locked, [verdict.dir]: fingerprint(ctx.cwd, verdict.dir) }, checkFixes: (goal.checkFixes ?? 0) + 1 }
-			: goal;
-		const afterReview = changedLock(ctx.cwd, reviewed);
-		if (afterReview) return sendBack(blockForTamper(ctx, reviewed, afterReview));
-		if (verdict.kind === "aborted") return;
+		const review = await reviewCheck(ctx, goal, result);
+		if (!review) return;
+		const { verdict, reviewed } = review;
 		const reviewLog = `Independent evaluator log: ${logPaths(ctx, goal.name).review}`;
 		if (verdict.kind === "fixed") {
 			save(ctx, reviewed);
@@ -421,7 +453,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 			return sendBack(`Goal ${goal.name}: the independent evaluator found the check defective and corrected it (correction ${reviewed.checkFixes} of ${MAX_CHECK_FIXES}). This round is not counted as a failure.\n${verdict.reason}\n\n${reviewLog}\n\nKeep working on the goal; the next time you stop, Pi runs the corrected check. The check files stay locked.`);
 		}
 		if (verdict.kind === "broken") {
-			save(ctx, { ...goal, status: "blocked", reason: verdict.reason });
+			save(ctx, { ...reviewed, status: "blocked", reason: verdict.reason });
 			ctx.ui.notify(`Goal ${goal.name} is blocked: ${verdict.reason}\n${RESUME_HINT}`, "error");
 			reportingBlock = true;
 			return sendBack(`Goal ${goal.name} is blocked.\nReason: ${failure || "the check script passed, but"} ${verdict.reason}.\n\n${reviewLog}\n\nThis is outside your reach; stop working and report without further tools, following the goal's Report section. ${REPORT_HINT}`);
@@ -429,7 +461,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		if (!verdict.pass) failure = `${failure || "the check script passed, but the independent evaluator rejected the change against the rubric."}\n\n${verdict.reason}\n\n${reviewLog}`;
 
 		if (!failure) {
-			save(ctx, { ...goal, status: "complete" });
+			save(ctx, { ...reviewed, status: "complete" });
 			ctx.ui.notify(`Goal ${goal.name} is complete: the check script and the independent evaluator passed.`, "info");
 			return;
 		}
@@ -438,11 +470,11 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		const [summary, ...detail] = failure.split("\n\n");
 		const details = detail.length ? `\n\n${detail.join("\n\n")}` : "";
 		if (failures >= goal.maxFailures) {
-			save(ctx, { ...goal, status: "blocked", failures, reason: `not done after ${goal.maxFailures} tries in a row` });
+			save(ctx, { ...reviewed, status: "blocked", failures, reason: `not done after ${goal.maxFailures} tries in a row` });
 			ctx.ui.notify(`Goal ${goal.name} paused (${failures}/${goal.maxFailures}). ${RESUME_HINT}\nLast reason: ${summary}`, "warning");
 			return sendBack(`Goal ${goal.name} is blocked: it is still not done after ${goal.maxFailures} tries in a row.\nLast reason: ${summary}${details}\n\nStop working on the goal and report what blocks you, following the goal's Report section. ${REPORT_HINT}`);
 		}
-		save(ctx, { ...goal, failures });
+		save(ctx, { ...reviewed, failures });
 		ctx.ui.notify(`Goal ${goal.name} is not done (failure ${failures} of ${goal.maxFailures}): ${summary}`, "warning");
 		return sendBack(`Goal ${goal.name} is not done (failure ${failures} of ${goal.maxFailures} in a row).\nReason: ${summary}${details}\n\nKeep working until both the check script and the independent evaluator pass. Nobody will answer questions; follow the rules from the goal start.`);
 	});
@@ -493,7 +525,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 					if (configured) findEvaluator(ctx, configured);
 					const models = configured ? [configured] : ctx.modelRegistry.getAvailable().map((model) => `${model.provider}/${model.id}`);
 					if (!models.length) throw new Error("No chat model is available for review. Log in to a provider with tool support.");
-					const content = interview.replaceAll("{{task}}", command.task).replaceAll("{{dir}}", `${CONFIG_DIR_NAME}/goals`).replaceAll("{{configDir}}", CONFIG_DIR_NAME).replaceAll("{{checkMinutes}}", String(CHECK_TIMEOUT_MS / 60000)).replaceAll("{{judges}}", models.map((id) => `\`${id}\``).join(", ")).replaceAll("{{thinking}}", judgeThinking ?? "omit it to use the Pi default");
+					const content = interview.replaceAll("{{task}}", command.task).replaceAll("{{dir}}", `${CONFIG_DIR_NAME}/goals`).replaceAll("{{configDir}}", CONFIG_DIR_NAME).replaceAll("{{judges}}", models.map((id) => `\`${id}\``).join(", ")).replaceAll("{{thinking}}", judgeThinking ?? "omit it to use the Pi default");
 					pi.sendMessage({ customType: "goal-interview", content, display: true }, { triggerTurn: true });
 				}
 				// Print and JSON modes exit when the handler returns, which would abort the run it started.

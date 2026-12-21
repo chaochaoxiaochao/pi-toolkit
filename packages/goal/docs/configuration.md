@@ -21,7 +21,7 @@ Put [goal.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/
 
 | Field | Rule |
 |---|---|
-| `check` | Required Bash command. Exit 0 means success. The time limit is 30 minutes. Use an explicit `cd` if needed. |
+| `check` | Required Bash command. Exit 0 passes, 124 reports `timed_out`, other nonzero codes fail. Use an explicit `cd` if needed. |
 | `publish` | Required: `allowed` or `forbidden`. This is an instruction, not an OS permission check. |
 | `judge` | Required multiline string, one criterion per line. |
 | `judge_model` | Required `provider/model`; does not follow a change to the worker model. |
@@ -34,8 +34,18 @@ Include nonempty `## Objective`, `## Done`, `## Off limits` and `## Report` sect
 
 ## Evaluator
 
-Choose a chat model with Pi side-session and tool support using `provider/model`. Start checks model availability before running the initial check. That initial check establishes that work remains; it does not trigger a review.
+Choose a chat model with Pi side-session and tool support using `provider/model`. Start checks model availability before running the initial check. Only a timeout triggers review at startup.
+
+Goal sets no overall deadline for the check or evaluator. Provider request limits still apply. Put timeouts on steps that can hang in `check.sh`. Reserve exit 124 for a timeout and propagate it to the top-level command. For example, with GNU `timeout`:
+
+```bash
+timeout 120s ./wait-for-service || {
+  rc=$?
+  if [ "$rc" -eq 124 ]; then echo "wait-for-service exceeded 120s" >&2; fi
+  exit "$rc"
+}
+```
 
 After each work round, a fresh Pi session receives the objective, rubric, Git changes, check result and recent worker activity (last 8,000 characters each for output and activity). It can read files under the goal root, including ignored files. Use a trusted provider and keep sensitive data out of the workspace and logs. The reviewer cannot run shell commands. It can write only inside the goal directory, never `goal.md`, and only while check corrections remain.
 
-Only `goal_verdict` counts. `complete` requires a passing check. `continue` returns evidence to the worker. `fix_verify` requires corrected check files: Pi locks them again, sends the worker back without counting a failure, and runs the corrected check next round, at most twice per start or resume. `blocked` pauses the goal for the user. One missing verdict gets one reminder. A second omission, a provider error or a five-minute review timeout blocks the goal. The session stores accepted verdicts with their attempt IDs.
+Only `goal_verdict` counts. `complete` requires a passing check. `continue` returns evidence to the worker. `fix_verify` requires corrected check files: Pi locks them again without counting a failure and runs the corrected check next round (immediately at startup), at most twice per start or resume. `blocked` pauses the goal for the user. One missing verdict gets one reminder. A second omission or a provider error blocks the goal. The session stores accepted verdicts with their attempt IDs.

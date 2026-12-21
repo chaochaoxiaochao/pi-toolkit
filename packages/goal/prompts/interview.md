@@ -23,7 +23,9 @@ Ask exactly these five questions, in one round, numbered Q1 to Q5. Add no other 
 ```
 
 1. **Objective.** What the task must achieve, in one paragraph.
-2. **Done.** List the acceptance items, one line each, and the check command that tests them. The check is a command that exits 0 only when every item holds, for example a new acceptance test followed by the project's own test command. Pi runs it with bash from the goal root and stops it after {{checkMinutes}} minutes; it must `cd` into a repository itself when the project's commands need that. State the `repos` you found. Draft the acceptance test now and show its assertions; the user answers only whether the items are right. Then the judge rubric: put items a command cannot test there, such as documentation quality; when every item is tested by the check, recommend one item that sums up the objective. Recommend a model with tool support from these reviewers: {{judges}}, and its thinking level ({{thinking}}). Explain that after each check, successful or not, an independent read-only agent reviews the goal, recent worker activity, check output and changes. It may read files under the goal root. Say how many failed tries in a row end the run (default 3).
+2. **Done.** List the acceptance items, one line each, and the check command that tests them. The check is a command that exits 0 only when every item holds, for example a new acceptance test followed by the project's own test command. Pi runs it with bash from the goal root; it must `cd` into a repository itself when the project's commands need that. State the `repos` you found. Draft the acceptance test now and show its assertions; the user answers only whether the items are right. Then the judge rubric: put items a command cannot test there, such as documentation quality; when every item is tested by the check, recommend one item that sums up the objective. Recommend a model with tool support from these reviewers: {{judges}}, and its thinking level ({{thinking}}). Explain that an independent evaluator reviews completed checks and timeouts and may correct defective check files, not the criteria. It may read files under the goal root. Say how many failed tries in a row end the run (default 3).
+
+   Pi imposes no overall deadline. When writing `check.sh`, set a justified timeout for each step that can hang, using the project's tools. Show these budgets with the check. On timeout print the step, budget and last progress to stderr and exit 124 from the top-level script. Reserve 124 for timeouts; propagate other failures separately. Never replace a performance requirement with a longer harness timeout.
 3. **Off limits.** Paths, behaviour or commands the run must not touch beyond what `AGENTS.md` already forbids.
 4. **Publishing.** Whether the run may publish or release. Recommend `allowed` unless the project forbids it.
 5. **Report.** What the final report must contain. Recommend: commits, commands run with their exit codes, unfinished parts, and assumptions made.
@@ -63,7 +65,7 @@ max_failures: 3          # only when the user wants another number
 
 The whole goal directory and every path under `protect` are locked while the goal runs, so the run cannot weaken its own check or rubric. The judge compares each listed repository against the commit it was at when the goal starts, so each must be a Git repository with a commit. If Git ignores `{{dir}}/`, change `.gitignore` so it can be committed: Git cannot re-include a path inside an ignored directory, so ignore the directory's contents (`{{configDir}}/*`) rather than the directory (`{{configDir}}/`), then add `!{{dir}}/`.
 
-Run the check once. It must fail now; if it passes, it does not test the task, so fix the test. Show the failing output.
+Run the check once. It must fail now; if it passes, it does not test the task, so fix the test. A timeout alone does not demonstrate the expected failure. Show the failing output.
 
 ## 4. Hand over
 

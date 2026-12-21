@@ -21,7 +21,9 @@ These two commands are enough for the supplied files. To design a different goal
 
 It runs in the foreground by default. For a background run, start Pi in another terminal or Herdr pane with the command as its first message: `pi "/goal start <name>"`. In print mode (`-p`) the command waits until the goal settles.
 
-**After a pause**, fix the cause and use `/goal resume`. For a blocked goal, `/goal start <same-name>` does the same: reload the files, reset the failure count, keep existing Git baselines and skip the initial check. Do not stop first. `/goal stop` ends the run; a subsequent start records new baselines. A fresh start can spend up to 30 minutes checking whether the goal is already met. Use `/goal status` to see progress. The worker receives the full instructions without printing them in the terminal.
+**After a pause**, fix the cause and use `/goal resume`. For a blocked goal, `/goal start <same-name>` does the same: reload the files, reset the failure count and keep existing Git baselines. Only an interrupted initial check needs to run again. Do not stop first. `/goal stop` ends the run; a subsequent start records new baselines.
+
+**Timeouts.** `/goal status` shows `last check: timed_out` after the script exits 124. This is a check result, not a verdict. The evaluator can send an implementation stall back to the worker, correct a faulty check or justify a longer wait, or block if the cause is unclear. A performance requirement still applies. Without a script deadline a hung command may wait indefinitely; inspect `check.log` and interrupt if necessary.
 
 **Watching a round.** The check and the evaluator run outside the chat; the footer shows which one is running and for how long. Both stream to logs, which `/goal start`, `/goal resume` and `/goal status` print:
 

@@ -118,16 +118,18 @@ try {
 	{
 		const log = join(mkdtempSync(join(tmpdir(), "pi-goal-runner-")), "nested", "check.log");
 		const started = Date.now();
-		const running = runCheck("echo first; sleep 30 & sleep 30", tmpdir(), log, 60_000, AbortSignal.timeout(1500));
+		const running = runCheck("echo first; sleep 30 & sleep 30", tmpdir(), log, AbortSignal.timeout(1500));
 		await new Promise((resolve) => setTimeout(resolve, 700));
 		assert.match(readFileSync(log, "utf8"), /first\n/, "output reaches the log while the check runs");
 		const stopped = await running;
-		assert.equal(stopped.killed, true);
+		assert.equal(stopped.status, "aborted");
 		assert.notEqual(stopped.code, 0, "a killed check never reads as success");
 		assert.ok(Date.now() - started < 6000, "aborting kills the whole process group, background jobs included");
-		const timedOut = await runCheck("sleep 30", tmpdir(), log, 300);
-		assert.equal(timedOut.killed, true);
-		assert.match(readFileSync(log, "utf8"), /# exit \d+ \(killed\)/);
+		const timedOut = await runCheck("echo 'device: 1s' >&2; exit 124", tmpdir(), log);
+		assert.equal(timedOut.status, "timed_out");
+		assert.match(readFileSync(log, "utf8"), /# exit 124: timed_out/);
+		assert.equal((await runCheck("echo timeout; exit 1", tmpdir(), log)).status, "failed");
+		rmSync(dirname(dirname(log)), { recursive: true, force: true });
 	}
 
 	assert.deepEqual(parseCommand("start a b"), { kind: "interview", task: "start a b" }, "start with more than one word is a task");
@@ -157,7 +159,8 @@ try {
 	assert.deepEqual(messages[0].options, { triggerTurn: true });
 	assert.match(messages[0].message.content, /> 把 X 改成 Y/);
 	assert.match(messages[0].message.content, new RegExp(`${CONFIG_DIR_NAME}/goals/<name>/goal\\.md`));
-	assert.match(messages[0].message.content, /from the goal root and stops it after 30 minutes; it must `cd` into a repository itself/);
+	assert.match(messages[0].message.content, /from the goal root; it must `cd` into a repository itself/);
+	assert.match(messages[0].message.content, /set a justified timeout.*exit 124/);
 	assert.match(messages[0].message.content, /ignore the directory's contents \(`\.pi\/\*`\)/);
 	assert.match(messages[0].message.content, /Ask exactly these five questions/);
 	assert.match(messages[0].message.content, /these reviewers: `test\/judge-1`, and its thinking level \(omit it to use the Pi default\)\./, "the interview offers the reviewers that can run, not a fixed one");
@@ -545,6 +548,35 @@ try {
 	writeFileSync(join(nestedDir, "extra.sh"), "exit 0\n");
 	const added = await handlers.get("tool_result")({ content: [{ type: "text", text: "ran" }] }, parentCtx);
 	assert.match(added.content[1].text, new RegExp(`${nested} changed during the run`), "a file added to the goal directory blocks the goal");
+	await runIn("stop");
+	rmSync(join(nestedDir, "extra.sh"));
+	const script = join(nestedDir, "check.sh");
+	writeFileSync(script, "echo 'build exceeded 10s' >&2; exit 124\n");
+	replies.push("blocked");
+	await runIn("start nested");
+	assert.equal(branch.at(-1).data.status, "blocked");
+	assert.equal(branch.at(-1).data.lastCheck, "timed_out");
+	assert.equal(reviews.at(-1).passed, false);
+	assert.match(reviews.at(-1).prompt, /Check status: timed_out\nExit: 124[\s\S]*build exceeded 10s/);
+	await runIn("status");
+	assert.match(lastNotice().message, /last check: timed_out/);
+	replies.push({ check: "exit 1\n" });
+	await runIn("resume");
+	assert.equal(branch.at(-1).data.lastCheck, "failed", "resume reruns the corrected initial check before starting");
+	assert.equal(branch.at(-1).data.checkFixes, 1);
+	assert.equal(branch.at(-1).data.failures, 0);
+	await runIn("stop");
+	writeFileSync(script, "exit 124\n");
+	replies.push("continue", "continue", "blocked");
+	await runIn("start nested");
+	assert.match(messages.at(-1).message.content, /Initial check timed_out.*Independent evaluator/);
+	assert.equal(branch.at(-1).data.failures, 0, "the startup probe does not charge the worker");
+	assert.match((await settleIn()).entries[0].content, /timed_out:[^\n]+exited 124/);
+	assert.equal(branch.at(-1).data.failures, 1, "continue counts the implementation failure, not the timeout itself");
+	await settleIn();
+	assert.equal(branch.at(-1).data.status, "blocked");
+	assert.equal(branch.at(-1).data.failures, 1);
+	assert.equal(branch.at(-1).data.lastCheck, "timed_out");
 } finally {
 	if (originalAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
 	else process.env.PI_CODING_AGENT_DIR = originalAgentDir;

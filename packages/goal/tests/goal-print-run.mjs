@@ -84,6 +84,20 @@ What changed.
 	assert.match(readFileSync(join(logs, "review.log"), "utf8"), /^# evaluator: [\s\S]*## Prompt\n[\s\S]*## Review\n[\s\S]*→ goal_verdict [\s\S]*## Verdict\n[\s\S]*"decision": "complete"/, "the review agent's work streams to its log");
 	rmSync(join(tmpdir(), "pi-goal", stuck[0].id), { recursive: true, force: true });
 
+	const slow = join(project, ".pi/goals/slow");
+	mkdirSync(slow);
+	writeFileSync(join(slow, "goal.md"), stuckGoal.replace(".pi/goals/stuck/", ".pi/goals/slow/"));
+	writeFileSync(join(slow, "check.sh"), "test -f started || { touch started; exit 1; }\necho 'build exceeded 1s' >&2\nexit 124\n");
+	const slowFile = join(project, "slow.jsonl");
+	runPi(slowFile, "/goal start slow");
+	const slowEntries = readFileSync(slowFile, "utf8").trim().split("\n").map(JSON.parse);
+	const slowStates = slowEntries.filter((entry) => entry.customType === "goal-state").map((entry) => entry.data);
+	assert.deepEqual(slowStates.map(({ status, lastCheck, failures }) => [status, lastCheck, failures]), [
+		["active", "failed", 0], ["active", "timed_out", 0], ["complete", "passed", 0],
+	], "the evaluator corrects a timed-out check without a worker failure, then Pi verifies it");
+	assert.equal(slowStates[1].checkFixes, 1);
+	assert.deepEqual(slowEntries.filter((entry) => entry.customType === "goal-verdict").map((entry) => entry.data.decision), ["fix_verify", "complete"]);
+
 	const template = readFileSync(join(project, ".pi/goals/demo/goal.md"), "utf8")
 		.replace(acceptance, ".pi/goals/review/check.sh");
 	mkdirSync(join(project, ".pi/goals/review"));

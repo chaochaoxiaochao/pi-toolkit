@@ -37,6 +37,8 @@ pi update npm:@maxiaochao/pi-goal
 
 独立评审退回任务时，`[goal-check]` 会附上 `review.log` 路径。用 `/goal status` 可查看检查和评审两份日志的路径。
 
+Goal 不限制检查或评审的总时长。在检查脚本中给可能卡住的步骤设置超时，超时后返回 124，由独立评审排查原因。
+
 [用法与排错](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/usage.zh-CN.md) · [配置参考](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/configuration.zh-CN.md) · [配置示例](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/examples/personal-setup/goal.json) · [goal.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/examples/greet/goal.md) · [check.sh](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/examples/greet/check.sh)
 
 ## 测试

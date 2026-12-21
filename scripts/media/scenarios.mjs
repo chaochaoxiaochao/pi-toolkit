@@ -624,6 +624,7 @@ async function recordGoal() {
         await s.type("/goal status", { chunkSize: 3, delayMs: 70 });
         await s.key("\r", 250);
         await s.waitFor("Goal greet: complete");
+        await s.waitFor("last check: passed");
         await s.hold(1800);
         await s.type("/goal start docs", { chunkSize: 3, delayMs: 70 });
         await s.key("\r", 250);
