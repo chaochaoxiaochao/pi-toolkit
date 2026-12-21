@@ -26,7 +26,7 @@ Public guidance reviewed during planning consistently favors concise, executable
 
 ## Open Decisions
 
-- Proposed standalone repository: `/home/maxiaochao/subject/github/agents-md-eval` (name can be changed before implementation).
+- Proposed standalone repository: `agents-md-eval` (name can be changed before implementation).
 - Proposed treatment arms: `none` and `installed` only. `none` runs with `--no-context-files`; `installed` directly loads the real current `~/.pi/agent/AGENTS.md`. The evaluator records the installed-file hash for every matrix and never copies or modifies the file.
 - Proposed workload: 12-20 realistic engineering tasks, with multi-file feature development as the primary workload and small field edits retained only as smoke controls.
 - Proposed execution: isolated Git fixtures, fixed model, repeated trials, deterministic hidden tests, trajectory evidence, and optional Herdr panes for independent live runs or orchestration experiments.

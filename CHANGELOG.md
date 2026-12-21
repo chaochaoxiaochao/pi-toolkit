@@ -269,7 +269,7 @@
 
 ## 2026-11-24 - v0.15.7
 
-- claude-cage v0.1.1: Diagram the host and guest architecture, explain pinned adapter upgrades, and remove the pdlog listing from the toolkit README without changing the skill.
+- claude-cage v0.1.1: Diagram the host and guest architecture and explain pinned adapter upgrades.
 
 ## 2026-11-24 - v0.15.6
 
@@ -786,7 +786,7 @@
 
 ## 2026-09-22 - v0.6.1
 
-- bundle the pdlog skill for decompressing .pdlog logs (with bundled ppmd binary)
+- maintenance release
 
 ## 2026-09-22 - v0.6.0
 

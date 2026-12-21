@@ -43,7 +43,7 @@
 
 ## 2026-11-24 - v0.1.1
 
-- Diagram the host and guest architecture, explain pinned adapter upgrades, and remove the pdlog listing from the toolkit README without changing the skill.
+- Diagram the host and guest architecture and explain pinned adapter upgrades.
 
 ## 2026-11-24 - v0.1.0
 

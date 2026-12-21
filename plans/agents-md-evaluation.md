@@ -11,7 +11,7 @@
 
 “当前实际用处”默认指实际安装版。pilot 不混入源码候选版；报告只记录两者 hash 和差异，后续若需要再单独做第三条件。
 
-固定模型：`pudu-openai-proxy/gpt-5.6-luna:high`。
+固定模型：`<provider>/<model>:high`。
 
 公开方法依据：
 
@@ -40,7 +40,7 @@
 --no-themes
 --no-approve
 --tools read,bash,edit,write,grep,find,ls
---model pudu-openai-proxy/gpt-5.6-luna:high
+--model <provider>/<model>:high
 ```
 
 每个 trial 在 `/tmp` 下创建独立 Git fixture，不能位于 `pi-toolkit` 父目录，避免意外加载仓库根 `AGENTS.md`。条件顺序交错，并随机决定每对任务先跑 `none` 还是 `installed`，降低模型服务时间漂移造成的偏差。
@@ -121,7 +121,7 @@ pilot 每题每条件一次，只验证 harness 和发现大差异，不做统�
 ## Steps
 
 - [x] 只评估全局规则，不评估项目根规则，不使用 Git 历史任务。
-- [x] 固定模型为 `pudu-openai-proxy/gpt-5.6-luna:high`。
+- [x] 固定模型为 `<provider>/<model>:high`。
 - [x] 明确主范围为需求完整、应直接执行的编码任务。
 - [x] 核对源码版与实际安装版 hash；确认存在 `Output Format Preference` 漂移。
 - [x] 完成公开体系调研并确定轻量 paired A/B 方法。
