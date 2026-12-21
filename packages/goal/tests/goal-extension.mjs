@@ -58,10 +58,13 @@ const messages = [];
 const branch = [];
 const notifications = [];
 const statuses = new Map();
+const renderers = new Map();
+const plainTheme = { fg: (_color, text) => text, bold: (text) => text };
 const seenStatuses = [];
 const pi = {
 	on(name, handler) { handlers.set(name, handler); },
 	registerCommand(name, definition) { commands.set(name, definition); },
+	registerMessageRenderer(customType, renderer) { renderers.set(customType, renderer); },
 	registerTool(definition) { throw new Error(`unexpected tool ${definition.name}`); },
 	appendEntry(customType, data) { branch.push({ type: "custom", customType, data: structuredClone(data) }); },
 	sendMessage(message, options) { messages.push({ message, options }); },
@@ -83,6 +86,7 @@ const ctx = {
 		find(provider, id) { return knownModels[`${provider}/${id}`]; },
 	},
 	ui: {
+		theme: plainTheme,
 		notify(message, level) { notifications.push({ message, level }); },
 		setStatus(key, value) {
 			if (value === undefined) statuses.delete(key); else statuses.set(key, value);
@@ -93,6 +97,15 @@ const ctx = {
 	async waitForIdle() {},
 };
 const lastNotice = () => notifications.at(-1);
+// Completion settles without another turn, leaving a verdict message below the worker's last reply.
+const assertComplete = (result, name) => {
+	assert.equal(result.continue, undefined, "a complete goal lets Pi settle");
+	const done = result.entries.at(-1);
+	assert.equal(done.customType, "goal-complete");
+	assert.equal(done.display, true);
+	assert.match(done.content, new RegExp(`^✅ Goal ${name} is complete\nCheck: Pi ran \`[^\n]+\` after the last reply above: exit 0, passed\.\nIndependent evaluator: complete: Independent review\nLogs: [^\n]+check\.log · [^\n]+review\.log$`));
+	assert.equal(renderers.get("goal-complete")(done, { outputPad: 1 }, plainTheme).text, done.content);
+};
 
 registerGoal(pi, async (ctx, name, prompt, passed, thinking, fixable, log) => {
 	reviews.push({ name, prompt, passed, thinking, fixable, log });
@@ -321,10 +334,12 @@ try {
 	assert.equal(branch.at(-1).data.failures, 1);
 
 	markDone();
-	assert.equal(await settle(), undefined, "a passing check lets Pi settle");
+	const completed = await settle();
+	assertComplete(completed, "demo");
+	assert.equal(completed.entries[0].content, "keep me", "earlier entries are kept");
 	assert.equal(branch.at(-1).data.status, "complete");
 	assert.match(lastNotice().message, /Goal demo is complete/);
-	assert.equal(statuses.has("goal"), false);
+	assert.equal(statuses.get("goal"), "✅ demo complete", "the footer keeps showing the finished goal");
 	await run("resume");
 	assert.match(lastNotice().message, /no active or blocked goal to resume/);
 
@@ -432,7 +447,7 @@ try {
 	await run("status");
 	assert.match(lastNotice().message, /judge: test\/judge-1 \(thinking: low\)\n/);
 	await run("resume");
-	assert.equal(await settle(), undefined, "passing check and complete verdict finish the goal");
+	assertComplete(await settle(), "demo");
 	assert.equal(branch.at(-1).data.status, "complete");
 	rmSync(join(defaultAgentDir, "goal.json"));
 	assert.match(lastNotice().message, /the check script and the independent evaluator passed/);
@@ -564,7 +579,7 @@ try {
 
 	writeFileSync(join(parent, "app", "main.txt"), "new\n");
 	writeFileSync(join(parent, "app", "done.txt"), "done\n");
-	assert.equal(await settleIn(), undefined);
+	assertComplete(await settleIn(), "nested");
 	const evidence = reviews.at(-1).prompt;
 	assert.match(evidence, /--- a\/app\/main\.txt\n\+\+\+ b\/app\/main\.txt/, "a listed repository's diff is shown with its path");
 	assert.match(evidence, /### app\/done\.txt\ndone/, "new files in a listed repository are shown");

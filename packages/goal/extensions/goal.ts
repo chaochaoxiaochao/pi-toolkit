@@ -1,4 +1,5 @@
 import { CONFIG_DIR_NAME, getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { Text } from "@earendil-works/pi-tui";
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -12,6 +13,7 @@ import { copyGoal } from "../src/workspace.ts";
 const OUTPUT_TAIL_CHARS = 8000;
 const STATE_ENTRY = "goal-state";
 const STATUS_KEY = "goal";
+const COMPLETE_MESSAGE = "goal-complete";
 export const MAX_CHECK_FIXES = 2;
 const RESUME_HINT = "After fixing the cause, run /goal resume to keep the original Git baseline.";
 const REPORT_HINT = "Tell the user to run /goal resume after the fix. Do not recommend stopping or starting a new run.";
@@ -176,6 +178,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 			: state?.status === "active" && phase ? `🎯 ${state.name} · ${phase.label} ${elapsed(phase.since)} · failures ${state.failures}/${state.maxFailures}`
 			: state?.status === "active" ? `🎯 ${state.name} · failures ${state.failures}/${state.maxFailures}`
 			: state?.status === "blocked" ? `🎯 ${state.name} blocked · /goal resume`
+			: state?.status === "complete" ? ctx.ui.theme.fg("success", `✅ ${state.name} complete`)
 			: undefined;
 		ctx.ui.setStatus(STATUS_KEY, text);
 	};
@@ -430,6 +433,12 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		return `Goal ${goal.name} is blocked: ${changed} changed during the run, and it decides whether the goal is done. Stop working on the goal and report what changed it and why, following the goal's Report section. ${REPORT_HINT}`;
 	};
 
+	// The worker's last reply was written before this check ran, so the verdict must stand out below it.
+	pi.registerMessageRenderer(COMPLETE_MESSAGE, (message, { outputPad }, theme) => {
+		const [title = "", ...rest] = String(message.content).split("\n");
+		return new Text([theme.fg("success", theme.bold(title)), ...rest.map((line) => theme.fg("muted", line))].join("\n"), outputPad, 0);
+	});
+
 	pi.on("session_start", async (_event, ctx) => restore(ctx));
 	pi.on("session_tree", async (_event, ctx) => restore(ctx));
 	pi.on("session_shutdown", discardWorkspace);
@@ -517,7 +526,17 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		if (!failure) {
 			save(ctx, { ...reviewed, status: "complete" });
 			ctx.ui.notify(`Goal ${goal.name} is complete: the check script and the independent evaluator passed.`, "info");
-			return;
+			// Print mode outputs the last message, which must stay the worker's reply.
+			if (!ctx.hasUI) return;
+			const [summary] = verdict.reason.split("\n");
+			const logs = logPaths(ctx, goal.name);
+			const content = [
+				`✅ Goal ${goal.name} is complete`,
+				`Check: Pi ran \`${goal.check}\` after the last reply above: exit 0, passed.`,
+				`Independent evaluator: ${summary}`,
+				`Logs: ${logs.check} · ${logs.review}`,
+			].join("\n");
+			return { entries: [...event.entries, { type: "custom_message" as const, customType: COMPLETE_MESSAGE, content, display: true }] };
 		}
 
 		const failures = goal.failures + 1;
