@@ -786,7 +786,7 @@
 
 ## 2026-09-22 - v0.6.1
 
-- bundle the pdlog skill for decompressing Pudu .pdlog logs (with bundled ppmd binary)
+- bundle the pdlog skill for decompressing .pdlog logs (with bundled ppmd binary)
 
 ## 2026-09-22 - v0.6.0
 
