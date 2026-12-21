@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-21 - v0.1.7
 
+- Reconnect default agy provider on next turn after manual agy-pool account switch
 - Reconnect the default `agy` provider on the next turn after a manual account switch (`~/.gemini/pi-agy-generation`), without resuming or forking the old account's native session.
 
 ## 2026-12-16 - v0.1.6

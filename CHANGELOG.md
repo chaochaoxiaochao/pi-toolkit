@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-21 - v0.18.12
 
+- acp v0.1.7: Reconnect default agy provider on next turn after manual agy-pool account switch
 - Add optional `pi-agy-account-pool` for manual Linux AGY account switching and next-turn session reconnection in `pi-acp`.
 
 ## 2026-12-21 - v0.18.11
