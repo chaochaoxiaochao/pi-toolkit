@@ -1,3 +1,7 @@
+## 2026-12-21 - v0.18.5
+
+- herdr-subagents v0.14.9: Herdr Subagents report protocol moved to the shared toolkit core; usage and configuration guides
+
 ## 2026-12-21 - v0.18.4
 
 - goal v0.1.4: Goal evaluator thinking level via judge_thinking and judgeThinking

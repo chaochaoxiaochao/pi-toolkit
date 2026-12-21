@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-21 - v0.14.9
 
+- Herdr Subagents report protocol moved to the shared toolkit core; usage and configuration guides
 - Share terminal report publication and the single durable reminder with Goal. The Herdr report format, commands and cancellation behavior are unchanged.
 
 ## 2026-12-15 - v0.14.8
