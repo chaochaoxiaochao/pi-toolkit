@@ -151,11 +151,19 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 	let state: GoalState | undefined;
 	let reportingBlock = false;
 	let pending: string | undefined;
+	// The settle-time check and review run outside the chat, so the footer is the only sign they are running.
+	let phase: { label: string; since: number } | undefined;
 	let cwd = process.cwd();
+
+	const elapsed = (since: number) => {
+		const seconds = Math.floor((Date.now() - since) / 1000);
+		return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+	};
 
 	const showStatus = (ctx: ExtensionContext) => {
 		if (!ctx.hasUI) return;
 		const text = pending ? `🎯 ${pending}`
+			: state?.status === "active" && phase ? `🎯 ${state.name} · ${phase.label} ${elapsed(phase.since)} · failures ${state.failures}/${state.maxFailures}`
 			: state?.status === "active" ? `🎯 ${state.name} · failures ${state.failures}/${state.maxFailures}`
 			: state?.status === "blocked" ? `🎯 ${state.name} blocked · /goal resume`
 			: undefined;
@@ -221,6 +229,20 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 	};
 
 	const runCheck = (ctx: ExtensionContext, check: string) => pi.exec("bash", ["-c", check], { cwd: ctx.cwd, timeout: CHECK_TIMEOUT_MS });
+
+	const during = async <T>(ctx: ExtensionContext, label: string, work: () => Promise<T>): Promise<T> => {
+		phase = { label, since: Date.now() };
+		showStatus(ctx);
+		const timer = setInterval(() => showStatus(ctx), 1000);
+		timer.unref?.();
+		try {
+			return await work();
+		} finally {
+			clearInterval(timer);
+			phase = undefined;
+			showStatus(ctx);
+		}
+	};
 
 	const git = async (dir: string, ...args: string[]) => {
 		const result = await pi.exec("git", args, { cwd: dir });
@@ -292,6 +314,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		const lines = [`Goal ${state.name}: ${state.status}`, `check: ${state.check}`, `repos: ${Object.keys(state.bases).join(", ")}`];
 		lines.push(`judge: ${state.judgeModel}`);
 		if (state.status === "active") lines.push(`failures in a row: ${state.failures}/${state.maxFailures}`);
+		if (state.status === "active" && phase) lines.push(`now: ${phase.label} (${elapsed(phase.since)})`);
 		if (state.reason) lines.push(`reason: ${state.reason}`);
 		if (state.status === "blocked") lines.push(RESUME_HINT);
 		return lines.join("\n");
@@ -410,7 +433,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		const changed = changedLock(ctx.cwd, goal);
 		if (changed) return sendBack(blockForTamper(ctx, goal, changed));
 
-		const result = await runCheck(ctx, goal.check);
+		const result = await during(ctx, "running check", () => runCheck(ctx, goal.check));
 		if (state !== goal || ctx.signal?.aborted) return;
 		const afterCheck = changedLock(ctx.cwd, goal);
 		if (afterCheck) return sendBack(blockForTamper(ctx, goal, afterCheck));
@@ -420,7 +443,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 			failure = `the check script failed: \`${goal.check}\` ${outcome}.`;
 			failure += `\n\n${tail(`${result.stdout}\n${result.stderr}`.trim())}`;
 		}
-		const verdict = await runJudge(ctx, goal, result);
+		const verdict = await during(ctx, "reviewing", () => runJudge(ctx, goal, result));
 		if (state !== goal || ctx.signal?.aborted) return;
 		const afterReview = changedLock(ctx.cwd, goal);
 		if (afterReview) return sendBack(blockForTamper(ctx, goal, afterReview));

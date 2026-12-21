@@ -57,6 +57,7 @@ const messages = [];
 const branch = [];
 const notifications = [];
 const statuses = new Map();
+const seenStatuses = [];
 const tools = new Map();
 let activeTools = ["read", "bash", "write"];
 let allowBlockTool = true;
@@ -72,6 +73,7 @@ const pi = {
 	appendEntry(customType, data) { branch.push({ type: "custom", customType, data: structuredClone(data) }); },
 	sendMessage(message, options) { messages.push({ message, options }); },
 	async exec(command, args, options) {
+		if (command === "bash") seenStatuses.push(statuses.get("goal"));
 		const result = spawnSync(command, args, { cwd: options.cwd, encoding: "utf8" });
 		return { code: result.status, stdout: result.stdout, stderr: result.stderr, killed: false };
 	},
@@ -98,6 +100,7 @@ const lastNotice = () => notifications.at(-1);
 
 registerGoal(pi, async (ctx, name, prompt, passed) => {
 	reviews.push({ name, prompt, passed });
+	seenStatuses.push(statuses.get("goal"));
 	const reply = replies.shift();
 	if (reply instanceof Error) throw reply;
 	if (reply === "abort") {
@@ -239,7 +242,10 @@ try {
 	assert.equal(await toolCall("bash", { command: `cat ${acceptance}` }), undefined, "reading a locked file is allowed");
 	assert.equal(await toolCall("write", { path: "src/done.ts", content: "x" }), undefined, "other files stay writable");
 
+	seenStatuses.length = 0;
 	const first = await settle();
+	assert.match(seenStatuses[0], /^🎯 demo · running check 0:0\d · failures 0\/3$/, "the footer shows the check while it runs");
+	assert.match(seenStatuses.at(-1), /^🎯 demo · reviewing 0:0\d · failures 0\/3$/, "the footer shows the review while it runs");
 	assert.equal(reviews.at(-1).passed, false, "failed checks are reviewed too");
 	assert.match(reviews.at(-1).prompt, /Exit: 1[\s\S]*done\.txt is missing/);
 	assert.equal(first.continue, true);
