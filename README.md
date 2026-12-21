@@ -10,6 +10,15 @@
 
 Extend [Pi](https://pi.dev) with background tasks, independent goal reviews, multi-agent panes and Git worktrees. Install the [full toolkit](#full-toolkit) or [pick individual packages](#standalone-packages) for just the features you need. [Three integrations](#optional-integrations) are always separate.
 
+![pi-toolkit overview](docs/screenshot.png)
+
+<details>
+<summary>Watch 5-chapter overview demo (GIF)</summary>
+
+![pi-toolkit 5-chapter overview demo](docs/demo.gif)
+
+</details>
+
 ## Full toolkit
 
 Requires **Pi 1.3.0+**. One install gives you all [seven packages below](#standalone-packages), [workflow skills](#featured-skills), and the following toolkit-only features:
@@ -93,15 +102,6 @@ Enter these commands in Pi after installing the corresponding features. The last
 
 - **Background shells:** click `1 shell` in the bottom footer or press `Alt+J` to inspect output and stop jobs (`x` to cancel).
 - **Codex editing:** switch to a Codex model (`gpt-5.6-*`) and watch the bottom-left footer change from `editor: edit` to `editor: apply_patch`.
-
-![pi-toolkit overview](docs/screenshot.png)
-
-<details>
-<summary>Watch 5-chapter overview demo (GIF)</summary>
-
-![pi-toolkit 5-chapter overview demo](docs/demo.gif)
-
-</details>
 
 ## Configuration
 

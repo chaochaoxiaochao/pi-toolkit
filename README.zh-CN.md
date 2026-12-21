@@ -10,6 +10,15 @@
 
 给 [Pi](https://pi.dev) 增加后台任务、独立验收、分屏协作和 Git 工作树等能力。可以[全量安装](#全量安装)，也可以[只装需要的功能](#按需安装)。[三个外部集成](#独立选装)始终单独安装。
 
+![pi-toolkit 全家桶总览](docs/screenshot.png)
+
+<details>
+<summary>查看 5 章节总览演示（GIF）</summary>
+
+![pi-toolkit 5 章节总览演示](docs/demo.gif)
+
+</details>
+
 ## 全量安装
 
 需要 **Pi 1.3.0 或更新版本**。一条命令安装下方的 [7 个子包](#按需安装)、[常用技能](#常用技能)，以及这些主包独有的功能：
@@ -93,15 +102,6 @@ pi update npm:@maxiaochao/pi-goal
 
 - **后台 Shell：** 点击最底栏 `1 shell` 计数或按 `Alt+J` 打开面板查看实时输出与日志（按 `x` 终止任务）。
 - **Codex 编辑路由：** 切换到 Codex 模型（`gpt-5.6-*`）时，左下角状态自动由 `editor: edit` 切为 `editor: apply_patch`。
-
-![pi-toolkit 全家桶总览](docs/screenshot.png)
-
-<details>
-<summary>查看 5 章节总览演示（GIF）</summary>
-
-![pi-toolkit 5 章节总览演示](docs/demo.gif)
-
-</details>
 
 ## 常用配置
 
