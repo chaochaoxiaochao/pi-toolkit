@@ -19,7 +19,7 @@
   },
   "peerDependencies": { "@earendil-works/pi-coding-agent": "*" },
   "scripts": {
-    "test": "python3 -I tests/test.py",
+    "test": "python3 -I tests/test.py && node --experimental-strip-types tests/completions.mjs",
     "load-test": "bash tests/isolated.sh node tests/load.mjs"
   },
   "publishConfig": { "access": "public" }
