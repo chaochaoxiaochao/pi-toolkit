@@ -77,3 +77,24 @@ test("running output is a consistent snapshot and does not flush incomplete UTF-
 		assert.equal(f.tasks.output(job.id).capture_complete, false);
 	} finally { await f.close(); }
 });
+
+test("new-output reads stay bounded, line-aligned and UTF-8 safe", async () => {
+	const f = fixture();
+	try {
+		const job = f.tasks.start({ command: "stream" }, f.root);
+		const read = () => f.tasks.outputForModel(job.id);
+		const bytes = Buffer.from("完成");
+		f.calls[0].onData(Buffer.concat([Buffer.from("one\n"), bytes.subarray(0, 4)]));
+		assert.equal(read().output, "one\n完");
+		f.calls[0].onData(bytes.subarray(4));
+		assert.equal(read().output, "完成", "the unfinished line is shown again, whole");
+		f.calls[0].onData(Buffer.from(`\n${"中文🙂\n".repeat(20000)}`));
+		const large = read();
+		assert.equal(large.truncated, true);
+		assert.ok(Buffer.byteLength(large.output) <= 8192 && large.output.split("\n").length <= 101);
+		assert.doesNotMatch(large.output, /\uFFFD/);
+		assert.match(large.text, /earlier part omitted/);
+		assert.equal(read().output, "");
+		assert.match(f.tasks.output(job.id).output, /中文🙂/, "the panel read is independent of model reads");
+	} finally { await f.close(); }
+});

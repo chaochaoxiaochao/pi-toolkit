@@ -53,6 +53,7 @@ interface Task {
 	done: Promise<void>;
 	stop?: Exclude<TaskStatus, "running" | "succeeded">;
 	captureLost: boolean;
+	lastOutputAt: number;
 }
 export interface TaskList {
 	tasks: TaskSnapshot[];
@@ -136,7 +137,7 @@ export class BackgroundTasks {
 				started_at: this.clock.now(), timeout, elapsed_seconds: 0, log_path: log.path,
 				bytes: 0, capture_complete: false,
 			},
-			log, done: Promise.resolve(), captureLost: false,
+			log, done: Promise.resolve(), captureLost: false, lastOutputAt: this.clock.now(),
 		};
 		// This path is synchronous: reserve the slot before any execution can await.
 		this.tasks.set(id, task);
@@ -184,8 +185,25 @@ export class BackgroundTasks {
 	}
 
 	output(id: string): TaskSnapshot & OutputView {
-		const task = this.find(id);
-		try { return { ...this.snapshot(task), ...task.log.read() }; }
+		return this.readLog(this.find(id), (task) => task.log.read());
+	}
+
+	/** Model-facing read: a running task repeats nothing already returned, a finished one returns its tail. */
+	outputForModel(id: string): TaskSnapshot & OutputView {
+		return this.readLog(this.find(id), (task) => {
+			if (task.data.status !== "running") return task.log.read();
+			const view = task.log.readNew();
+			if (view) return view;
+			const quiet = Math.floor((this.clock.now() - task.lastOutputAt) / 1000);
+			return { text: `No new output since your last check; the task has been quiet for ${quiet}s.`, output: "", truncated: false };
+		});
+	}
+
+	/** Resolves once the task has ended and its completion is queued for delivery. */
+	async settled(id: string): Promise<void> { await this.find(id).done; }
+
+	private readLog(task: Task, read: (task: Task) => OutputView): TaskSnapshot & OutputView {
+		try { return { ...this.snapshot(task), ...read(task) }; }
 		catch (error) {
 			this.captureFailure(task, `Cannot read task log: ${errorText(error)}`);
 			throw new Error(`Cannot read task log: ${errorText(error)}`);
@@ -253,6 +271,7 @@ export class BackgroundTasks {
 		if (task.captureLost || task.data.status !== "running" || data.length === 0) return;
 		const remaining = Math.max(0, Math.min(this.taskBytes - task.log.bytes, this.sessionBytes - this.bytes));
 		const before = task.log.bytes;
+		task.lastOutputAt = this.clock.now();
 		try { if (remaining > 0) task.log.append(data.subarray(0, remaining)); }
 		catch (error) {
 			this.captureFailure(task, `Cannot write task log: ${errorText(error)}`);

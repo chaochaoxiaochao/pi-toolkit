@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Add a `wait` action that blocks until a task ends, the user sends a steering message, or 4 minutes pass, and returns the result directly. Models previously guessed this action, got a validation error and fell back to Bash `sleep`.
+- Return only new output when the agent reads a running task again, or say that nothing is new and how long the task has been quiet.
+
 ## 2026-12-15 - v0.5.6
 
 - polish pi.dev metadata, bilingual README, and HiDPI demo

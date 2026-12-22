@@ -9,7 +9,7 @@ export interface OutputView {
 	text: string;
 	output: string;
 	truncated: boolean;
-	truncation: TruncationResult;
+	truncation?: TruncationResult;
 }
 
 /** Owns one log. Reads are range-limited even when the on-disk log is large. */
@@ -25,6 +25,8 @@ export class TaskLog {
 	private openLine = false;
 	private lastLineBytes = 0;
 	private lastCompletedLineBytes = 0;
+	private seenBytes?: number;
+	private seenLineStart = 0;
 
 	constructor(path: string, write: LogWrite = (fd, data) => writeSync(fd, data)) {
 		this.path = path;
@@ -86,6 +88,29 @@ export class TaskLog {
 				text += `\n\n[Showing ${detail}. Full output: ${this.path}]`;
 			}
 			return { text, output: truncation.content, truncated: truncation.truncated, truncation };
+		} finally { closeSync(fd); }
+	}
+
+	/** Output since the previous call; the first call returns the usual tail. Undefined when nothing was written since. */
+	readNew(): OutputView | undefined {
+		if (this.seenBytes === this.bytes) return undefined;
+		const first = this.seenBytes === undefined;
+		const fd = openSync(this.path, "r");
+		try {
+			const start = Math.max(this.seenLineStart, this.bytes - OUTPUT_MAX_BYTES * 4);
+			const data = this.range(fd, start, this.bytes - start);
+			const from = this.seenLineStart;
+			// Resume at a line start: an unfinished line is shown again once it grows, and UTF-8 is never split.
+			const newline = data.lastIndexOf(0x0a);
+			if (newline !== -1) this.seenLineStart = start + newline + 1;
+			this.seenBytes = this.bytes;
+			if (first) return this.read();
+			let offset = 0;
+			while (start > from && offset < data.length && (data[offset] & 0xc0) === 0x80) offset++;
+			const truncation = truncateTail(new TextDecoder().decode(data.subarray(offset), { stream: !this.closed }), { maxLines: OUTPUT_MAX_LINES, maxBytes: OUTPUT_MAX_BYTES });
+			const truncated = truncation.truncated || start > from;
+			const text = `${truncation.content || "(no output)"}\n\n[Only output since your last check${truncated ? ", earlier part omitted" : ""}. Full output: ${this.path}]`;
+			return { text, output: truncation.content, truncated, truncation };
 		} finally { closeSync(fd); }
 	}
 

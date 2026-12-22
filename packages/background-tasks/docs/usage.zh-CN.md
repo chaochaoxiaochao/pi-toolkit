@@ -12,10 +12,15 @@
 
 ```text
 background_task({ action: "start", command: "npm test", description: "Run test suite", timeout: 600 })
+background_task({ action: "wait", id: "<task-id>" })
 background_task({ action: "output", id: "<task-id>" })
 background_task({ action: "list" })
 background_task({ action: "cancel", id: "<task-id>" })
 ```
+
+- **`wait`** 等到任务结束并直接返回结果。你发送插话消息（steer）时它会提前返回，最长等 4 分钟（`timeout` 只能缩短）；这两种情况下任务都继续运行。排队到结束后再处理的消息（follow-up）不会打断它。
+- **`output`** 读取运行中的任务时，只返回 Agent 上次查看之后的新内容；没有新内容会直接说明。已结束的任务返回完整末尾。
+- 任务更久时，Agent 结束本轮，完成后自动唤醒。
 
 ## 交互与底栏控制
 
@@ -27,7 +32,7 @@ background_task({ action: "cancel", id: "<task-id>" })
 
 ## 完成唤醒、缓存保活与限制
 
-- **安全边界投递：** 仅在任务完成时唤醒主 Agent，只汇报**状态与日志路径**（不自动灌入原始 stdout/stderr）；读取已完成任务的 `output` 后自动消费提醒。
+- **安全边界投递：** 仅在任务完成时唤醒主 Agent，只汇报**状态与日志路径**（不自动灌入原始 stdout/stderr）；通过 `wait` 或 `output` 拿到已完成任务的结果后自动消费提醒。
 - **等待期缓存保活：** 主会话空闲等待后台任务时，Toolkit Core 在缓存 TTL 的 90% 处触发隐藏刷新（`toolkit-cache-refresh`，不进对话历史），掉命中或用户发言即停止。详见 [cache-renewal.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/docs/cache-renewal.md)。
 - **输出与清理上限：** `output` 返回末尾 **100 行 / 8 KiB**；磁盘日志单任务上限 **32 MiB**、单会话 **256 MiB**（`0700`/`0600` 临时文件）。退出、`/new`、`/resume`、`/fork`、`/reload` 时清理进程组与临时日志。
 

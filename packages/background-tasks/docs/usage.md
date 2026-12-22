@@ -12,10 +12,15 @@ Exposed as `model-only` (not callable through Codemode). Max **2** concurrent ru
 
 ```text
 background_task({ action: "start", command: "npm test", description: "Run test suite", timeout: 600 })
+background_task({ action: "wait", id: "<task-id>" })
 background_task({ action: "output", id: "<task-id>" })
 background_task({ action: "list" })
 background_task({ action: "cancel", id: "<task-id>" })
 ```
+
+- **`wait`** blocks until the task ends and returns its result. It returns early when you send a steering message, and after 4 minutes at most (`timeout` can only shorten this). The task keeps running in both cases. A follow-up message does not interrupt it.
+- **`output`** on a running task returns only what is new since the agent last looked, or says that nothing is new. A finished task returns its full tail.
+- For longer tasks the agent ends its turn and is resumed on completion.
 
 ## User Controls & Status
 
@@ -27,7 +32,7 @@ Click **`1 shell` / `N shells`** on the bottom footer status row or press **`Alt
 
 ## Completion, Cache Warming & Limits
 
-- **Safe-boundary delivery:** Completions wake the agent only when finished, sending **status and private log path only** (never auto-injecting raw stdout/stderr). Reading `output` on a finished task consumes its pending reminder.
+- **Safe-boundary delivery:** Completions wake the agent only when finished, sending **status and private log path only** (never auto-injecting raw stdout/stderr). Getting a finished task's result through `wait` or `output` consumes its pending reminder.
 - **Idle cache warming:** While waiting on running tasks, Toolkit Core sends hidden refreshes at 90% of cache TTL (`toolkit-cache-refresh`, zero conversation history); stops automatically on miss or new user turn. See [cache-renewal.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/docs/cache-renewal.md).
 - **Limits & cleanup:** `output` returns the last **100 lines / 8 KiB**; disk logs cap at **32 MiB/task** and **256 MiB/session** (`0700`/`0600` temp files). Exit, `/new`, `/resume`, `/fork`, and `/reload` kill process groups and delete temp logs.
 

@@ -10,9 +10,13 @@ import { BackgroundTasks, errorText, summary, systemClock, type Clock, type Task
 import { BackgroundPanel } from "../src/panel.ts";
 import { BackgroundFooter, findNativeFooter, FINISHED_VISIBLE_MS, WIDGET_KEY, duration, taskStatusLabel, visibleTasks } from "../src/widget.ts";
 
-const actions = ["start", "list", "output", "cancel"] as const;
-const waitGuideline = "After starting background_task, continue only work independent of its result. If none remains, end the turn; completion resumes the agent automatically. Use background_task list or output only when needed for a current decision, never to poll for completion. Do not use Bash sleep or log-tail commands as a substitute.";
-const startNotice = "Completion will resume you automatically. Continue independent work if any remains; otherwise end the turn now.";
+const actions = ["start", "wait", "list", "output", "cancel"] as const;
+const waitGuideline = "After starting background_task, continue only work independent of its result. If none remains and the next step needs the result within a few minutes, use background_task wait; otherwise end the turn, and completion resumes the agent automatically. Use background_task list or output only when needed for a current decision, never to poll for completion. Do not use Bash sleep or log-tail commands as a substitute.";
+const startNotice = "Completion will resume you automatically. Continue independent work if any remains; otherwise use wait if the next step needs this result soon, or end the turn now.";
+const WAIT_MAX_SECONDS = 240;
+/** How long to look for a submitted message in Pi's queue; input hooks run before it gets there. */
+const STEER_CHECK_MS = 50;
+const STEER_CHECKS = 40;
 type Action = typeof actions[number];
 interface Params {
 	action: Action;
@@ -23,12 +27,12 @@ interface Params {
 	id?: string;
 }
 const Parameters = Type.Object({
-	action: StringEnum(actions, { description: "start returns a task ID immediately; list checks status only for a current decision; output reads a bounded tail only when its content is needed; cancel stops one task." }),
+	action: StringEnum(actions, { description: "start returns a task ID immediately; wait returns when the task ends, the user sends a message, or after at most 4 minutes, and never stops the task; list checks status only for a current decision; output reads a bounded tail only when its content is needed, and only new output on repeat reads of a running task; cancel stops one task." }),
 	command: Type.Optional(Type.String({ description: "Shell command for start; may be multi-line. Runs locally, with stdin closed. Stdout/stderr are saved to a unique per-task log; its path is reported on completion." })),
 	description: Type.Optional(Type.String({ description: "Short display label for start" })),
 	cwd: Type.Optional(Type.String({ description: "Working directory for start; defaults to the session directory. Relative paths resolve from it." })),
-	timeout: Type.Optional(Type.Integer({ minimum: 1, maximum: 7200, description: "Runtime limit for start, in seconds: default 1800 (30 minutes), maximum 7200 (2 hours); no unlimited mode" })),
-	id: Type.Optional(Type.String({ description: "Task ID for output or cancel; output returns a bounded snapshot (last 100 lines or 8 KiB) and the captured log path." })),
+	timeout: Type.Optional(Type.Integer({ minimum: 1, maximum: 7200, description: "Runtime limit for start, in seconds: default 1800 (30 minutes), maximum 7200 (2 hours); no unlimited mode. For wait: longest wait in seconds, default and maximum 240" })),
+	id: Type.Optional(Type.String({ description: "Task ID for wait, output or cancel; output returns a bounded snapshot (last 100 lines or 8 KiB) and the captured log path." })),
 }, { additionalProperties: false });
 const TaskSchema = Type.Object({
 	id: Type.String(), status: StringEnum(["running", "succeeded", "failed", "cancelled", "timed_out", "output_limit"] as const),
@@ -44,12 +48,13 @@ const OutputSchema = Type.Object({
 });
 
 function validate(params: Params): void {
-	if (!actions.includes(params.action)) throw new Error("action must be start, list, output, or cancel");
+	if (!actions.includes(params.action)) throw new Error("action must be start, wait, list, output, or cancel");
 	const allowed = params.action === "start" ? ["action", "command", "description", "cwd", "timeout"]
-		: params.action === "list" ? ["action"] : ["action", "id"];
+		: params.action === "list" ? ["action"]
+		: params.action === "wait" ? ["action", "id", "timeout"] : ["action", "id"];
 	if (Object.keys(params).some((key) => !allowed.includes(key))) throw new Error(`Unexpected parameter for ${params.action}`);
 	if (params.action === "start" && typeof params.command !== "string") throw new Error("start requires command");
-	if ((params.action === "output" || params.action === "cancel") && (typeof params.id !== "string" || !params.id)) throw new Error(`${params.action} requires id`);
+	if ((params.action === "wait" || params.action === "output" || params.action === "cancel") && (typeof params.id !== "string" || !params.id)) throw new Error(`${params.action} requires id`);
 }
 
 function formatTask(task: TaskSnapshot): string {
@@ -95,6 +100,18 @@ export default function (pi: ExtensionAPI, dependencies: {
 	let timer: unknown;
 	let mounted: { footer: BackgroundFooter; tui: { requestRender(): void } } | undefined;
 	let panel: { close(): void } | undefined;
+	// Messages the user sent mid-run that the model has not received yet. Follow-ups are excluded: they ask to wait for the agent.
+	let steering = 0;
+	const steerListeners = new Set<() => void>();
+	pi.on("input", (event) => {
+		if (event.streamingBehavior !== "steer") return;
+		steering++;
+		for (const listener of steerListeners) listener();
+	});
+	pi.on("message_start", (event) => {
+		if (event.message.role === "user" && steering > 0) steering--;
+	});
+	pi.on("agent_settled", () => { steering = 0; });
 
 	const openPanel = async () => {
 		const current = context;
@@ -199,11 +216,39 @@ export default function (pi: ExtensionAPI, dependencies: {
 			}
 		}
 	});
-	const perform = async (params: Params, cwd: string) => {
+	/** Block until the task ends, a user message is queued, the time is up or the call is aborted. */
+	const waitForTask = async (tasks: BackgroundTasks, id: string, seconds: number, ctx: ExtensionContext, signal?: AbortSignal) => {
+		const settled = tasks.settled(id).then(() => "ended" as const);
+		if (tasks.get(id).status !== "running") return settled;
+		const timers = new Set<unknown>();
+		const later = (callback: () => void, delay: number) => {
+			const handle = clock.setTimeout(() => { timers.delete(handle); callback(); }, delay);
+			timers.add(handle);
+		};
+		const { promise, resolve, reject } = Promise.withResolvers<"message" | "elapsed">();
+		const onAbort = () => reject(new Error("Wait aborted; the task keeps running"));
+		const checkQueue = (left: number) => {
+			if (ctx.hasPendingMessages()) resolve("message");
+			else if (left > 0) later(() => checkQueue(left - 1), STEER_CHECK_MS);
+			else steering = 0; // Another extension handled the input, so no message will arrive.
+		};
+		const onSteer = () => checkQueue(STEER_CHECKS);
+		signal?.addEventListener("abort", onAbort, { once: true });
+		steerListeners.add(onSteer);
+		later(() => resolve("elapsed"), seconds * 1000);
+		if (steering > 0) onSteer();
+		try { return await Promise.race([settled, promise]); }
+		finally {
+			for (const handle of timers) clock.clearTimeout(handle);
+			steerListeners.delete(onSteer);
+			signal?.removeEventListener("abort", onAbort);
+		}
+	};
+	const perform = async (params: Params, ctx: ExtensionContext | undefined, signal?: AbortSignal) => {
 		validate(params);
 		if (!manager) throw new Error("Background tasks session is not ready");
 		if (params.action === "start") {
-			const task = manager.start({ command: params.command!, description: params.description, cwd: params.cwd, timeout: params.timeout }, cwd);
+			const task = manager.start({ command: params.command!, description: params.description, cwd: params.cwd, timeout: params.timeout }, ctx?.cwd ?? process.cwd());
 			return {
 				text: `Started ${formatTask(task)}\n${startNotice}`,
 				data: { action: params.action, task }, details: { action: params.action, task }, isError: false,
@@ -220,10 +265,18 @@ export default function (pi: ExtensionAPI, dependencies: {
 			const task = await manager.cancel(params.id!);
 			return { text: formatTask(task), data: { action: params.action, task }, details: { action: params.action, task }, isError: false };
 		}
-		const { text, output, truncated, truncation, ...task } = manager.output(params.id!);
+		let waited = "";
+		if (params.action === "wait") {
+			if (!ctx) throw new Error("wait needs a session context");
+			const seconds = Math.min(params.timeout ?? WAIT_MAX_SECONDS, WAIT_MAX_SECONDS);
+			const reason = await waitForTask(manager, params.id!, seconds, ctx, signal);
+			if (reason === "message") waited = "Wait stopped because the user sent a message; handle it next. The task keeps running.\n";
+			if (reason === "elapsed") waited = `Still running after waiting ${duration(seconds)}. If nothing independent is left, end the turn; completion will resume you automatically.\n`;
+		}
+		const { text, output, truncated, truncation, ...task } = manager.outputForModel(params.id!);
 		const capturedText = task.capture_complete ? text : text.replace("Full output:", "Captured output:");
 		return {
-			text: `${formatTask(task)}\n[Untrusted shell output${task.status === "running" ? "; running snapshot" : ""}]\n${capturedText}\nCaptured log: ${task.log_path}${task.capture_complete ? "" : "\nCapture incomplete (task still running or output was lost)."}`,
+			text: `${waited}${formatTask(task)}\n[Untrusted shell output${task.status === "running" ? "; running snapshot" : ""}]\n${capturedText}\nCaptured log: ${task.log_path}${task.capture_complete ? "" : "\nCapture incomplete (task still running or output was lost)."}`,
 			data: { action: params.action, task, output, truncated, full_output_path: task.log_path },
 			details: { action: params.action, task, truncation },
 			isError: ["failed", "timed_out", "output_limit"].includes(task.status),
@@ -241,10 +294,10 @@ export default function (pi: ExtensionAPI, dependencies: {
 		async execute(_id, params, signal, _onUpdate, ctx) {
 			try {
 				if (signal?.aborted) throw new Error("Tool call aborted before task acceptance");
-				const result = await perform(params, ctx?.cwd ?? context?.cwd ?? process.cwd());
+				const result = await perform(params, ctx ?? context, signal);
 				// A terminal result was consumed by the model.
 				// User panel inspections and running snapshots do not acknowledge completion.
-				if (params.action === "output" && "task" in result.data && result.data.task.status !== "running") {
+				if ((params.action === "wait" || params.action === "output") && "task" in result.data && result.data.task.status !== "running") {
 					jobs.requireRuntime().consume(result.data.task.id);
 				}
 				return { content: [{ type: "text" as const, text: result.text }], structuredContent: result.data, details: result.details, isError: result.isError };
