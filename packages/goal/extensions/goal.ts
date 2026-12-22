@@ -43,6 +43,8 @@ export interface GoalState {
 	// Paths of the goal file or goal directory and the protected paths, with their SHA-256 at start.
 	locked: Record<string, string>;
 	reason?: string;
+	// Completion note the worker has not seen yet; the next prompt carries it.
+	unannounced?: string;
 }
 
 type Command =
@@ -443,7 +445,12 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 	pi.on("session_tree", async (_event, ctx) => restore(ctx));
 	pi.on("session_shutdown", discardWorkspace);
 	pi.on("agent_settled", () => { reportingBlock = false; });
-	pi.on("before_agent_start", (event) => {
+	pi.on("before_agent_start", (event, ctx) => {
+		if (state?.status === "complete" && state.unannounced) {
+			const content = state.unannounced;
+			save(ctx, { ...state, unannounced: undefined });
+			return { message: { customType: COMPLETE_MESSAGE, content, display: true } };
+		}
 		if (state?.status === "active" && workspace) return { systemPrompt: event.systemPrompt + debugHint() };
 		if (state?.status !== "blocked") return;
 		return { systemPrompt: `${event.systemPrompt}\n\nGoal ${state.name} is paused. ${REPORT_HINT} A clean Git working tree is not required to resume.` };
@@ -524,18 +531,18 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		if (!verdict.pass) failure = `${failure || "the check script passed, but the independent evaluator rejected the change against the rubric."}\n\n${verdict.reason}\n\n${reviewLog}`;
 
 		if (!failure) {
-			save(ctx, { ...reviewed, status: "complete" });
-			ctx.ui.notify(`Goal ${goal.name} is complete: the check script and the independent evaluator passed.`, "info");
-			// Print mode outputs the last message, which must stay the worker's reply.
-			if (!ctx.hasUI) return;
 			const [summary] = verdict.reason.split("\n");
 			const logs = logPaths(ctx, goal.name);
 			const content = [
 				`✅ Goal ${goal.name} is complete`,
-				`Check: Pi ran \`${goal.check}\` after the last reply above: exit 0, passed.`,
+				`Check: Pi ran \`${goal.check}\` after the last assistant reply above: exit 0, passed. Any earlier statement that the check had not passed is out of date.`,
 				`Independent evaluator: ${summary}`,
 				`Logs: ${logs.check} · ${logs.review}`,
 			].join("\n");
+			// Print mode outputs the last message, which must stay the worker's reply.
+			save(ctx, { ...reviewed, status: "complete", ...(ctx.hasUI ? {} : { unannounced: content }) });
+			ctx.ui.notify(`Goal ${goal.name} is complete: the check script and the independent evaluator passed.`, "info");
+			if (!ctx.hasUI) return;
 			return { entries: [...event.entries, { type: "custom_message" as const, customType: COMPLETE_MESSAGE, content, display: true }] };
 		}
 

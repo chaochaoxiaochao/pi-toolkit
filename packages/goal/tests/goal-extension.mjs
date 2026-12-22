@@ -103,7 +103,7 @@ const assertComplete = (result, name) => {
 	const done = result.entries.at(-1);
 	assert.equal(done.customType, "goal-complete");
 	assert.equal(done.display, true);
-	assert.match(done.content, new RegExp(`^✅ Goal ${name} is complete\nCheck: Pi ran \`[^\n]+\` after the last reply above: exit 0, passed\.\nIndependent evaluator: complete: Independent review\nLogs: [^\n]+check\.log · [^\n]+review\.log$`));
+	assert.match(done.content, new RegExp(`^✅ Goal ${name} is complete\nCheck: Pi ran \`[^\n]+\` after the last assistant reply above: exit 0, passed\. Any earlier statement that the check had not passed is out of date\.\nIndependent evaluator: complete: Independent review\nLogs: [^\n]+check\.log · [^\n]+review\.log$`));
 	assert.equal(renderers.get("goal-complete")(done, { outputPad: 1 }, plainTheme).text, done.content);
 };
 
@@ -342,6 +342,7 @@ try {
 	assert.equal(statuses.get("goal"), "✅ demo complete", "the footer keeps showing the finished goal");
 	await run("resume");
 	assert.match(lastNotice().message, /no active or blocked goal to resume/);
+	assert.equal(instructions(), undefined, "the worker already saw the completion entry");
 
 	await handlers.get("session_start")({ reason: "resume" }, ctx);
 	await run("status");
@@ -447,8 +448,15 @@ try {
 	await run("status");
 	assert.match(lastNotice().message, /judge: test\/judge-1 \(thinking: low\)\n/);
 	await run("resume");
-	assertComplete(await settle(), "demo");
+	ctx.hasUI = false;
+	assert.equal(await settle(), undefined, "print mode keeps the worker's reply last");
+	ctx.hasUI = true;
 	assert.equal(branch.at(-1).data.status, "complete");
+	const nextTurn = handlers.get("before_agent_start")({ systemPrompt: "x" }, ctx);
+	assert.equal(nextTurn.message.customType, "goal-complete", "the next prompt tells the worker the goal finished");
+	assert.match(nextTurn.message.content, /^✅ Goal demo is complete\nCheck: .* exit 0, passed\./);
+	assert.equal(branch.at(-1).data.unannounced, undefined);
+	assert.equal(handlers.get("before_agent_start")({ systemPrompt: "x" }, ctx), undefined, "the note is delivered once");
 	rmSync(join(defaultAgentDir, "goal.json"));
 	assert.match(lastNotice().message, /the check script and the independent evaluator passed/);
 

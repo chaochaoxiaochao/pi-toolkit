@@ -31,7 +31,7 @@ It runs in the foreground by default. For a background run, start Pi in another 
 tail -f /tmp/pi-goal/<session-id>/<name>/check.log /tmp/pi-goal/<session-id>/<name>/review.log
 ```
 
-**Knowing it finished.** The worker’s last reply is written before Pi runs the final check, so it may still say the check has not passed. When the check and the evaluator both pass, Pi adds a green `✅ Goal <name> is complete` message below that reply with the check command, its exit code, the evaluator’s summary and both log paths, and the footer keeps showing `✅ <name> complete`. Print mode skips the message so its output stays the worker’s reply.
+**Knowing it finished.** The worker’s last reply is written before Pi runs the final check, so it may still say the check has not passed. When the check and the evaluator both pass, Pi adds a green `✅ Goal <name> is complete` message below that reply with the check command, its exit code, the evaluator’s summary and both log paths, and the footer keeps showing `✅ <name> complete`. The message is part of the worker’s context, so on the next prompt the worker knows the goal finished. Print mode keeps its output as the worker’s reply and sends the same message with the next prompt in that session instead.
 
 `check.log` holds the check command's output as it runs, then its exit code. `review.log` holds the prompt the evaluator received, then its thinking, text and tool calls, then its verdict. Each round overwrites both. When the check fails, the worker gets the end of the output and the path to the full log. The directory is the system temporary directory, which may not be `/tmp`.
 
