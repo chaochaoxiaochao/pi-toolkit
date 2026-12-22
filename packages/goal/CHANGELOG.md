@@ -1,3 +1,8 @@
+## Unreleased
+
+- Reject ACP (`agy/...`) review models when a goal starts or a blocked goal resumes, and leave them out of the interview, instead of failing at the first review.
+- Name the goal file to change when its review model cannot run, and check the model when an active goal resumes.
+
 ## 2026-12-22 - v0.1.12
 
 - Clear a completed goal from the footer when the interview for a new goal starts

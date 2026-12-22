@@ -185,6 +185,7 @@ try {
 	process.env.PI_CODING_AGENT_DIR = agentDir;
 	try {
 		knownModels["test/judge-2"] = { provider: "test", id: "judge-2" };
+		knownModels["my-agy/gemini"] = { provider: "my-agy", id: "gemini", api: "pi-acp" };
 		await run("task with two reviewers");
 		assert.match(messages.at(-1).message.content, /these reviewers: `test\/judge-1`, `test\/judge-2`, and its thinking/, "without goal.json every available evaluator model is offered");
 		writeFileSync(join(agentDir, "goal.json"), JSON.stringify({ judgeModel: "test/judge-2", judgeThinking: "high" }));
@@ -197,6 +198,10 @@ try {
 		const before = messages.length;
 		await run("task with a wrong judge");
 		assert.match(lastNotice().message, /Evaluator test\/missing is unavailable/);
+		// ACP models are recognized by API, whatever the provider is called.
+		writeFileSync(join(agentDir, "goal.json"), JSON.stringify({ judgeModel: "my-agy/gemini" }));
+		await run("task with an ACP judge");
+		assert.match(lastNotice().message, /Evaluator my-agy\/gemini is not supported: ACP \(AGY\) models cannot run Goal reviews/);
 		writeFileSync(join(agentDir, "goal.json"), JSON.stringify({ judgeModel: "judge-2" }));
 		await run("task with a malformed judge");
 		assert.match(lastNotice().message, /goal\.json: judgeModel must be `provider\/model`/);
@@ -207,6 +212,7 @@ try {
 	} finally {
 		process.env.PI_CODING_AGENT_DIR = defaultAgentDir;
 		delete knownModels["test/judge-2"];
+		delete knownModels["my-agy/gemini"];
 	}
 
 	await run("start missing");
@@ -419,6 +425,12 @@ try {
 	writeFileSync(join(goalsDir, "chat.md"), goalText.replace("judge_model: test/judge-1", "judge_model: test/chat-1"));
 	await run("start chat");
 	assert.match(lastNotice().message, /Evaluator test\/chat-1 is unavailable/);
+	knownModels["test/chat-1"] = { provider: "test", id: "chat-1", api: "pi-acp" };
+	const entriesBefore = branch.length;
+	await run("start chat");
+	assert.match(lastNotice().message, /Evaluator test\/chat-1 is not supported: ACP[\s\S]*Change judge_model in \.pi\/goals\/chat\.md\. judgeModel in goal\.json applies only to new goals/);
+	assert.equal(branch.length, entriesBefore, "an ACP reviewer is rejected before the goal starts");
+	delete knownModels["test/chat-1"];
 	const available = ctx.modelRegistry.getAvailable;
 	ctx.modelRegistry.getAvailable = () => [];
 	await run("start demo");
@@ -427,6 +439,15 @@ try {
 	assert.equal(branch.at(-1).data.status, "stopped");
 	writeFileSync(join(defaultAgentDir, "goal.json"), JSON.stringify({ judgeThinking: "low" }));
 	await run("start demo");
+	assert.equal(branch.at(-1).data.status, "active");
+	judgeModel.api = "pi-acp";
+	const sent = messages.length;
+	await run("resume");
+	assert.equal(branch.at(-1).data.status, "blocked", "an active goal with an unusable reviewer blocks before more work");
+	assert.match(lastNotice().message, /is not supported: ACP[\s\S]*Change judge_model in \.pi\/goals\/demo\.md/);
+	assert.equal(messages.length, sent, "the worker is not started");
+	delete judgeModel.api;
+	await run("resume");
 	assert.equal(branch.at(-1).data.status, "active");
 	markDone();
 	writeFileSync(join(project, "README.md"), "# Demo\n\n    node demo.mjs\n");

@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync }
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { runCheck as spawnCheck, type CheckResult } from "../src/check-runner.ts";
-import { evaluate, findEvaluator, recentActivity } from "../src/evaluator.ts";
+import { canReview, evaluate, findEvaluator, recentActivity } from "../src/evaluator.ts";
 import { fingerprint } from "../src/fingerprint.ts";
 import { GOAL_NAME, isThinkingLevel, JUDGE_MODEL, parseGoalFile, THINKING_LEVELS, type GoalFile, type ThinkingLevel } from "../src/goal-file.ts";
 import { collectEvidence, type EvidenceRepo } from "../src/judge.ts";
@@ -370,10 +370,20 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		return lines.join("\n");
 	};
 
+	// `locked` starts with the goal directory or the lone goal file.
+	const requireEvaluator = (ctx: ExtensionContext, judge: string, locked: Record<string, string>) => {
+		try {
+			findEvaluator(ctx, judge);
+		} catch (error) {
+			const [path] = Object.keys(locked);
+			throw new Error(`${(error as Error).message}\nChange judge_model in ${path.endsWith(".md") ? path : `${path}/goal.md`}. judgeModel in goal.json applies only to new goals.`);
+		}
+	};
+
 	const start = async (ctx: ExtensionContext, name: string, previous?: GoalState) => {
 		if (!previous) requireNoGoal();
 		const { goal, locked } = readGoal(ctx, name);
-		findEvaluator(ctx, goal.judgeModel);
+		requireEvaluator(ctx, goal.judgeModel, locked);
 		const bases = await headCommits(ctx, goal.repos);
 		if (previous) for (const repo of Object.keys(bases)) bases[repo] = previous.bases[repo] ?? bases[repo];
 		let next: GoalState = { name, status: "active", check: goal.check, judge: goal.judge, judgeModel: goal.judgeModel, judgeThinking: goal.judgeThinking ?? readGoalConfig().judgeThinking, bases, failures: 0, maxFailures: goal.maxFailures, locked };
@@ -423,6 +433,14 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 	const resume = async (ctx: ExtensionContext) => {
 		if (state?.status !== "active" && state?.status !== "blocked") throw new Error("no active or blocked goal to resume");
 		if (state.status === "active") {
+			try {
+				requireEvaluator(ctx, state.judgeModel, state.locked);
+			} catch (error) {
+				// Blocking unlocks the goal file, so the user can change the model and resume.
+				const reason = (error as Error).message;
+				save(ctx, { ...state, status: "blocked", reason });
+				throw new Error(`Goal ${state.name} is blocked. ${reason}\n${RESUME_HINT}`);
+			}
 			if (refreshWorkspace(ctx, state)) return;
 			ctx.ui.notify(`Continuing ${state.name}. Failures: ${state.failures}/${state.maxFailures}.`, "info");
 			pi.sendMessage({ customType: "goal-resume", content: `[Goal: ${state.name}] Continue working on the goal until both the check script and the independent evaluator pass. Follow the rules from the goal start.${debugHint()}`, display: false }, { triggerTurn: true });
@@ -605,7 +623,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 					requireNoGoal();
 					const { judgeModel: configured, judgeThinking } = readGoalConfig();
 					if (configured) findEvaluator(ctx, configured);
-					const models = configured ? [configured] : ctx.modelRegistry.getAvailable().map((model) => `${model.provider}/${model.id}`);
+					const models = configured ? [configured] : ctx.modelRegistry.getAvailable().filter(canReview).map((model) => `${model.provider}/${model.id}`);
 					if (!models.length) throw new Error("No chat model is available for review. Log in to a provider with tool support.");
 					const content = interview.replaceAll("{{task}}", command.task).replaceAll("{{dir}}", `${CONFIG_DIR_NAME}/goals`).replaceAll("{{configDir}}", CONFIG_DIR_NAME).replaceAll("{{judges}}", models.map((id) => `\`${id}\``).join(", ")).replaceAll("{{thinking}}", judgeThinking ?? "omit it to use the Pi default");
 					if (state?.status === "complete") save(ctx, { ...state, dismissed: true });

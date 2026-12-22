@@ -19,9 +19,13 @@ const Verdict = Type.Object({
 	next_action: Type.Optional(text),
 }, { additionalProperties: false });
 
+// Pi ACP serves only the main conversation and cannot call goal_verdict.
+export const canReview = (model: { api: string }) => model.api !== "pi-acp";
+
 export function findEvaluator(ctx: ExtensionContext, name: string) {
 	const [provider, ...id] = name.split("/");
 	const model = ctx.modelRegistry.find(provider, id.join("/"));
+	if (model && !canReview(model)) throw new Error(`Evaluator ${name} is not supported: ACP (AGY) models cannot run Goal reviews. Choose another chat model.`);
 	if (!model || !ctx.modelRegistry.getAvailable().some((item) => item.provider === provider && item.id === model.id)) {
 		throw new Error(`Evaluator ${name} is unavailable; choose a chat model with credentials and tool support.`);
 	}

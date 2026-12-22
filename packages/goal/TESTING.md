@@ -12,7 +12,7 @@ node scripts/pack-package.mjs ./packages/goal --dry-run
 
 `tests/goal-extension.mjs` drives the extension with a fake Pi, a fake chat-model registry and real `bash` checks in a temporary Git project. It covers:
 
-- Commands: parsing and completion; the interview requires an available chat model, offers every available one or only the one named in `~/.pi/agent/goal.json`, and stops on an unavailable configured reviewer or malformed `goal.json`.
+- Commands: parsing and completion; the interview requires an available chat model, offers every available one or only the one named in `~/.pi/agent/goal.json`, leaves out ACP models, and stops on an unavailable or ACP configured reviewer or malformed `goal.json`.
 - Start: refusing a missing, misnamed, incomplete or already-passing goal, an unknown reviewer or one without credentials; the start message carries the rubric, the publishing rule and the no-questions rule; the goal records its base commit.
 - The write lock: write, edit, apply_patch, bash redirection and `sed -i`, by relative and absolute path, plus a change that slips past the lock or edits a protected file.
 - The settle loop: each send-back names its reason (the check failed or the independent evaluator rejected the change with evidence) and includes the review log path after review. `max_failures` failures block the goal. An aborted run or a failed model call skips the check without counting. Resume continues an active goal with its count intact or restarts a blocked goal with a fresh count. Completion requires a passing check and evaluator approval. State is rebuilt from the session branch; a new interview removes a completed goal from the footer, also after restore, while `/goal status` still reports it; stop ends the goal.

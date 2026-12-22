@@ -11,7 +11,7 @@ Example: [`goal.json`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/
 }
 ```
 
-`judgeModel` is an **interview recommendation**, not a runtime override. Without it, the interview lists available chat models. The accepted goal file sets the independent reviewer. Check that the example model is available to you, supports tools and can run in a side session. Do not use an ACP main-turn-only model.
+`judgeModel` is an **interview recommendation**, not a runtime override. Without it, the interview lists available chat models. The accepted goal file sets the independent reviewer. Check that the example model is available to you, supports tools and can run in a side session. ACP models such as `agy/...` cannot review: the interview does not offer them, and start rejects them.
 
 `judgeThinking` is the evaluator thinking level for goals whose file has no `judge_thinking`. The level is fixed when a goal starts or resumes, and the interview recommends it.
 
