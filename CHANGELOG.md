@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-22 - v0.19.0
 
+- background-tasks v0.6.0: Add wait to block until a task ends or the user steers, and return only new output on repeat reads
 - `code-review` delegates each review axis to its own independent read-only reviewer by default, and checks returned findings against the code. It reviews alone only without a subagent tool, on request, or for a one-file change of at most 30 lines.
 
 ## 2026-12-22 - v0.18.16

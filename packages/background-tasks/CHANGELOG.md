@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2026-12-22 - v0.6.0
 
+- Add wait to block until a task ends or the user steers, and return only new output on repeat reads
 - Add a `wait` action that blocks until a task ends, the user sends a steering message, or 4 minutes pass, and returns the result directly. Models previously guessed this action, got a validation error and fell back to Bash `sleep`.
 - Return only new output when the agent reads a running task again, or say that nothing is new and how long the task has been quiet.
 
