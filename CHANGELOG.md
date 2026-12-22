@@ -1,3 +1,7 @@
+## Unreleased
+
+- `code-review` delegates each review axis to its own independent read-only reviewer by default, and checks returned findings against the code. It reviews alone only without a subagent tool, on request, or for a one-file change of at most 30 lines.
+
 ## 2026-12-22 - v0.18.16
 
 - goal v0.1.12: Clear a completed goal from the footer when the interview for a new goal starts
