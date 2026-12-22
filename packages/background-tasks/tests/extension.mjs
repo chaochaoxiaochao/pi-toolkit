@@ -903,7 +903,7 @@ test("a steering message ends wait once it is queued; follow-ups and handled inp
 		assert.equal(await isPending(wait), true, "returning before the message is queued would skip it");
 		h.setQueued(true);
 		h.clock.advance(50);
-		assert.match((await wait).content[0].text, /^Wait stopped because the user sent a message/);
+		assert.match((await wait).content[0].text, /^Wait stopped because the user sent a message\. Reply to it in text before you call wait again\./);
 		assert.equal(h.calls[0].signal.aborted, false);
 		assert.match((await start()).content[0].text, /^Wait stopped because the user sent a message/, "a message queued before the call also ends it");
 		h.handlers.get("message_start")({ message: { role: "user" } }, h.ctx);

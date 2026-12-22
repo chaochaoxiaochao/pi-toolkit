@@ -270,7 +270,7 @@ export default function (pi: ExtensionAPI, dependencies: {
 			if (!ctx) throw new Error("wait needs a session context");
 			const seconds = Math.min(params.timeout ?? WAIT_MAX_SECONDS, WAIT_MAX_SECONDS);
 			const reason = await waitForTask(manager, params.id!, seconds, ctx, signal);
-			if (reason === "message") waited = "Wait stopped because the user sent a message; handle it next. The task keeps running.\n";
+			if (reason === "message") waited = "Wait stopped because the user sent a message. Reply to it in text before you call wait again. The task keeps running.\n";
 			if (reason === "elapsed") waited = `Still running after waiting ${duration(seconds)}. If nothing independent is left, end the turn; completion will resume you automatically.\n`;
 		}
 		const { text, output, truncated, truncation, ...task } = manager.outputForModel(params.id!);
