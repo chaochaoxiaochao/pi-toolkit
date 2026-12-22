@@ -11,6 +11,7 @@ import { executeHerdrSubagents, executeHerdrSubagentsControl } from "../src/tool
 
 delete process.env.PI_HERDR_SUBAGENTS_CHILD;
 process.env.HERDR_ENV = "1";
+delete process.env.HERDR_SOCKET_PATH; // never report to the host pane
 process.env.HERDR_WORKSPACE_ID = "test-workspace";
 
 const root = mkdtempSync(join(tmpdir(), "herdr-state-machine-"));

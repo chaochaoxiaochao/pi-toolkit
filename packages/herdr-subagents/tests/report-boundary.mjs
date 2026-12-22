@@ -7,6 +7,7 @@ import { mkdirSync } from "node:fs";
 import registerReport from "../extensions/subagent-report.ts";
 
 const root = mkdtempSync(join(tmpdir(), "herdr-report-boundary-"));
+delete process.env.HERDR_SOCKET_PATH; // never report to the host pane
 const previous = process.env.PI_HERDR_SUBAGENTS_TASK_DIR;
 process.env.PI_HERDR_SUBAGENTS_TASK_DIR = root;
 const sessionFile = join(root, "session.jsonl");

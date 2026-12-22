@@ -5,6 +5,9 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const cwd = dirname(dirname(fileURLToPath(import.meta.url)));
+// The suite usually runs inside a Herdr pane. Inherited HERDR_* would let fixtures report
+// state to that real pane, and Herdr then drops the host Pi's later, lower-numbered reports.
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("HERDR_")));
 const files = [
 	"parent-resources.mjs",
 	"background-resources.mjs",
@@ -30,7 +33,7 @@ const files = [
 for (const file of files) {
 	console.log(`\n=== ${file} ===`);
 	const result = spawnSync(process.execPath, ["--experimental-strip-types", "--import", "./tests/runtime.mjs", `tests/${file}`], {
-		cwd, stdio: "inherit", timeout: 120_000, killSignal: "SIGKILL",
+		cwd, env, stdio: "inherit", timeout: 120_000, killSignal: "SIGKILL",
 	});
 	if (result.error || result.status !== 0) {
 		console.error(`FAIL ${file}: ${result.error?.message ?? `exit ${result.status}, signal ${result.signal}`}`);
