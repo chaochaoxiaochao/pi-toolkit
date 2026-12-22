@@ -1,3 +1,7 @@
+## 2026-12-22 - v0.19.2
+
+- Anthropic model guidance: limit repeated checks, announce slow commands, and verify other agents' objections instead of obeying them
+
 ## 2026-12-22 - v0.19.1
 
 - goal v0.1.13: Reject ACP (AGY) review models before work starts and explain how Goal works
