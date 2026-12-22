@@ -348,6 +348,13 @@ try {
 	await run("status");
 	assert.match(lastNotice().message, /^Goal demo: complete\ncheck: bash tests\/acceptance\/demo\.sh/, "state is rebuilt from the session branch");
 
+	await run("another task");
+	assert.equal(statuses.has("goal"), false, "a new goal's interview clears the finished goal from the footer");
+	await handlers.get("session_start")({ reason: "resume" }, ctx);
+	assert.equal(statuses.has("goal"), false, "it stays cleared after the session is restored");
+	await run("status");
+	assert.match(lastNotice().message, /^Goal demo: complete/, "the result is still available");
+
 	markUndone();
 	await run("start demo");
 	writeFileSync(join(project, acceptance), "exit 0\n");

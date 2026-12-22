@@ -45,6 +45,8 @@ export interface GoalState {
 	reason?: string;
 	// Completion note the worker has not seen yet; the next prompt carries it.
 	unannounced?: string;
+	// Set once the user moves on to a new goal; the finished one leaves the footer.
+	dismissed?: boolean;
 }
 
 type Command =
@@ -180,7 +182,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 			: state?.status === "active" && phase ? `🎯 ${state.name} · ${phase.label} ${elapsed(phase.since)} · failures ${state.failures}/${state.maxFailures}`
 			: state?.status === "active" ? `🎯 ${state.name} · failures ${state.failures}/${state.maxFailures}`
 			: state?.status === "blocked" ? `🎯 ${state.name} blocked · /goal resume`
-			: state?.status === "complete" ? ctx.ui.theme.fg("success", `✅ ${state.name} complete`)
+			: state?.status === "complete" && !state.dismissed ? ctx.ui.theme.fg("success", `✅ ${state.name} complete`)
 			: undefined;
 		ctx.ui.setStatus(STATUS_KEY, text);
 	};
@@ -606,6 +608,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 					const models = configured ? [configured] : ctx.modelRegistry.getAvailable().map((model) => `${model.provider}/${model.id}`);
 					if (!models.length) throw new Error("No chat model is available for review. Log in to a provider with tool support.");
 					const content = interview.replaceAll("{{task}}", command.task).replaceAll("{{dir}}", `${CONFIG_DIR_NAME}/goals`).replaceAll("{{configDir}}", CONFIG_DIR_NAME).replaceAll("{{judges}}", models.map((id) => `\`${id}\``).join(", ")).replaceAll("{{thinking}}", judgeThinking ?? "omit it to use the Pi default");
+					if (state?.status === "complete") save(ctx, { ...state, dismissed: true });
 					pi.sendMessage({ customType: "goal-interview", content, display: true }, { triggerTurn: true });
 				}
 				// Print and JSON modes exit when the handler returns, which would abort the run it started.

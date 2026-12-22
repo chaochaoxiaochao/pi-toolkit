@@ -593,6 +593,13 @@ async function recordGoal() {
           decision: "blocked", summary: "The check requires manual.txt, but only README.md may change",
           evidence: ["goal.md: check: test -f manual.txt"], next_action: "Point the check in goal.md at README.md, then run /goal resume.",
         } }]);
+        else if (textOf(last).startsWith("# Set up a goal")) await streamText(stream, [
+          "1. What should the README explain?",
+          "2. What check proves it is done?",
+          "3. How should the evaluator judge the result?",
+          "4. What must stay unchanged?",
+          "5. What should I report when done?",
+        ].join("\\n"));
         else if (everything.includes("is blocked.")) await streamText(stream, "The reviewer paused the goal: the check in goal.md wants manual.txt. Point it at README.md, then run /goal resume.");
         else if (everything.includes("[Goal: docs]")) await streamText(stream, "Stopping: the check requires manual.txt, but the goal only allows README.md to change.");
         else if (last?.role === "toolResult") await streamText(stream, "Updated greet.mjs to print Hello, Pi!. The check should pass now.");
@@ -619,8 +626,12 @@ async function recordGoal() {
         await s.waitFor("Independent evaluator log:", { timeoutMs: 30_000 });
         await s.hold(1400);
         await s.waitFor("is complete", { timeoutMs: 30_000 });
+        await s.waitFor(/greet complete$/m);
         await s.hold(800);
         await s.snap("screenshot", 1600);
+        await s.type("/goal Document the greeting", { chunkSize: 3, delayMs: 70 });
+        await s.waitFor((screen) => screen.includes("What should the README explain?") && !/greet complete$/m.test(screen));
+        await s.hold(1200);
         await s.type("/goal status", { chunkSize: 3, delayMs: 70 });
         await s.key("\r", 250);
         await s.waitFor("Goal greet: complete");
