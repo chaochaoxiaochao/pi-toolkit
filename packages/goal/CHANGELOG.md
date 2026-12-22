@@ -1,3 +1,7 @@
+## 2026-12-22 - v0.1.14
+
+- Suggest a time target in the interview objective, as guidance rather than an acceptance item
+
 ## 2026-12-22 - v0.1.13
 
 - Reject ACP (AGY) review models before work starts and explain how Goal works

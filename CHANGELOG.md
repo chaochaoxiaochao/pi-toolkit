@@ -1,3 +1,7 @@
+## 2026-12-22 - v0.19.4
+
+- goal v0.1.14: Suggest a time target in the interview objective, as guidance rather than an acceptance item
+
 ## 2026-12-22 - v0.19.3
 
 - background-tasks v0.6.1: Tell the agent to reply to a user message in text before it waits again
