@@ -43,6 +43,27 @@ Goal has no overall check or review deadline. Set timeouts in the check script a
 
 [Usage & troubleshooting](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/usage.md) · [Configuration](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/configuration.md) · [Example JSON](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/examples/personal-setup/goal.json) · [goal.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/examples/greet/goal.md) · [check.sh](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/examples/greet/check.sh)
 
+## How Goal works
+
+`/goal <task>` prepares an acceptance plan for you to review. Only `/goal start <name>` starts the run. Pi records the starting Git commits, locks the files that define acceptance, and runs an initial check. If that check already passes, Pi refuses to start so you can review the criteria.
+
+```mermaid
+flowchart TD
+    Worker["Worker: main Pi session"] --> Boundary["Pi: agent_before_settle"]
+    Boundary --> Check["Goal extension runs the check command"]
+    Check --> Review["Independent reviewer reads evidence and calls goal_verdict"]
+    Review --> Decision{"Goal extension applies the verdict"}
+    Decision -->|"Check passed + complete"| Done["Goal complete"]
+    Decision -->|"Retry or corrected check"| Worker
+    Decision -->|"Blocked or failure limit reached"| Paused["Paused: fix the cause, then /goal resume"]
+```
+
+1. **Worker:** The main Pi session receives the objective and rubric and changes the project. It cannot change the locked acceptance files or mark the goal complete.
+2. **Before idle:** Goal listens for `agent_before_settle`. Pi emits this event when it is about to stop on its own. Unlike `agent_settled`, the final idle notification, this event lets the extension request another round. Goal does not run the check after a worker abort or model error.
+3. **Check:** The extension runs the `check` command from `goal.md` against the current project, not through either agent. For a directory goal, `GOAL_DIR` points to a fresh copy of the locked goal directory, separate from the worker's debug copy. Exit `0` passes; exit `124` reports a timeout.
+4. **Review:** A separate Pi session uses `judge_model` to review the rubric, the check result even if it failed, the Git diff and recent worker activity. It submits `goal_verdict` with evidence. It has no shell tool.
+5. **Decision:** A passing check **and** a `complete` verdict finish the goal. On `continue`, the extension gives `[goal-check]` feedback to the same worker and returns `continue: true` to Pi, unless the run has reached `max_failures`. On `fix_verify`, the reviewer corrects only the check files, not `goal.md`; the next round runs the corrected check without counting a worker failure. A `blocked` verdict or the failure limit pauses the goal for you.
+
 ## Testing
 
 See [TESTING.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/TESTING.md).

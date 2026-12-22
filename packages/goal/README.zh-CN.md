@@ -43,6 +43,27 @@ Goal 不限制检查或评审的总时长。在检查脚本中给可能卡住的
 
 [用法与排错](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/usage.zh-CN.md) · [配置参考](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/configuration.zh-CN.md) · [配置示例](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/examples/personal-setup/goal.json) · [goal.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/examples/greet/goal.md) · [check.sh](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/examples/greet/check.sh)
 
+## Goal 原理与流程
+
+`/goal <任务>` 只整理验收方案，供你审查。执行 `/goal start <名称>` 才会启动。Pi 记录各仓库的起始提交，锁定验收文件，并先跑一次检查。如果检查已经通过，Pi 会拒绝启动，提示你重新审查验收标准。
+
+```mermaid
+flowchart TD
+    Worker["工作 Agent：主 Pi 会话"] --> Boundary["Pi：agent_before_settle"]
+    Boundary --> Check["Goal 扩展运行验收命令"]
+    Check --> Review["独立评审 Agent 查看证据，调用 goal_verdict"]
+    Review --> Decision{"Goal 扩展处理评审结论"}
+    Decision -->|"检查通过 + complete"| Done["目标完成"]
+    Decision -->|"重试或检查已修正"| Worker
+    Decision -->|"阻塞或达到连续失败上限"| Paused["暂停：修复阻塞原因后 /goal resume"]
+```
+
+1. **工作 Agent：** 主 Pi 会话收到目标和评分标准，负责修改项目。工作 Agent 不能改动锁定的验收文件，也不能把目标标记为完成。
+2. **即将空闲：** Goal 监听 `agent_before_settle`。Pi 即将停止自动工作时触发此事件，扩展还可以要求继续一轮。最终的 `agent_settled` 只通知 Pi 已结束，不驱动检查循环。工作 Agent 被中止或模型调用报错时，本轮不跑检查。
+3. **验收检查：** 扩展直接运行 `goal.md` 的 `check` 命令，用当前项目内容做验收，不由任何 Agent 代跑。目录式 goal 的 `GOAL_DIR` 指向锁定目录的一份新副本，与工作 Agent 的调试副本分开。退出码 `0` 表示通过，`124` 表示超时。
+4. **评审 Agent：** 独立的 Pi 会话用 `judge_model` 查看评分标准、检查结果（即使失败）、Git 差异和近期工作记录。它用 `goal_verdict` 提交有证据的结论，不能运行 shell 命令。
+5. **处理结论：** 检查通过且评审给出 `complete` 才算完成。若为 `continue`，且未达到 `max_failures`，扩展把 `[goal-check]` 反馈交回同一个工作 Agent，并向 Pi 返回 `continue: true`。若为 `fix_verify`，评审只修正检查文件，不改 `goal.md`，下一轮用修正后的检查，不计一次工作失败。评审给出 `blocked` 或达到失败上限时，暂停等你处理。
+
 ## 测试
 
 见 [TESTING.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/TESTING.md)。
