@@ -1,3 +1,7 @@
+## 2026-12-22 - v0.18.15
+
+- herdr-subagents v0.14.10: Isolate unit tests from the host Herdr pane to prevent stale state reports
+
 ## 2026-12-22 - v0.18.14
 
 - goal v0.1.11: Tell the worker that a goal completed after its last reply, including in print mode on the next prompt

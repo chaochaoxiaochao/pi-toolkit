@@ -1,3 +1,7 @@
+## 2026-12-22 - v0.14.10
+
+- Isolate unit tests from the host Herdr pane to prevent stale state reports
+
 ## 2026-12-21 - v0.14.9
 
 - Herdr Subagents report protocol moved to the shared toolkit core; usage and configuration guides
