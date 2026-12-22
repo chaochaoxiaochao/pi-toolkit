@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-22 - v0.19.3
 
+- background-tasks v0.6.1: Tell the agent to reply to a user message in text before it waits again
 - Global instructions: ask before an action that costs money or makes something public, and treat an explicit request for an action as its approval.
 
 ## 2026-12-22 - v0.19.2

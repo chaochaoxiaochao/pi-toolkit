@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-22 - v0.6.1
+
+- Tell the agent to reply to a user message in text before it waits again
+
 ## 2026-12-22 - v0.6.0
 
 - Add wait to block until a task ends or the user steers, and return only new output on repeat reads

@@ -1,6 +1,6 @@
 {
   "name": "@maxiaochao/pi-background-tasks",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Claude Code–style background shells for Pi: clickable footer counter, Alt+J inspector, native Bash output parity, process-tree cleanup, and idle cache warming.",
   "type": "module",
   "keywords": [
