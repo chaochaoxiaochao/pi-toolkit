@@ -132,7 +132,7 @@ try {
 	);
 	assert.equal(extensionPairs.includes(""), false, "blank extension paths must be ignored");
 	await waitFor(() => JSON.parse(readFileSync(join(recordDirectory, "run.json"), "utf8")).status === "completed", "background run completion");
-	const completion = await emit("turn_end", { outcome: "completed", entries: [] });
+	const completion = await waitFor(() => emit("turn_end", { outcome: "completed", entries: [] }), "background completion delivery");
 	assert.equal(completion.entries[0].customType, "herdr-subagents-run");
 	assert.equal(messages.length, 0);
 
