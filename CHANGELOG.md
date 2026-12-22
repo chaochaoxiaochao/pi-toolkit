@@ -1,3 +1,7 @@
+## Unreleased
+
+- Global instructions: ask before an action that costs money or makes something public, and treat an explicit request for an action as its approval.
+
 ## 2026-12-22 - v0.19.2
 
 - Anthropic model guidance: limit repeated checks, announce slow commands, and verify other agents' objections instead of obeying them
