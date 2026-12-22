@@ -38,7 +38,15 @@ This skill reports findings and edits nothing.
 
 ## 3. Run the axes
 
-Delegate the applicable axes to independent read-only reviewers in parallel when the diff is large enough to repay their startup, or when the user wants an independent review, and a subagent tool is available, for example `herdr_subagents` with the `reviewer` Persona. Give each one the diff command, the commit list, and its brief below. Do not give it your own conclusions. Otherwise run the applicable axes yourself in sequence and keep each axis's findings separate.
+Delegate each applicable axis to its own independent read-only reviewer, all in parallel. Run the axes yourself, in sequence and with separate findings, only when one of these applies:
+
+- No subagent tool is available, or this session is itself a subagent.
+- The user asked for a quick review or no subagents.
+- The change touches one file and at most 30 changed lines.
+
+Give each reviewer the diff command, the commit list, its sources from step 2, its brief below, and the finding rules in step 4. If a reviewer cannot run commands, write the diff and commit list to a file outside the repository and pass its path. Do not give it your own conclusions.
+
+Before reporting, check each returned finding against the code. Drop a finding only when the code disproves it, and say so in the report.
 
 ### Correctness brief
 
@@ -90,7 +98,7 @@ These apply to every axis:
 
 Present the axes under `## Correctness`, `## Standards`, and `## Spec`. Do not merge or re-rank findings across axes.
 
-End with one line per axis: the finding count and the most severe finding. Do not pick one winner across axes.
+State whether subagents reviewed the axes; if not, name the exception from step 3 that applied. End with one line per axis: the finding count and the most severe finding. Do not pick one winner across axes.
 
 ## Related skills
 
