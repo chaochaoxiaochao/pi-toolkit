@@ -177,6 +177,7 @@ try {
 	assert.match(messages[0].message.content, /check: bash "\$GOAL_DIR\/check\.sh"/);
 	assert.match(messages[0].message.content, /ignore the directory's contents \(`\.pi\/\*`\)/);
 	assert.match(messages[0].message.content, /Ask exactly these five questions/);
+	assert.match(messages[0].message.content, /1\. \*\*Objective\.\*\*.*time target for the run.*never put it in the check or the judge rubric/, "the objective carries a time target that is not an acceptance item");
 	assert.match(messages[0].message.content, /these reviewers: `test\/judge-1`, and its thinking level \(omit it to use the Pi default\)\./, "the interview offers the reviewers that can run, not a fixed one");
 	assert.doesNotMatch(messages[0].message.content, /\{\{/);
 
