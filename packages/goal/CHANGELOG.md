@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-22 - v0.1.13
 
+- Reject ACP (AGY) review models before work starts and explain how Goal works
 - Reject ACP (`agy/...`) review models when a goal starts or a blocked goal resumes, and leave them out of the interview, instead of failing at the first review.
 - Name the goal file to change when its review model cannot run, and check the model when an active goal resumes.
 

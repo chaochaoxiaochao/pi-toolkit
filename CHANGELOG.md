@@ -1,3 +1,7 @@
+## 2026-12-22 - v0.19.1
+
+- goal v0.1.13: Reject ACP (AGY) review models before work starts and explain how Goal works
+
 ## 2026-12-22 - v0.19.0
 
 - background-tasks v0.6.0: Add wait to block until a task ends or the user steers, and return only new output on repeat reads
