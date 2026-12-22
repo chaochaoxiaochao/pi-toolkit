@@ -1,3 +1,7 @@
+## 2026-12-22 - v0.18.14
+
+- goal v0.1.11: Tell the worker that a goal completed after its last reply, including in print mode on the next prompt
+
 ## 2026-12-21 - v0.18.13
 
 - agy-account-pool v0.1.0: Manually switch Linux AGY logins via agy-pool or /agy_pool with Tab completion and Pi ACP reconnection

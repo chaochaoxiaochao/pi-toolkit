@@ -1,3 +1,7 @@
+## 2026-12-22 - v0.1.11
+
+- Tell the worker that a goal completed after its last reply, including in print mode on the next prompt
+
 ## 2026-12-21 - v0.1.10
 
 - Show a green completion message below the worker's last reply and keep a green complete status in the footer
