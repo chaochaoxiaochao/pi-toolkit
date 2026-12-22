@@ -1,3 +1,7 @@
+## 2026-12-22 - v0.1.12
+
+- Clear a completed goal from the footer when the interview for a new goal starts
+
 ## 2026-12-22 - v0.1.11
 
 - Tell the worker that a goal completed after its last reply, including in print mode on the next prompt

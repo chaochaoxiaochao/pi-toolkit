@@ -1,3 +1,7 @@
+## 2026-12-22 - v0.18.16
+
+- goal v0.1.12: Clear a completed goal from the footer when the interview for a new goal starts
+
 ## 2026-12-22 - v0.18.15
 
 - herdr-subagents v0.14.10: Isolate unit tests from the host Herdr pane to prevent stale state reports
