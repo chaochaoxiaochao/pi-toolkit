@@ -3,7 +3,6 @@ import {
 	commitAccount,
 	disablePool,
 	loadPoolSnapshot,
-	maskAccountId,
 	pruneMissingPoolAccounts,
 	removeAccount,
 	type PoolAccount,
@@ -351,5 +350,3 @@ export async function removePoolAccount(input: { authPath: string; statePath: st
 	await forgetState(input.statePath, result.poolDisabled ? "all" : [input.accountId, ...result.pruned.map((account) => account.id)]);
 	return result;
 }
-
-export { maskAccountId };

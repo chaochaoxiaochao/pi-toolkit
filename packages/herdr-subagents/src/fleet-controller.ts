@@ -2,7 +2,7 @@ import { watch } from "node:fs";
 import { basename, dirname } from "node:path";
 import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { Container, isKeyRelease, matchesKey, type Component, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
+import { isKeyRelease, matchesKey, type Component, type Container, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import type { HerdrAutomation } from "./herdr.ts";
 import { fleetEditorHasFocus, FleetSelection, fleetLines, readSessionTokens, type FleetTaskMetrics } from "./fleet.ts";
 import { focusActiveTask } from "./monitor.ts";
@@ -196,7 +196,6 @@ export class FleetController {
 		this.render();
 	}
 
-	resetSelection(): void { this.selection.reset(); this.render(); }
 	async focus(taskNumber: number): Promise<boolean> { return this.activeBatch ? focusActiveTask(this.activeBatch, taskNumber, this.herdr) : false; }
 
 	shutdown(): void {
@@ -218,9 +217,10 @@ export class FleetController {
 			return;
 		}
 		if (this.createWidget) {
+			const createWidget = this.createWidget;
 			this.ui.setWidget("herdr-subagents", (tui) => {
 				this.tui = tui;
-				return this.createWidget?.(fleetLines(this.activeBatch as HerdrSubagentsBatchDetails, this.selection)) ?? new Container();
+				return createWidget(fleetLines(this.activeBatch as HerdrSubagentsBatchDetails, this.selection));
 			}, { placement: "belowEditor" });
 			return;
 		}

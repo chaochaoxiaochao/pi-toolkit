@@ -1,11 +1,8 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { appendFile, mkdir, readFile, rm } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import type { HerdrAutomation } from "./herdr.ts";
-import type { OwnerIdentity } from "./ownership.ts";
-import { isActiveStatus, readReport, readRunRecord, readTaskRecord, type PersistedDocument, type RunStatus, type TaskActivity, type TaskRecord, type TaskStatus } from "./records.ts";
+import { isActiveStatus, readReport, readRunRecord, readTaskRecord, type PersistedDocument, type RunStatus, type TaskRecord, type TaskStatus } from "./records.ts";
 import { findRunDirectory } from "./run-locator.ts";
-import { resumeHistoricalTaskConcurrent } from "./historical-resume.ts";
 
 export interface HistoricalTask { order: number; id: string; name: string; agent: string; status: TaskStatus; summary?: string; question?: string; documents: PersistedDocument[]; recordDirectory: string; sessionFile: string; model?: string; thinking?: string; tools?: string[]; skills: string[]; extensions?: string[]; access?: string; }
 export interface HistoricalRun { id: string; label: string; status: RunStatus; startedAt: string; completedAt?: string; effectiveConcurrency?: number; cleanupPendingTabIds?: string[]; tasks: HistoricalTask[]; recordDirectory: string; }
@@ -92,11 +89,4 @@ export async function cleanSubagentRun(cwd: string, runId: string): Promise<bool
 	if (run.cleanupPendingTabIds?.length) throw new Error(`Subagent run '${canonicalRunId}' is still waiting to clean up Herdr tabs ${run.cleanupPendingTabIds.join(", ")}.`);
 	await rm(runDirectory, { recursive: true, force: false });
 	return true;
-}
-
-export interface ResumeHistoricalTaskOptions { herdr?: HerdrAutomation; signal?: AbortSignal; owner?: OwnerIdentity; onCleanupError?: (message: string) => void; stalledWarningSeconds?: number; onStalled?: (message: string) => void; onUpdate?: (result: ResumeHistoricalTaskResult) => void; }
-export interface ResumeHistoricalTaskResult { runId: string; label: string; status: TaskStatus; summary: string; documents: PersistedDocument[]; tabId: string; paneId: string; sessionFile: string; activity: TaskActivity[]; }
-
-export async function resumeHistoricalTask(cwd: string, runId: string, taskNumber: number, prompt: string, options: ResumeHistoricalTaskOptions = {}): Promise<ResumeHistoricalTaskResult> {
-	return resumeHistoricalTaskConcurrent(cwd, runId, taskNumber, prompt, options);
 }

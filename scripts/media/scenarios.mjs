@@ -801,10 +801,9 @@ async function recordClaudeCage() {
     // Media wrapper around real createGuestService (same stdio protocol as production!)
     const cageStub = join(work, "cage-bridge.mjs");
     const serviceUrl = join(REPO_ROOT, "packages/claude-cage/guest/service.mjs");
-    const protoUrl = join(REPO_ROOT, "packages/claude-cage/guest/protocol.mjs");
     const upUrl = join(REPO_ROOT, "packages/claude-cage/guest/upstream.mjs");
     writeFileSync(cageStub, `#!/usr/bin/env node
-import { createGuestService, readyLine } from ${JSON.stringify(serviceUrl)};
+import { createGuestService } from ${JSON.stringify(serviceUrl)};
 import { upstreamVersion } from ${JSON.stringify(upUrl)};
 
 const revision = upstreamVersion(${JSON.stringify(join(REPO_ROOT, "packages/claude-cage/guest"))});

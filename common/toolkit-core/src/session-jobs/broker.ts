@@ -4,7 +4,7 @@ import { PiBoundaryDelivery, type CompletionEntry, type CompletionMessage } from
 import { SessionJobRuntime } from "./runtime.ts";
 
 export const SESSION_JOB_BROKER_SYMBOL = Symbol.for("pi-toolkit-core/session-jobs");
-const PROTOCOL_VERSION = 1;
+export const SESSION_JOBS_PROTOCOL_VERSION = 1;
 
 export const CACHE_REFRESH_ENTRY_TYPE = "toolkit-cache-refresh";
 
@@ -84,12 +84,12 @@ function globalBroker(): GlobalBroker {
 	const root = globalThis as typeof globalThis & { [SESSION_JOB_BROKER_SYMBOL]?: GlobalBroker };
 	const existing = root[SESSION_JOB_BROKER_SYMBOL];
 	if (existing) {
-		if (existing.protocolVersion !== PROTOCOL_VERSION) {
-			throw new Error(`Session Job Runtime protocol mismatch: loaded v${existing.protocolVersion}, requested v${PROTOCOL_VERSION}`);
+		if (existing.protocolVersion !== SESSION_JOBS_PROTOCOL_VERSION) {
+			throw new Error(`Session Job Runtime protocol mismatch: loaded v${existing.protocolVersion}, requested v${SESSION_JOBS_PROTOCOL_VERSION}`);
 		}
 		return existing;
 	}
-	const created: GlobalBroker = { protocolVersion: PROTOCOL_VERSION, generation: 0, sessions: new Map() };
+	const created: GlobalBroker = { protocolVersion: SESSION_JOBS_PROTOCOL_VERSION, generation: 0, sessions: new Map() };
 	root[SESSION_JOB_BROKER_SYMBOL] = created;
 	return created;
 }

@@ -115,10 +115,10 @@ export async function recordUsage(input: {
 	usage: AccountUsage;
 	/** An available live observation disproves only quota evidence no newer than itself. */
 	clearQuotaCooldowns?: boolean;
-}): Promise<boolean> {
-	return withPoolStateTransaction(input.statePath, (state) => {
+}): Promise<void> {
+	await withPoolStateTransaction(input.statePath, (state) => {
 		const existing = state.accounts[input.account.id];
-		if ((existing?.usage?.observedAtMs ?? 0) >= input.usage.observedAtMs) return { result: false };
+		if ((existing?.usage?.observedAtMs ?? 0) >= input.usage.observedAtMs) return { result: undefined };
 		const record: AccountStateRecord = { ...(existing ?? emptyRecord()), usage: input.usage };
 		if (input.clearQuotaCooldowns) {
 			record.cooldowns = Object.fromEntries(
@@ -128,7 +128,7 @@ export async function recordUsage(input: {
 				),
 			);
 		}
-		return { value: { ...state, accounts: { ...state.accounts, [input.account.id]: record } }, result: true };
+		return { value: { ...state, accounts: { ...state.accounts, [input.account.id]: record } }, result: undefined };
 	});
 }
 

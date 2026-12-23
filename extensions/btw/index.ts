@@ -456,7 +456,7 @@ export default function (pi: ExtensionAPI) {
 				for (let i = 0; i < line.length; i += width) {
 					wrapped.push(line.slice(i, i + width));
 				}
-				return wrapped.length > 0 ? wrapped : [""];
+				return wrapped;
 			});
 		}
 	}
@@ -495,7 +495,7 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	function getTranscriptLinesInner(width: number, theme: ExtensionContext["ui"]["theme"]): string[] {
-		if (thread.length === 0 && !pendingQuestion && !pendingAnswer && !pendingError) {
+		if (thread.length === 0 && !pendingQuestion) {
 			return [theme.fg("dim", "No BTW messages yet. Type a question below.")];
 		}
 
@@ -603,7 +603,7 @@ export default function (pi: ExtensionAPI) {
 		}
 	}
 
-	async function resetThread(ctx: ExtensionContext | ExtensionCommandContext, persist = true): Promise<void> {
+	async function resetThread(): Promise<void> {
 		thread = [];
 		pendingQuestion = null;
 		pendingAnswer = "";
@@ -614,10 +614,8 @@ export default function (pi: ExtensionAPI) {
 		setOverlayStatus("Ready");
 		await disposeSideSession();
 		overlayRuntime?.scrollToEnd?.();
-		if (persist) {
-			const details: BtwResetDetails = { timestamp: Date.now() };
-			pi.appendEntry(BTW_RESET_TYPE, details);
-		}
+		const details: BtwResetDetails = { timestamp: Date.now() };
+		pi.appendEntry(BTW_RESET_TYPE, details);
 		syncOverlay();
 	}
 
@@ -888,7 +886,7 @@ export default function (pi: ExtensionAPI) {
 				pi.sendUserMessage(message, { deliverAs: "followUp" });
 			}
 
-			await resetThread(ctx);
+			await resetThread();
 			notify(ctx, "Injected BTW summary into main chat.", "info");
 		} catch (error) {
 			sideBusy = false;
@@ -968,7 +966,6 @@ export default function (pi: ExtensionAPI) {
 			if (response.stopReason === "length") {
 				notify(ctx, "BTW answer was cut off by the output token limit.", "warning");
 			}
-			pendingAnswer = answer;
 			const details: BtwDetails = {
 				question,
 				answer,
@@ -1032,14 +1029,12 @@ export default function (pi: ExtensionAPI) {
 						setOverlayStatus("Continuing BTW thread.");
 						await ensureOverlay(ctx);
 					} else if (choice === "Start fresh") {
-						await resetThread(ctx, true);
-						setOverlayStatus("Ready");
+						await resetThread();
 						await ensureOverlay(ctx);
 					}
 					// null = user cancelled (Esc), do nothing
 				} else {
-					await resetThread(ctx, true);
-					setOverlayStatus("Ready");
+					await resetThread();
 					await ensureOverlay(ctx);
 				}
 				return;

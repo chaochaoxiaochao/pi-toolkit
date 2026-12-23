@@ -75,7 +75,7 @@ export default function (pi: ExtensionAPI) {
     getArgumentCompletions: (prefix) => agyPoolArgumentCompletions(prefix, listAccounts),
     async handler(args, ctx) {
       const [action = 'status', target, ...extra] = args.trim() ? args.trim().split(/\s+/) : [];
-      if (!['status', 'add', 'use', 'remove'].includes(action) || extra.length || target?.startsWith('-') ||
+      if (!AGY_POOL_SUBCOMMANDS.some(cmd => cmd.name === action) || extra.length || target?.startsWith('-') ||
           (target && action !== 'use' && action !== 'remove')) {
         return ctx.ui.notify('Usage: /agy_pool status | add | use [account] | remove [account]', 'error');
       }

@@ -112,7 +112,7 @@ function fakeHerdr() {
 		async getAgentState() { return "unknown"; },
 		async waitForAgentChange() { await new Promise((resolve) => setTimeout(resolve, 5)); },
 		async isTaskRunning(paneId) { return alive.get(paneId) === true; },
-		async renamePane() {}, async renameTab() {}, async focusPane() {},
+		async renamePane() {}, async focusPane() {},
 		async isTabFocused() { return false; }, async waitForTabUnfocused() {},
 		async paneExists() { return true; }, async closeTab() {},
 	};

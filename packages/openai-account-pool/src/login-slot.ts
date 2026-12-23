@@ -53,7 +53,6 @@ function withCancellation<T>(answer: Promise<T>, signal: AbortSignal | undefined
 
 export class LoginSlot {
 	private readonly aborter = new AbortController();
-	private dialog: LoginDialog | undefined;
 	private opening: Promise<LoginDialog> | undefined;
 	private hide: (() => void) | undefined;
 	private dismissed: Promise<unknown> = Promise.resolve();
@@ -101,7 +100,6 @@ export class LoginSlot {
 			.mount((dialog, close) => {
 				// Cancelling inside the dialog cancels the login, the same key `/login` honours.
 				dialog.signal.addEventListener("abort", () => this.aborter.abort(), { once: true });
-				this.dialog = dialog;
 				this.hide = close;
 				ready(dialog);
 			})
@@ -115,7 +113,6 @@ export class LoginSlot {
 	private async unmount(): Promise<void> {
 		const hide = this.hide;
 		const dismissed = this.dismissed;
-		this.dialog = undefined;
 		this.opening = undefined;
 		this.hide = undefined;
 		this.dismissed = Promise.resolve();

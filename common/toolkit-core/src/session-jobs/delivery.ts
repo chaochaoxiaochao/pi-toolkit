@@ -171,18 +171,17 @@ export class PiBoundaryDelivery {
 					message = rendered;
 				}
 			} catch (error) {
-				const failed = selected.length === 0 ? first : candidate!;
+				const failed = candidate!;
 				this.pending.delete(failed.id);
 				this.consumed.add(failed.id);
 				this.host.reportError(error instanceof Error ? error.message : String(error));
 				continue;
 			}
-			if (!message) throw new Error(`Completion '${first.id}' renderer returned no message`);
 			for (const entry of selected) {
 				this.pending.delete(entry.id);
 				this.consumed.add(entry.id);
 			}
-			return { message, entries: selected };
+			return { message: message!, entries: selected };
 		}
 		return undefined;
 	}

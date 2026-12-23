@@ -88,7 +88,7 @@ RUN_REAL_HERDR=0
 if [[ "$SLUG" == herdr-subagents || "$CORE_CHANGED" == 1 ]]; then
   RUN_REAL_HERDR=1
 else
-  if [[ -z "$BASE_TAG" ]] || ! git diff --quiet "$BASE_TAG" -- packages/herdr-subagents || [[ -n "$(git status --porcelain -- packages/herdr-subagents)" ]]; then
+  if ! git diff --quiet "$BASE_TAG" -- packages/herdr-subagents || [[ -n "$(git status --porcelain -- packages/herdr-subagents)" ]]; then
     RUN_REAL_HERDR=1
   fi
 fi

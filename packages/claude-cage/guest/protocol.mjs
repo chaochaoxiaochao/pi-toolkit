@@ -9,10 +9,6 @@ export function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-export function isId(value) {
-  return (typeof value === "string" && value.length > 0 && value.length <= 256) || Number.isSafeInteger(value);
-}
-
 export function encodeFrame(frame, maxBytes = MAX_FRAME_BYTES) {
   const json = JSON.stringify(frame);
   const bytes = Buffer.byteLength(json);
@@ -90,7 +86,7 @@ export async function* readFrames(stream, options = {}) {
       start = newline + 1;
     }
   }
-  if (size > 0 || parts.length > 0) throw new Error("Protocol ended with a partial frame");
+  if (size > 0) throw new Error("Protocol ended with a partial frame");
 }
 
 function publicBlock(block, type) {

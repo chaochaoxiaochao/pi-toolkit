@@ -10,20 +10,15 @@ interface RunPaneAllocatorOptions {
 	run: RunRecord;
 	runFile: string;
 	signal?: AbortSignal;
-	validateExistingPane?: boolean;
 	onCleanupError?: (message: string) => void;
 }
 
 export class RunPaneAllocator {
 	private allocation = Promise.resolve();
-	private readonly paneIds: string[];
-	private lastPaneId?: string;
 	private readonly options: RunPaneAllocatorOptions;
 
 	constructor(options: RunPaneAllocatorOptions) {
 		this.options = options;
-		this.paneIds = Array.isArray(options.run.paneIds) ? [...options.run.paneIds] : [];
-		this.lastPaneId = this.paneIds.at(-1);
 	}
 
 	get tabId(): string | undefined { return this.options.run.tabId; }
@@ -35,15 +30,8 @@ export class RunPaneAllocator {
 			const env = childEnvironment(taskDirectory);
 			const allocated = await withRunStateLock(runFile, signal, async (latest) => {
 				const currentPaneIds = [...(latest.paneIds ?? [])];
-				let lastPaneId = currentPaneIds.at(-1);
-				let anchorExists = Boolean(latest.tabId && lastPaneId);
-				if (anchorExists && this.options.validateExistingPane) {
-					const surviving: string[] = [];
-					for (const existingPaneId of currentPaneIds) if (await herdr.paneExists(existingPaneId, signal)) surviving.push(existingPaneId);
-					currentPaneIds.splice(0, currentPaneIds.length, ...surviving);
-					lastPaneId = currentPaneIds.at(-1);
-					anchorExists = Boolean(lastPaneId);
-				}
+				const lastPaneId = currentPaneIds.at(-1);
+				const anchorExists = Boolean(latest.tabId && lastPaneId);
 				let staleTabId: string | undefined;
 				if (!anchorExists) {
 					staleTabId = latest.tabId;
@@ -60,8 +48,6 @@ export class RunPaneAllocator {
 				latest.paneIds = currentPaneIds;
 				return { latest, staleTabId: staleTabId && staleTabId !== latest.tabId ? staleTabId : undefined };
 			});
-			this.paneIds.splice(0, this.paneIds.length, ...(allocated.latest.paneIds ?? []));
-			this.lastPaneId = this.paneIds.at(-1);
 			Object.assign(run, allocated.latest);
 			if (allocated.staleTabId) {
 				const staleTabId = allocated.staleTabId;

@@ -26,7 +26,6 @@ export function parseDuration(input: string): number {
 	let total = 0;
 	let offset = 0;
 	for (const match of value.matchAll(DURATION_PART)) {
-		if (match.index !== offset) throw new Error(`invalid interval: ${input}`);
 		const amount = Number(match[1]);
 		const unit = match[2];
 		const multiplier = unit === "ms" ? 1 : unit === "s" ? 1_000 : unit === "m" ? 60_000 : unit === "h" ? 3_600_000 : 86_400_000;

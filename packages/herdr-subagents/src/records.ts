@@ -1,5 +1,6 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { readFile, rename } from "node:fs/promises";
+import { join } from "node:path";
 import { writeJsonAtomic } from "./state.ts";
 import type { ResolvedParentLoadout } from "./parent-resources.ts";
 
@@ -27,25 +28,6 @@ export interface PersistedReport {
 	reportedAt?: string;
 }
 
-export interface ResumeMember {
-	paneId: string;
-	generation: number;
-	agentName: string;
-	attemptId: string;
-	ownerSessionId?: string;
-	ownerProcessId?: number;
-	ownerToken: string;
-	phase: "allocating" | "running" | "blocked";
-}
-
-export interface ResumeState {
-	generation: number;
-	phase: "active" | "closing";
-	tabId: string;
-	paneIds: string[];
-	active: Record<string, ResumeMember>;
-}
-
 export interface RunRecord {
 	id: string;
 	label: string;
@@ -69,7 +51,6 @@ export interface RunRecord {
 	error?: string;
 	cleanupError?: string;
 	cleanupPendingTabIds?: string[];
-	resume?: ResumeState;
 }
 
 export interface TaskRecord {
@@ -151,21 +132,16 @@ export function projectTaskActivity(task: TaskRecord, index = task.order - 1): T
 	};
 }
 
-export interface TurnRecord {
-	attempt: number;
-	prompt?: string;
-	status: TaskStatus;
-	summary?: string;
-	documents?: PersistedDocument[];
-	sessionFile?: string;
-	startedAt?: string;
-	completedAt?: string;
-	tabId?: string;
-	paneId?: string;
-	agentName?: string;
-	question?: string;
-	error?: string;
-	events?: Array<Record<string, unknown>>;
+export interface TaskEntry {
+	directory: string;
+	task: TaskRecord;
+}
+
+export async function readTaskEntries(runDirectory: string): Promise<TaskEntry[]> {
+	return Promise.all(readdirSync(join(runDirectory, "tasks")).sort().map(async (entry) => {
+		const directory = join(runDirectory, "tasks", entry);
+		return { directory, task: await readTaskRecord(join(directory, "task.json")) };
+	}));
 }
 
 async function readObject(path: string): Promise<Record<string, unknown>> {
@@ -195,13 +171,6 @@ export async function readTaskRecord(path: string): Promise<TaskRecord> {
 	if (!Number.isInteger(record.order) || Number(record.order) < 1) throw new Error(`Invalid task order in ${path}.`);
 	if (!TASK_STATUSES.has(record.status as TaskStatus)) throw new Error(`Invalid task status in ${path}.`);
 	return record as unknown as TaskRecord;
-}
-
-export async function readTurnRecord(path: string): Promise<TurnRecord> {
-	const record = await readObject(path);
-	if (!Number.isInteger(record.attempt) || Number(record.attempt) < 1) throw new Error(`Invalid turn attempt in ${path}.`);
-	if (!TASK_STATUSES.has(record.status as TaskStatus)) throw new Error(`Invalid turn status in ${path}.`);
-	return record as unknown as TurnRecord;
 }
 
 export function parseReport(value: unknown, source = "structured report"): PersistedReport {
@@ -259,39 +228,37 @@ export function applyLifecycleStatus<T extends { status: string; question?: stri
 	return record;
 }
 
-export function applyTaskStatus<T extends TaskRecord | TurnRecord>(record: T, status: TaskStatus, options: { question?: string; error?: string; at?: string } = {}): T {
+export function applyTaskStatus(record: TaskRecord, status: TaskStatus, options: { question?: string; error?: string; at?: string } = {}): TaskRecord {
 	const terminal = record.status === "completed" || record.status === "failed" || record.status === "cancelled";
 	if (terminal && record.status !== status) throw new Error(`Task is already terminal (${record.status}); terminal tasks are immutable.`);
 	const at = options.at ?? new Date().toISOString();
-	if ("order" in record) {
-		if (record.status === "running" && status !== "running") {
-			const activeStarted = Date.parse(record.activeStartedAt ?? record.startedAt ?? "");
-			const ended = Date.parse(at);
-			if (Number.isFinite(activeStarted) && Number.isFinite(ended) && ended >= activeStarted) record.elapsedMs = Math.max(0, Number(record.elapsedMs ?? 0)) + (ended - activeStarted);
-			delete record.activeStartedAt;
-		} else if (status === "running" && record.status !== "running") {
-			if (!(typeof record.elapsedMs === "number" && Number.isFinite(record.elapsedMs))) {
-				const frozenAt = record.status === "blocked" ? record.updatedAt : isSettledRunStatus(record.status) ? record.completedAt : undefined;
-				const started = Date.parse(record.startedAt ?? "");
-				const ended = Date.parse(frozenAt ?? "");
-				if (Number.isFinite(started) && Number.isFinite(ended) && ended >= started) record.elapsedMs = ended - started;
-			}
-			record.startedAt ??= at;
-			record.activeStartedAt = at;
+	if (record.status === "running" && status !== "running") {
+		const activeStarted = Date.parse(record.activeStartedAt ?? record.startedAt ?? "");
+		const ended = Date.parse(at);
+		if (Number.isFinite(activeStarted) && Number.isFinite(ended) && ended >= activeStarted) record.elapsedMs = Math.max(0, Number(record.elapsedMs ?? 0)) + (ended - activeStarted);
+		delete record.activeStartedAt;
+	} else if (status === "running" && record.status !== "running") {
+		if (!(typeof record.elapsedMs === "number" && Number.isFinite(record.elapsedMs))) {
+			const frozenAt = record.status === "blocked" ? record.updatedAt : undefined;
+			const started = Date.parse(record.startedAt ?? "");
+			const ended = Date.parse(frozenAt ?? "");
+			if (Number.isFinite(started) && Number.isFinite(ended) && ended >= started) record.elapsedMs = ended - started;
 		}
+		record.startedAt ??= at;
+		record.activeStartedAt = at;
 	}
 	return applyLifecycleStatus(record, status, { ...options, at });
 }
 
-export async function settleAttemptFailure<T extends TaskRecord | TurnRecord>(
-	record: T,
+export async function settleAttemptFailure(
+	record: TaskRecord,
 	reportPath: string,
 	options: { cancelled: boolean; error: string; name: string; summary?: string; at?: string; replaceReport?: boolean },
 ): Promise<{ status: "cancelled" | "failed"; report: PersistedReport }> {
 	const status = options.cancelled ? "cancelled" : "failed";
 	const at = options.at ?? new Date().toISOString();
 	applyTaskStatus(record, status, { error: options.error, at });
-	if ("order" in record) clearTaskRuntime(record);
+	clearTaskRuntime(record);
 	const report: PersistedReport = {
 		status: "failed",
 		summary: options.summary ?? `${options.name} ${options.cancelled ? "was cancelled" : "failed"}.`,
@@ -316,8 +283,8 @@ export function applyTaskRuntime(record: TaskRecord, state: TaskRuntimeState, di
 	else delete record.runtimeDiagnostic;
 }
 
-export function applyReport(record: TaskRecord | TurnRecord, report: PersistedReport, completedAt = new Date().toISOString()): "blocked" | "completed" | "failed" {
+export function applyReport(record: TaskRecord, report: PersistedReport, completedAt = new Date().toISOString()): "blocked" | "completed" | "failed" {
 	applyTaskStatus(record, report.status, { at: completedAt, question: report.question, error: report.error });
-	if ("order" in record) clearTaskRuntime(record);
+	clearTaskRuntime(record);
 	return report.status;
 }

@@ -250,8 +250,7 @@ export function createCageProvider(profile: CageProfile | undefined, profileErro
 			try {
 				if (previousWarm) await previousWarm.settled;
 				signal.throwIfAborted();
-				if (!profile) throw new Error(profileError ?? "Claude Cage is not configured");
-				if (!connection) throw new Error("Claude Cage connection is unavailable");
+				if (!profile || !connection) throw new Error(profileError ?? "Claude Cage is not configured");
 				if (model.provider !== PROVIDER_ID || model.api !== API_ID) throw new Error("Invalid Claude Cage model identity");
 				// Only the transcript and the four supported stream settings are on the
 				// wire. Payload hooks cannot retarget the profile, model, or session.
@@ -349,7 +348,6 @@ export function createCageProvider(profile: CageProfile | undefined, profileErro
 				priorityOperations--;
 			}
 		},
-		get connectionState() { return connection?.state ?? "unavailable"; },
 		get accountId() { return connection?.accountId; },
 		signal: lifecycle.signal,
 		shutdown() {

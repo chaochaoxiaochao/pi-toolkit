@@ -34,8 +34,3 @@ export function reportProtocolPrompt(
 		"Do not pause for parent input; make a reasonable assumption or report failed with the missing requirement.",
 	].filter((line, index) => line || index > 1).join("\n").trim();
 }
-
-export function continuationSystemPrompt(originalPrompt: string | undefined, instruction: string, kind: Exclude<ReportPromptKind, "initial">): string {
-	if (!originalPrompt?.trim()) return reportProtocolPrompt(instruction, kind);
-	return [TURN_INTRO[kind], originalPrompt.trim(), "", instruction.trim()].join("\n").trim();
-}

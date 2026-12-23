@@ -53,7 +53,7 @@ export function batchFixture(onPrompt) {
 		},
 		async isTaskRunning(paneId) { return panes.get(paneId)?.alive === true; },
 		async waitForAgentChange(target, signal) { await waitGate(agents.get(target).changed, signal); },
-		async renamePane() {}, async renameTab() {}, async focusPane() {},
+		async renamePane() {}, async focusPane() {},
 		async isTabFocused() { return false; }, async waitForTabUnfocused() {},
 		async paneExists() { return true; }, async closeTab() {},
 	};

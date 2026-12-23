@@ -246,9 +246,9 @@ export default function (pi: ExtensionAPI, dependencies: {
 	};
 	const perform = async (params: Params, ctx: ExtensionContext | undefined, signal?: AbortSignal) => {
 		validate(params);
-		if (!manager) throw new Error("Background tasks session is not ready");
+		if (!manager || !ctx) throw new Error("Background tasks session is not ready");
 		if (params.action === "start") {
-			const task = manager.start({ command: params.command!, description: params.description, cwd: params.cwd, timeout: params.timeout }, ctx?.cwd ?? process.cwd());
+			const task = manager.start({ command: params.command!, description: params.description, cwd: params.cwd, timeout: params.timeout }, ctx.cwd ?? process.cwd());
 			return {
 				text: `Started ${formatTask(task)}\n${startNotice}`,
 				data: { action: params.action, task }, details: { action: params.action, task }, isError: false,
@@ -267,7 +267,6 @@ export default function (pi: ExtensionAPI, dependencies: {
 		}
 		let waited = "";
 		if (params.action === "wait") {
-			if (!ctx) throw new Error("wait needs a session context");
 			const seconds = Math.min(params.timeout ?? WAIT_MAX_SECONDS, WAIT_MAX_SECONDS);
 			const reason = await waitForTask(manager, params.id!, seconds, ctx, signal);
 			if (reason === "message") waited = "Wait stopped because the user sent a message. Reply to it in text before you call wait again. The task keeps running.\n";

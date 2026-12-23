@@ -79,7 +79,6 @@ class CDP {
     this.ws = ws;
     this.id = 0;
     this.callbacks = new Map();
-    this.sessions = new Map();
     this.eventHandlers = new Map();
 
     ws.on("message", (data) => {
@@ -120,7 +119,7 @@ class CDP {
 
   emit(method, params, sessionId) {
     const handlers = this.eventHandlers.get(method);
-    if (!handlers || handlers.size === 0) return;
+    if (!handlers) return;
     for (const handler of handlers) {
       try {
         handler(params, sessionId);

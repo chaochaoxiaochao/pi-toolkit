@@ -21,7 +21,6 @@ const globalTimeout = setTimeout(() => {
 }, 300000);
 
 const PICK_SCRIPT = `(message) => {
-  if (!message) throw new Error("pick() requires a message parameter");
   return new Promise((resolve) => {
     const selections = [];
     const selectedElements = new Set();

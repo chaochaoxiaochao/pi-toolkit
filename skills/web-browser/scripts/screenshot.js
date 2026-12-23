@@ -166,8 +166,6 @@ try {
     }
   }
 
-  log("closing...");
-  cdp.close();
   log("done");
 } catch (e) {
   console.error("✗", e.message);

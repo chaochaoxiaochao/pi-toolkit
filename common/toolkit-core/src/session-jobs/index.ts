@@ -31,9 +31,8 @@ export {
 	bindSessionJobRuntime,
 	CACHE_REFRESH_ENTRY_TYPE,
 	SESSION_JOB_BROKER_SYMBOL,
+	SESSION_JOBS_PROTOCOL_VERSION,
 	type SessionJobBinding,
 	type SessionJobBindingOptions,
 	type SessionJobExtensionAPI,
 } from "./broker.ts";
-
-export const SESSION_JOBS_PROTOCOL_VERSION = 1;

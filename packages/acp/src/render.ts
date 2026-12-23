@@ -21,7 +21,7 @@ function renderTool(card: Card, cwd: string, streaming: boolean, expanded: boole
   };
   const args = read ? { path: card.path } : bash ? { command: card.command } : {};
   // Text-only snapshots: Pi already requests a render on every message update.
-  const component = new ToolExecutionComponent(definition?.name ?? card.title, card.id, args,
+  const component = new ToolExecutionComponent(definition.name, card.id, args,
     { showImages: false }, definition, { requestRender() {} } as TUI, cwd);
   component.setArgsComplete();
   // These are disposable snapshots, not live Pi executions. Starting Pi's timer would

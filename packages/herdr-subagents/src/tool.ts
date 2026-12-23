@@ -278,24 +278,21 @@ async function executeBatch({ params, signal, onUpdate, ctx, dependencies, disco
 		return { content: [{ type: "text", text: lines.join("\n") }], details: { ...result, prompts: tasks.map((task) => task.prompt) }, ...(isError ? { isError: true } : {}) };
 	} catch (error) {
 		const text = error instanceof Error ? error.message : String(error);
-		const diagnostic = error as { recordDirectory?: string; runId?: string };
-		return errorResponse(text, { ...(diagnostic.recordDirectory ? { recordDirectory: diagnostic.recordDirectory } : {}), ...(diagnostic.runId ? { runId: diagnostic.runId } : {}) });
+		return errorResponse(text);
 	}
 }
 
 export async function executeHerdrSubagents(
-	params: HerdrSubagentsRunParams | HerdrSubagentsToolParams,
+	params: HerdrSubagentsRunParams,
 	signal: AbortSignal | undefined,
 	onUpdate: ((response: ToolResponse) => void) | undefined,
 	ctx: HerdrSubagentsToolContext,
 	dependencies: HerdrSubagentsToolDependencies,
 ): Promise<ToolResponse> {
-	if (params.action) return executeHerdrSubagentsControl(params as HerdrSubagentsControlToolParams, signal, onUpdate, ctx, dependencies);
-	const runParams = params as HerdrSubagentsRunParams;
-	const validationError = validateRunParams(runParams);
+	const validationError = validateRunParams(params);
 	if (validationError) return { content: [{ type: "text", text: validationError }], details: { errorMessage: validationError }, isError: true };
 	const discovery = dependencies.configuration ?? loadSubagentConfiguration(ctx.cwd, dependencies.agentsDirectory, modelId(ctx), dependencies.configurationPaths);
-	const execution = { params: runParams, signal, onUpdate, ctx, dependencies, discovery };
+	const execution = { params, signal, onUpdate, ctx, dependencies, discovery };
 	return executeBatch(execution);
 }
 

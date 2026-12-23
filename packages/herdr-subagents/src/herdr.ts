@@ -42,7 +42,6 @@ export interface HerdrAutomation {
 	waitForAgentChange?(target: string, signal?: AbortSignal): Promise<void>;
 	splitPane(request: SplitPaneRequest): Promise<{ paneId: string }>;
 	renamePane(paneId: string, label: string, signal?: AbortSignal): Promise<void>;
-	renameTab(tabId: string, label: string, signal?: AbortSignal): Promise<void>;
 	focusPane(paneId: string, signal?: AbortSignal): Promise<void>;
 	isTabFocused(tabId: string, signal?: AbortSignal): Promise<boolean>;
 	waitForTabUnfocused(tabId: string, signal?: AbortSignal): Promise<void>;
@@ -208,10 +207,6 @@ export class CliHerdrAutomation implements HerdrAutomation {
 
 	async renamePane(paneId: string, label: string, signal?: AbortSignal): Promise<void> {
 		await runCommand(this.binary, ["pane", "rename", paneId, label], signal);
-	}
-
-	async renameTab(tabId: string, label: string, signal?: AbortSignal): Promise<void> {
-		await runCommand(this.binary, ["tab", "rename", tabId, label], signal);
 	}
 
 	async focusPane(paneId: string, signal?: AbortSignal): Promise<void> {

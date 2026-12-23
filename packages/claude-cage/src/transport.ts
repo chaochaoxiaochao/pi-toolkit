@@ -93,13 +93,17 @@ function hostEnvironment(profile: CageProfile): NodeJS.ProcessEnv {
 	return env;
 }
 
-function launchService(profile: CageProfile): ChildProcessWithoutNullStreams {
+function assertProfileFiles(profile: CageProfile) {
 	try {
 		checkedFile(profile.config, constants.R_OK);
 		checkedFile(profile.executable, constants.X_OK);
 	} catch {
 		throw new Error("Check the Cage executable and profile paths in claude-cage.json");
 	}
+}
+
+function launchService(profile: CageProfile): ChildProcessWithoutNullStreams {
+	assertProfileFiles(profile);
 	const nodePath = join(dirname(profile.servicePath), "node");
 	const command = [
 		"env", "-u", "NODE_OPTIONS", "-u", "NODE_PATH", "-u", "LD_PRELOAD", "-u", "LD_LIBRARY_PATH", "-u", "LD_AUDIT",
@@ -231,7 +235,6 @@ export class CageConnection {
 	}
 
 	get state() { return this.#state; }
-	get fatalError() { return this.#fatal; }
 	/** The Claude account Cage locked for this connection; undefined until it starts. */
 	get accountId() { return this.#ready?.accountId; }
 
@@ -446,15 +449,10 @@ export function createCageConnection(profile: CageProfile, options?: Constructor
 	return new CageConnection(profile, options);
 }
 
-async function runSetupProcess(
+export async function runCageSetupStep(
 	profile: CageProfile, script: string, input: Buffer | undefined, signal: AbortSignal, timeoutMs: number,
 ): Promise<string> {
-	try {
-		checkedFile(profile.config, constants.R_OK);
-		checkedFile(profile.executable, constants.X_OK);
-	} catch {
-		throw new Error("Check the Cage executable and profile paths in claude-cage.json");
-	}
+	assertProfileFiles(profile);
 	const child = spawn(profile.executable, ["run", "--workdir", "/tmp", "--", "bash", "-c", script], {
 		env: hostEnvironment(profile), cwd: "/tmp", stdio: ["pipe", "pipe", "pipe"],
 	});
@@ -481,10 +479,4 @@ async function runSetupProcess(
 	} finally {
 		if (child.exitCode === null) await stopChild(child, closed);
 	}
-}
-
-export function runCageSetupStep(
-	profile: CageProfile, script: string, input: Buffer | undefined, signal: AbortSignal, timeoutMs: number,
-): Promise<string> {
-	return runSetupProcess(profile, script, input, signal, timeoutMs);
 }

@@ -27,12 +27,11 @@ function syncManagedFile(target, content, label) {
   if (stat?.isSymbolicLink()) {
     unlinkSync(target);
   } else if (stat && readFileSync(target, "utf8") === content) {
-    return false;
+    return;
   }
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, content, "utf8");
   console.log(`[pi-toolkit] ${label} synced ->`, target);
-  return true;
 }
 
 const agentDir = resolveAgentDir();

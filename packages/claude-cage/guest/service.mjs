@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   DEFAULT_INACTIVITY_TIMEOUT_MS, MAX_FRAME_BYTES, MAX_TIMEOUT_MS, PROTOCOL_VERSION,
-  compactAssistantEvent, isId, isRecord, readFrames, writeFrame,
+  compactAssistantEvent, isRecord, readFrames, writeFrame,
 } from "./protocol.mjs";
 
 const METADATA_TIMEOUT_MS = 25_000;
@@ -270,7 +270,7 @@ export function createGuestService(upstream, options = {}) {
             active.controller.abort(new Error("Guest request cancelled"));
             continue;
           }
-          if (!isId(frame.id) || !Number.isSafeInteger(frame.id) || frame.id <= lastRequestId) {
+          if (!Number.isSafeInteger(frame.id) || frame.id <= lastRequestId) {
             throw new Error("Request IDs must be increasing positive integers");
           }
           lastRequestId = frame.id;

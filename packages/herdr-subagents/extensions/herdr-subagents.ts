@@ -10,6 +10,7 @@ import { CliHerdrAutomation, type HerdrAutomation } from "../src/herdr.ts";
 import { activeRunText } from "../src/monitor.ts";
 import { historyPageText, listSubagentHistoryPage } from "../src/history-page.ts";
 import { cancelActiveSubagentRuns } from "../src/reconcile.ts";
+import { isSettledRunStatus } from "../src/records.ts";
 import { executeHerdrSubagents, executeHerdrSubagentsControl, type HerdrSubagentsBatchDetails, type HerdrSubagentsControlToolParams, type HerdrSubagentsRunParams, type HerdrSubagentsToolDependencies } from "../src/tool.ts";
 import { HerdrSubagentsControlParams, HerdrSubagentsParams } from "../src/parameters.ts";
 import { HERDR_ACTIONS, validateRunParams } from "../src/validation.ts";
@@ -380,7 +381,7 @@ export function registerHerdrSubagents(pi: ExtensionAPI, dependencies: HerdrSuba
 						fleet.sync(result.details);
 						completed = true;
 						const resultStatus = (result.details as { status?: unknown } | undefined)?.status;
-						const authoritative = ["completed", "failed", "partial", "cancelled"].includes(String(resultStatus));
+						const authoritative = isSettledRunStatus(resultStatus);
 						return { status: batchJobStatus(result), result, authoritative };
 					} finally {
 						if (jobs.runtime() === runtime) for (const noticeId of waitingNoticeIds) jobs.suppressDelivery(noticeId);

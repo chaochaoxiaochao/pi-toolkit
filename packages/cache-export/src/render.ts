@@ -242,12 +242,6 @@ function compactNumber(v) {
   return v.toFixed(0);
 }
 
-function fmtCost(v) {
-  if (v === null || v === undefined) return "$N/A";
-  if (v > 0 && v < 0.01) return `$${v.toFixed(3)}`;
-  return `$${v.toFixed(2)}`;
-}
-
 const fmtInt = (n) => n.toLocaleString("en-US");
 const fmtPct1 = (x) => (x * 100).toFixed(1) + "%";
 const fmtDuration = (ms) => Number.isFinite(ms) ? `${(ms / 1000).toFixed(1)}s` : "Unknown";
@@ -325,7 +319,7 @@ function lineChart(title, series, opts = {}) {
   events
     .filter((event) => event.requestNumber >= 1 && event.requestNumber <= count)
     .forEach((event, eventIndex) => {
-      const [x] = point(Math.max(0, Math.min(count - 1, event.requestNumber - 1)), 0);
+      const [x] = point(event.requestNumber - 1, 0);
       const markerY = top + 7 + (eventIndex % 3) * 9;
       // data-request stays RELATIVE (tau's tooltip matches index + 1); the human
       // description shows the GLOBAL request number (chartEvents keeps it).
@@ -567,10 +561,9 @@ function renderStreakPanel(streaks) {
         .slice(0, 4)
       .map(([t, v]) => `${esc(t)} ${fmtInt(v)}`)
         .join(", ");
-      const pct = (x) => (x * 100).toFixed(1) + "%";
-      return `<tr><td>#${s.from}–#${s.to}</td><td>${s.hits.length}</td><td>${pct(s.avgHit)}</td>` +
+      return `<tr><td>#${s.from}–#${s.to}</td><td>${s.hits.length}</td><td>${fmtPct1(s.avgHit)}</td>` +
         `<td>${fmtInt(s.fresh)}</td>` +
-        `<td style="white-space:normal">tool outputs: ${tools || "-"} · assistant replies: ${fmtInt(s.replyTokens)} · trace estimate / fresh ~${pct(s.coverage)} of fresh</td></tr>`;
+        `<td style="white-space:normal">tool outputs: ${tools || "-"} · assistant replies: ${fmtInt(s.replyTokens)} · trace estimate / fresh ~${fmtPct1(s.coverage)} of fresh</td></tr>`;
     })
     .join("");
   return `<div class="usage-panel"><h2>Hit-rate streak analysis</h2>` +
@@ -672,8 +665,8 @@ function renderDashboardView(requests, events, toolCalls, compactions, scopeLabe
   for (let index = 0; index < requests.length; index++) {
     const r = requests[index];
     const key = `${r.provider}/${r.model}`;
-    const contextReset = index > 0 && events.some((event) => (event.kind === "compaction" || event.kind === "model" || event.kind === "context") && event.requestNumber === r.number);
-    const cacheReset = index > 0 && (resetBefore.has(r.number) || (previousKey !== null && key !== previousKey));
+    const contextReset = index > 0 && resetBefore.has(r.number);
+    const cacheReset = index > 0 && (contextReset || key !== previousKey);
     if (contextReset) contextBreakBefore.add(index);
     if (cacheReset) {
       cacheBreakBefore.add(index);

@@ -286,6 +286,6 @@ export function describeUsage(usage: AccountUsage | undefined, now = Date.now())
 export function describeSoonestReady(input: { accounts: readonly PoolAccount[]; state: PoolStateFile; now: number; modelId?: string }): string | undefined {
 	const estimate = soonestReady(input);
 	if (!estimate) return undefined;
-	const account = input.accounts.find((candidate) => candidate.id === estimate.accountId);
-	return `最早可用：${formatRecovery(estimate.readyAtMs, input.now)}，${account ? accountLabel(account) : "某个账号"}`;
+	const account = input.accounts.find((candidate) => candidate.id === estimate.accountId)!;
+	return `最早可用：${formatRecovery(estimate.readyAtMs, input.now)}，${accountLabel(account)}`;
 }

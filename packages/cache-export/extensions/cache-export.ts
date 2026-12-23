@@ -47,14 +47,14 @@ function openInBrowser(path) {
 }
 
 function sanitizeName(s) {
-  return String(s || "session").replace(/[^a-zA-Z0-9._-]+/g, "-").slice(0, 60) || "session";
+  return String(s || "session").replace(/[^a-zA-Z0-9._-]+/g, "-").slice(0, 60);
 }
 
 function defaultOutputPath(ctx) {
   const info = ctx.sessionManager;
   const sessionId = info.getSessionId ? info.getSessionId() : undefined;
   const sessionFile = info.getSessionFile ? info.getSessionFile() : undefined;
-  const name = sessionFile ? sanitizeName(basename(sessionFile, ".jsonl")) : sanitizeName(sessionId || "session");
+  const name = sessionFile ? sanitizeName(basename(sessionFile, ".jsonl")) : sanitizeName(sessionId);
   const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19) + "Z";
   return join(DEFAULT_DIR, `${name}-${stamp}.html`);
 }

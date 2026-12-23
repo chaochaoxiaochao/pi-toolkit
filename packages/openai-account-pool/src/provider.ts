@@ -318,6 +318,8 @@ export function createPoolProvider(base: Provider, runtime: PoolRuntime): Provid
 		const waitable = (entry: AccountAvailability) =>
 			!probeWaitUsed && !attempted.includes(entry.id) && !entry.authInvalid && entry.unavailable?.reason === "probe_in_progress";
 
+		const accountsById = new Map(snapshot.accounts.map((account) => [account.id, account]));
+
 		while (true) {
 			if (options?.signal?.aborted) throw new Error("Request was aborted");
 			const availability = await readAvailability({
@@ -343,7 +345,6 @@ export function createPoolProvider(base: Provider, runtime: PoolRuntime): Provid
 						fetch: runtime.usageFetch,
 						signal: options?.signal,
 					});
-					attempted.length = 0;
 					continue;
 				}
 				// Another process is confirming a recovery. Wait for that probe once, instead of
@@ -357,8 +358,8 @@ export function createPoolProvider(base: Provider, runtime: PoolRuntime): Provid
 				break;
 			}
 
-			const account = snapshot.accounts.find((candidate) => candidate.id === chosen.id);
-			if (!account) break;
+			const account = accountsById.get(chosen.id);
+			if (!account) throw new Error(`Selected account ${chosen.id} missing from snapshot`);
 			attempted.push(account.id);
 
 			// A recovered account is retried by one process at a time, not by all of them at once.
@@ -375,7 +376,7 @@ export function createPoolProvider(base: Provider, runtime: PoolRuntime): Provid
 			try {
 				const outcome = yield* attemptAccount(kind, model, context, options, account, {
 					repairUsed: repaired.has(account.id),
-					clearsState: chosen.needsProbe || chosen.authInvalid,
+					clearsState: chosen.needsProbe,
 					hasRemainingCandidate: availability.some(
 						(entry) => (!attempted.includes(entry.id) && !entry.unavailable && !entry.authInvalid) || waitable(entry),
 					),

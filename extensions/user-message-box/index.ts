@@ -30,7 +30,7 @@ function removeBackgroundAnsi(text: string): string {
 		const params = raw ? raw.split(";").map(Number) : [0];
 		const kept: number[] = [];
 		for (let index = 0; index < params.length; index++) {
-			const value = params[index] ?? 0;
+			const value = params[index];
 			if (value === 0) {
 				kept.push(...STYLE_RESETS);
 				continue;

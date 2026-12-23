@@ -33,10 +33,10 @@ const COOKIE_DISMISS_SCRIPT = `(acceptCookies) => {
   };
 
   const tryClick = (selector, description) => {
-    const el = typeof selector === 'string' ? document.querySelector(selector) : selector;
+    const el = document.querySelector(selector);
     if (isVisible(el)) {
       el.click();
-      clicked.push(description || selector);
+      clicked.push(description);
       return true;
     }
     return false;
@@ -53,7 +53,7 @@ const COOKIE_DISMISS_SCRIPT = `(acceptCookies) => {
         const text = (btn.textContent || btn.value || '').trim().toLowerCase();
         if (text.length > 100) continue; // Skip buttons with very long text
         if (!isVisible(btn)) continue; // Skip hidden buttons
-        if (typeof pattern === 'string' ? text.includes(pattern) : pattern.test(text)) {
+        if (text.includes(pattern)) {
           return btn;
         }
       }
@@ -204,7 +204,7 @@ const COOKIE_DISMISS_SCRIPT = `(acceptCookies) => {
     // Must mention cookies and be reasonably sized (not the whole page)
     if (text.includes('cookie') && text.length > 100 && text.length < 3000) {
       const btn = findButtonByText(patterns, container);
-      if (btn && isVisible(btn)) {
+      if (btn) {
         btn.click();
         clicked.push('Generic (text-based)');
         return clicked;
@@ -335,8 +335,7 @@ try {
           frame.url.includes("privacy") ||
           frame.url.includes("cmp") ||
           frame.url.includes("sourcepoint") ||
-          frame.url.includes("cookie") ||
-          frame.url.includes("privacy-mgmt")
+          frame.url.includes("cookie")
         ) {
           log("trying frame:", frame.url.slice(0, 60));
           try {

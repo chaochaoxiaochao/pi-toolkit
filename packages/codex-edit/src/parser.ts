@@ -61,7 +61,6 @@ export function parsePatch(patch) {
         }
         const oldLines = [];
         const newLines = [];
-        const contextLineIndices = [];
         while (index < lines.length - 1 && !lines[index].startsWith("*** ") && !lines[index].startsWith("@@")) {
           const change = lines[index];
           const marker = change[0];
@@ -70,7 +69,6 @@ export function parsePatch(patch) {
           if (marker === "+") newLines.push(text);
           else if (marker === "-") oldLines.push(text);
           else {
-            contextLineIndices.push([oldLines.length, newLines.length]);
             oldLines.push(text);
             newLines.push(text);
           }
@@ -79,7 +77,7 @@ export function parsePatch(patch) {
         const endOfFile = lines[index] === "*** End of File";
         if (endOfFile) index += 1;
         if (oldLines.length === 0 && newLines.length === 0) throw new Error(`Empty update chunk on line ${index + 1}`);
-        chunks.push({ context, oldLines, newLines, contextLineIndices, endOfFile });
+        chunks.push({ context, oldLines, newLines, endOfFile });
       }
       if (chunks.length === 0) throw new Error(`Update file hunk for path '${path}' is empty`);
       operations.push({ action: "update", path, moveTo, chunks });
@@ -189,7 +187,7 @@ function locateChunksOutOfOrder(lines, chunks, path, orderedError) {
   for (let index = 1; index < bySourcePosition.length; index += 1) {
     const previous = bySourcePosition[index - 1];
     const current = bySourcePosition[index];
-    if (current.start === previous.start || current.start < previous.start + previous.length) {
+    if (current.start < previous.start + previous.length) {
       throw new Error(`Cannot safely apply out-of-order chunks in ${path}: chunks overlap`);
     }
   }

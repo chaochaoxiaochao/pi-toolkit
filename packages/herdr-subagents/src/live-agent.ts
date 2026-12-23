@@ -62,7 +62,7 @@ export function childPiArgs(task: LiveTaskRecord, systemPromptFile: string): str
 	return args;
 }
 
-export function liveAgentName(taskId: string, _attempt = 1): string {
+export function liveAgentName(taskId: string): string {
 	return `herdr-subagent-${taskId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12)}`;
 }
 
@@ -127,7 +127,6 @@ export async function promptLiveAgent(options: {
 	prompt: string;
 	systemPromptFile: string;
 	agentName?: string;
-	attempt?: number;
 	signal?: AbortSignal;
 	start?: boolean;
 	stalledWarningMs?: number;
@@ -213,7 +212,6 @@ export async function promptLiveAgent(options: {
 		while (true) {
 			if (existsSync(attemptReportFile)) break;
 			if (options.signal?.aborted) {
-				if (existsSync(attemptReportFile)) break;
 				throw options.signal.reason ?? new Error("Subagent attempt aborted.");
 			}
 			await updateRuntime();

@@ -97,9 +97,6 @@ export async function acquireDirectoryLock(directory: string, options: { wait: b
 	}
 }
 
-/** Only the holder of this lock may start a run's queued tasks. */
-export function queueLockPath(runDirectory: string): string { return join(runDirectory, ".queue.lock"); }
-
 /** Replaces a long-lived in-memory copy with the record observed under the lock, including removals. */
 export function adoptRecord<T extends object>(target: T, latest: T): T {
 	const mutable = target as unknown as Record<string, unknown>;
