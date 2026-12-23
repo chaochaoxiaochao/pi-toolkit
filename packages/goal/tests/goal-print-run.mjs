@@ -102,6 +102,22 @@ What changed.
 	assert.equal(slowStates[1].checkFixes, 1);
 	assert.deepEqual(slowEntries.filter((entry) => entry.customType === "goal-verdict").map((entry) => entry.data.decision), ["fix_verify", "complete"]);
 
+	const dropped = join(project, ".pi/goals/dropped");
+	mkdirSync(dropped);
+	writeFileSync(join(dropped, "goal.md"), stuckGoal.replace(".pi/goals/stuck/", ".pi/goals/dropped/"));
+	writeFileSync(join(dropped, "check.sh"), "exit 1\n");
+	const droppedFile = join(project, "dropped.jsonl");
+	runPi(droppedFile, "/goal start dropped");
+	const droppedEntries = readFileSync(droppedFile, "utf8").trim().split("\n").map(JSON.parse);
+	const droppedLogs = join(tmpdir(), "pi-goal", droppedEntries[0].id);
+	assert.equal(readFileSync(join(droppedLogs, "dropped/review.log"), "utf8").match(/→ write /g)?.length, 3, "the evaluator did change the check files");
+	rmSync(droppedLogs, { recursive: true, force: true });
+	assert.equal(readFileSync(join(dropped, "check.sh"), "utf8"), "exit 1\n", "edits without a verdict are undone");
+	assert.equal(existsSync(join(dropped, "extra.sh")), false, "a file created without a verdict is removed");
+	const droppedState = droppedEntries.filter((entry) => entry.customType === "goal-state").at(-1).data;
+	assert.equal(droppedState.status, "blocked");
+	assert.match(droppedState.reason, /missing_verdict/, "the real reason is shown, not a changed lock");
+
 	const template = readFileSync(join(project, ".pi/goals/demo/goal.md"), "utf8")
 		.replace(acceptance, ".pi/goals/review/check.sh");
 	mkdirSync(join(project, ".pi/goals/review"));

@@ -251,6 +251,7 @@ try {
 	assert.match(started.message.content, /needs something the goal does not allow .*outside your reach blocks you, do not work around it; stop and explain why with the evidence\. The independent evaluator decides/);
 	assert.match(started.message.content, /If the check, the rubric or the goal looks wrong or harmful, do not work around it; stop and explain why[\s\S]*it corrects a wrong check itself, and hands the goal to the user when only they can resolve it\./);
 	assert.doesNotMatch(started.message.content, /goal_block/);
+	assert.match(started.message.content, /Do not run the full check: Pi runs it when you stop\. Before you stop, end every background job/);
 	assert.deepEqual(Object.keys(branch.at(-1).data.bases), ["."], "without repos the goal root's repository is judged");
 	assert.match(branch.at(-1).data.bases["."], /^[0-9a-f]{40}$/, "the goal records the commit it started from");
 	assert.match(started.message.content, /Pi collects the diff from these Git repositories: \.\. Work outside them does not count\./);
@@ -296,7 +297,9 @@ try {
 	assert.match(first.entries[1].content, /Nobody will answer questions; follow the rules from the goal start\.$/);
 	assert.equal(reviews.at(-1).fixable, undefined, "a lone goal file has no check files the independent evaluator may correct");
 	assert.equal(statuses.get("goal"), `🎯 demo · failures 1/${MAX_FAILURES}`);
+	assert.doesNotMatch(reviews.at(-1).prompt, /Earlier verdicts/, "the first review has no history");
 	await settle();
+	assert.match(reviews.at(-1).prompt, /Earlier verdicts of this run, oldest first:\n\{"decision":"continue","summary":"Independent review"/, "a later review sees what the run was told before");
 	const blocked = await settle();
 	assert.equal(blocked.continue, true, "a blocked goal gets one turn to report");
 	assert.match(blocked.entries[1].content, /is blocked: it is still not done after 3 tries in a row\.\nLast reason: the check script failed: .* exited 1\.[\s\S]*done\.txt is missing[\s\S]*Stop working on the goal/);
@@ -348,7 +351,7 @@ try {
 	assert.match(lastNotice().message, /Goal demo is complete/);
 	assert.equal(statuses.get("goal"), "✅ demo complete", "the footer keeps showing the finished goal");
 	await run("resume");
-	assert.match(lastNotice().message, /no active or blocked goal to resume/);
+	assert.match(lastNotice().message, /no active, blocked or stopped goal to resume/);
 	assert.equal(instructions(), undefined, "the worker already saw the completion entry");
 
 	await handlers.get("session_start")({ reason: "resume" }, ctx);
@@ -376,11 +379,25 @@ try {
 	await run("stop");
 	assert.match(lastNotice().message, /no active or blocked goal to stop/);
 
+	const stoppedRun = branch.at(-1).data;
 	writeFileSync(join(project, acceptance), checkScript);
+	git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--allow-empty", "-qm", "work before the stop");
+	markDone();
+	await run("resume");
+	assert.equal(branch.at(-1).data.status, "active", "a stopped goal resumes even when its check already passes");
+	assert.deepEqual(branch.at(-1).data.bases, stoppedRun.bases, "resuming a stopped goal keeps the original Git baseline");
+	assert.notEqual(branch.at(-1).data.locked[acceptance], undefined);
+	replies.push("continue");
+	await settle();
+	markUndone();
+	await run("stop");
+	assert.match(lastNotice().message, /\/goal resume continues this run; \/goal start demo begins a new one/);
 	await run("start demo");
+	assert.notDeepEqual(branch.at(-1).data.bases, stoppedRun.bases, "starting again records a new baseline");
 	replies.push("blocked");
 	const judgedBlocked = await settle();
 	assert.match(judgedBlocked.entries[1].content, /is blocked\.\nReason: the check script failed: [\s\S]*blocked: Independent review[\s\S]*report without further tools/);
+	assert.doesNotMatch(reviews.at(-1).prompt, /Earlier verdicts/, "a new run does not inherit the verdicts of the old one");
 	assert.equal(branch.at(-1).data.status, "blocked", "only the independent evaluator's verdict blocks the goal");
 	assert.equal(branch.at(-1).data.failures, 0, "a blocked verdict is not counted as a failure");
 	assert.equal((await toolCall("write", { path: acceptance, content: "x" })).block, true, "the report turn cannot edit the check");

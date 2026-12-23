@@ -1,5 +1,6 @@
 import { CONFIG_DIR_NAME, getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
+import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -11,7 +12,9 @@ import { collectEvidence, type EvidenceRepo } from "../src/judge.ts";
 import { copyGoal } from "../src/workspace.ts";
 
 const OUTPUT_TAIL_CHARS = 8000;
+const HISTORY_TAIL_CHARS = 16_000;
 const STATE_ENTRY = "goal-state";
+const VERDICT_ENTRY = "goal-verdict";
 const STATUS_KEY = "goal";
 const COMPLETE_MESSAGE = "goal-complete";
 export const MAX_CHECK_FIXES = 2;
@@ -25,6 +28,8 @@ type GoalStatus = "active" | "complete" | "blocked" | "stopped";
 
 export interface GoalState {
 	name: string;
+	// Identifies one run across resumes, so a review sees only that run's earlier verdicts. Absent in older sessions.
+	run?: string;
 	status: GoalStatus;
 	lastCheck?: CheckResult["status"];
 	retryInitialCheck?: boolean;
@@ -133,8 +138,18 @@ function lockedWrite(toolName: string, input: Record<string, unknown>, cwd: stri
 	return undefined;
 }
 
-function tail(text: string): string {
-	return text.length > OUTPUT_TAIL_CHARS ? `…${text.slice(-OUTPUT_TAIL_CHARS)}` : text;
+function tail(text: string, limit = OUTPUT_TAIL_CHARS): string {
+	return text.length > limit ? `…${text.slice(-limit)}` : text;
+}
+
+function earlierVerdicts(ctx: ExtensionContext, goal: GoalState): string {
+	const verdicts: string[] = [];
+	for (const entry of ctx.sessionManager.getBranch()) {
+		if (entry.type !== "custom" || entry.customType !== VERDICT_ENTRY) continue;
+		const { run, attemptId: _attemptId, ...verdict } = entry.data as { run?: string; attemptId?: string };
+		if (run && run === goal.run) verdicts.push(JSON.stringify(verdict));
+	}
+	return tail(verdicts.join("\n"), HISTORY_TAIL_CHARS);
 }
 
 const STOP_AND_EXPLAIN = "do not work around it; stop and explain why with the evidence. The independent evaluator decides: it corrects a wrong check itself, and hands the goal to the user when only they can resolve it";
@@ -145,6 +160,7 @@ function startMessage(name: string, goal: GoalFile, locked: string[], repos: str
 		`- ${locked.join(", ")} decide whether the goal is done and are locked while it runs. If the check, the rubric or the goal looks wrong or harmful, ${STOP_AND_EXPLAIN}.`,
 		`- Pi collects the diff from these Git repositories: ${repos.join(", ")}. Work outside them does not count.`,
 		`- Publishing and releasing are ${goal.publish === "allowed" ? "allowed" : "not allowed"}.`,
+		"- While you work, run only the tests or single check steps that cover your change. Do not run the full check: Pi runs it when you stop. Before you stop, end every background job that could interfere with it, for example by using the same device, port or files.",
 		"- Nobody will answer questions while the goal runs. Where the goal is ambiguous, choose the reading it supports best, continue, and list that choice in your report.",
 		`- If the next step needs something the goal does not allow (Off limits, publishing), or something outside your reach blocks you, ${STOP_AND_EXPLAIN}.`,
 		"", "## Judge rubric", goal.judge,
@@ -164,7 +180,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		if (old) rmSync(old, { recursive: true, force: true });
 	};
 	const debugHint = () => workspace
-		? `\nDisposable debug copy: ${workspace}\nUse the newest debug copy for imports, execution and debugging, never the locked originals. Set GOAL_DIR to that path for your own commands. Pi checks a separate fresh copy. Keep your work outside both copies.`
+		? `\nDisposable debug copy: ${workspace}\nUse the newest debug copy to import helpers and run single check steps, never the locked originals. Leave the full check to Pi. Set GOAL_DIR to that path for your own commands. Pi checks a separate fresh copy. Keep your work outside both copies.`
 		: "";
 	let pending: string | undefined;
 	// The settle-time check and review run outside the chat, so the footer is the only sign they are running.
@@ -307,14 +323,16 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 			const { goal: { body, publish }, dir } = readGoal(ctx, goal.name);
 			// Only a goal directory holds check files apart from goal.md, and only it is locked as a whole.
 			const fixable = dir && goal.locked[dir] && (goal.checkFixes ?? 0) < MAX_CHECK_FIXES ? dir : undefined;
+			const history = earlierVerdicts(ctx, goal);
 			const prompt = [
 				`Goal ${goal.name} (publish: ${publish})`, body, `Rubric:\n${goal.judge}`,
 				`Check: ${goal.check}`, ...(dir ? [`GOAL_DIR is a fresh copy of ${dir}. Inspect the originals in ${dir}; any authorized fix_verify edits belong there.`] : []),
 				`Check status: ${check.status}`, `Exit: ${check.code}`, tail(check.stdout + "\n" + check.stderr),
-				`Recent worker activity:\n${recentActivity(ctx)}`, evidence,
+				`Recent worker activity:\n${recentActivity(ctx)}`,
+				...(history ? [`Earlier verdicts of this run, oldest first:\n${history}`] : []), evidence,
 			].join("\n");
 			const verdict = await review(ctx, goal.judgeModel, prompt, check.status === "passed", goal.judgeThinking, fixable && resolve(root, fixable), logPaths(ctx, goal.name).review);
-			pi.appendEntry("goal-verdict", verdict);
+			pi.appendEntry(VERDICT_ENTRY, { ...verdict, run: goal.run });
 			const reason = [verdict.decision + ": " + verdict.summary, ...verdict.evidence, verdict.next_action].filter(Boolean).join("\n");
 			if (verdict.decision === "fix_verify") {
 				if (!fixable) return { kind: "broken", reason: `the independent evaluator found the check defective, and ${dir ? `it was already corrected ${MAX_CHECK_FIXES} times` : "a lone goal file has no check files it may correct"}.\n${reason}` };
@@ -340,7 +358,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 			reviewed.checkFixes = (goal.checkFixes ?? 0) + 1;
 		}
 		const changed = changedLock(ctx.cwd, reviewed);
-		if (changed) return { reviewed, verdict: { kind: "broken" as const, reason: `${changed} changed during the run` } };
+		if (changed) return { reviewed, verdict: { kind: "broken" as const, reason: `${changed} changed during the run${verdict.kind === "broken" ? `. ${verdict.reason}` : ""}` } };
 		return { reviewed, verdict };
 	};
 
@@ -366,7 +384,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		const logs = logPaths(ctx, state.name);
 		lines.push(`logs of the latest round (tail -f): ${logs.check}, ${logs.review}`);
 		if (state.reason) lines.push(`reason: ${state.reason}`);
-		if (state.status === "blocked") lines.push(RESUME_HINT);
+		if (state.status === "blocked" || state.status === "stopped") lines.push(RESUME_HINT);
 		return lines.join("\n");
 	};
 
@@ -386,7 +404,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 		requireEvaluator(ctx, goal.judgeModel, locked);
 		const bases = await headCommits(ctx, goal.repos);
 		if (previous) for (const repo of Object.keys(bases)) bases[repo] = previous.bases[repo] ?? bases[repo];
-		let next: GoalState = { name, status: "active", check: goal.check, judge: goal.judge, judgeModel: goal.judgeModel, judgeThinking: goal.judgeThinking ?? readGoalConfig().judgeThinking, bases, failures: 0, maxFailures: goal.maxFailures, locked };
+		let next: GoalState = { name, run: previous ? previous.run : randomUUID(), status: "active", check: goal.check, judge: goal.judge, judgeModel: goal.judgeModel, judgeThinking: goal.judgeThinking ?? readGoalConfig().judgeThinking, bases, failures: 0, maxFailures: goal.maxFailures, locked };
 		const logs = logPaths(ctx, name);
 		let feedback = "";
 		if (!previous || previous.retryInitialCheck) {
@@ -401,7 +419,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 				const changed = changedLock(ctx.cwd, next);
 				if (changed) throw new Error(`${changed} changed during the initial check`);
 				if (result.status === "passed") {
-					if (previous) save(ctx, { ...next, status: "stopped", lastCheck: "passed", reason: "the check already passes" });
+					if (previous) save(ctx, { ...next, status: "stopped", retryInitialCheck: true, lastCheck: "passed", reason: "the check already passes" });
 					throw new Error("the check already passes. Review the goal and check before starting a new run.");
 				}
 				next.lastCheck = result.status;
@@ -429,9 +447,9 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 	};
 
 	// An active goal (after a failed model call, Escape, or session reload) continues with its current count and locks.
-	// A blocked goal reloads the goal file, keeps existing repo start commits, adds new repos at HEAD, and resets failures.
+	// A blocked or stopped goal reloads the goal file, keeps existing repo start commits, adds new repos at HEAD, and resets failures.
 	const resume = async (ctx: ExtensionContext) => {
-		if (state?.status !== "active" && state?.status !== "blocked") throw new Error("no active or blocked goal to resume");
+		if (!state || state.status === "complete") throw new Error("no active, blocked or stopped goal to resume");
 		if (state.status === "active") {
 			try {
 				requireEvaluator(ctx, state.judgeModel, state.locked);
@@ -603,7 +621,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 				if (command.kind === "stop") {
 					if (state?.status !== "active" && state?.status !== "blocked") throw new Error("no active or blocked goal to stop");
 					save(ctx, { ...state, status: "stopped", reason: "stopped by the user" });
-					return ctx.ui.notify(`Goal ${state.name} stopped.`, "info");
+					return ctx.ui.notify(`Goal ${state.name} stopped. /goal resume continues this run; /goal start ${state.name} begins a new one with a new Git baseline.`, "info");
 				}
 				if (command.kind === "start" || command.kind === "resume") {
 					const same = command.kind === "start" && state?.name === command.name;

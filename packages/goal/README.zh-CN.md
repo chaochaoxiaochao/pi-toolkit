@@ -37,6 +37,8 @@ pi update npm:@maxiaochao/pi-goal
 
 独立评审退回任务时，`[goal-check]` 会附上 `review.log` 路径。用 `/goal status` 查看两份日志和调试副本的位置。标准检查每次都使用独立的新副本，评审直接修正原始文件。
 
+运行中要改目标或检查脚本，先 `/goal stop`，改完再 `/goal resume`，原来的 Git 基准会保留。
+
 已完成的目标会留在页脚，直到你用 `/goal <任务>` 开始下一个；`/goal status` 仍能查到它。
 
 Goal 不限制检查或评审的总时长。在检查脚本中给可能卡住的步骤设置超时，超时后返回 124，由独立评审排查原因。

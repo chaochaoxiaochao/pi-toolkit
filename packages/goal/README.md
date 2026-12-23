@@ -37,6 +37,8 @@ Enter `/goal Document the greeting command` in a Git repository. Review the five
 
 When the independent evaluator sends work back, `[goal-check]` includes the path to `review.log`. Use `/goal status` to find both logs and the disposable debug copy. Standard checks run from separate fresh copies; the evaluator corrects the original files.
 
+To change the goal or its check during a run, use `/goal stop`, edit the files, then `/goal resume`. The original Git baseline is kept.
+
 A completed goal stays in the footer until you run `/goal <task>` for the next one; `/goal status` still reports it.
 
 Goal has no overall check or review deadline. Set timeouts in the check script and return 124 so the evaluator can diagnose the timed-out step.

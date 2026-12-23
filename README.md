@@ -57,7 +57,7 @@ The full toolkit includes all seven packages below. If you prefer a smaller setu
 
 | Package & guide | What it does | Standalone install |
 |---|---|---|
-| [Goal](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/README.md) | Set criteria with `/goal <task>`. Standard checks use fresh copies and get independent review. The next interview clears the completion badge; `/goal status` still shows the result and log paths. | `pi install npm:@maxiaochao/pi-goal` |
+| [Goal](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/README.md) | Set criteria with `/goal <task>`. Standard checks use fresh copies and get independent review. The next interview clears the completion badge; `/goal status` still shows the result and log paths. `/goal resume` continues a paused or stopped run. | `pi install npm:@maxiaochao/pi-goal` |
 | [Background Tasks](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/background-tasks/README.md) | Run a build or test in the background. Open the job list with `Alt+J`. | `pi install npm:@maxiaochao/pi-background-tasks` |
 | [Herdr Subagents](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/README.md) | Run agents in visible serial or parallel panes. Requires Herdr. Use `/herdr-subagents`. | `pi install npm:@maxiaochao/pi-herdr-subagents` |
 | [Worktree](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/worktree/README.md) | Use `/worktree start <name>` to switch branches in an isolated Git worktree. Includes the CLI and skill. | `pi install npm:@maxiaochao/pi-worktree` |

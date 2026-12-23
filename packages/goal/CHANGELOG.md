@@ -1,3 +1,10 @@
+## Unreleased
+
+- Give the evaluator the earlier verdicts of the run, ask it to report every problem at once, and send work back only for unmet requirements or real defects
+- Tell the worker to run only focused tests and leave the full check to Pi, and stop the evaluator from asking for another full run
+- Undo the evaluator's check edits when it ends without an accepted `fix_verify`, and show why the review failed
+- Let `/goal resume` continue a stopped goal with its original Git baseline
+
 ## 2026-12-22 - v0.1.14
 
 - Suggest a time target in the interview objective, as guidance rather than an acceptance item

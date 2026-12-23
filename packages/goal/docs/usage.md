@@ -17,13 +17,13 @@ These two commands are enough for the supplied files. To design a different goal
 
 1. **Interview.** `/goal <task>` sends the model a fixed script (`prompts/interview.md`). It reads the code, then asks exactly five questions in one round, each with a recommended answer: objective (with a time target), what done means (shown as acceptance items and a check command), off-limits, whether publishing is allowed, and what the report contains. It drafts the acceptance test and the goal file, and shows that the check fails now. It does not start the work.
 2. **Start.** `/goal start <name>` validates the file, runs the check once and refuses to start if it already passes, then sends the goal to the model.
-3. **Loop.** Each time the model stops (`agent_before_settle`), the extension runs the check. An independent evaluator reviews both passing and failing checks; it can read the workspace and correct only the goal's check files. Completion requires both the check and the judge to pass. The worker gets the failure reason, including the check output or rejected rubric items. After three consecutive failures by default the goal is **blocked**. Fix the cause and run `/goal resume`.
+3. **Loop.** Each time the model stops (`agent_before_settle`), the extension runs the check. An independent evaluator reviews both passing and failing checks; it can read the workspace and correct only the goal's check files. Completion requires both the check and the judge to pass. From the second review on, the evaluator also sees the earlier verdicts of the run. The worker runs only focused tests and leaves the full check to Pi. The worker gets the failure reason, including the check output or rejected rubric items. After three consecutive failures by default the goal is **blocked**. Fix the cause and run `/goal resume`.
 
 It runs in the foreground by default. For a background run, start Pi in another terminal or Herdr pane with the command as its first message: `pi "/goal start <name>"`. In print mode (`-p`) the command waits until the goal settles.
 
 **To change the reviewer of an existing goal**, edit `judge_model` in its goal file while it is blocked, then run `/goal resume`. `judgeModel` in `goal.json` applies only to new goals.
 
-**After a pause**, fix the cause and use `/goal resume`. For a blocked goal, `/goal start <same-name>` does the same: reload the files, reset the failure count and keep existing Git baselines. Only an interrupted initial check needs to run again. Do not stop first. `/goal stop` ends the run; a subsequent start records new baselines.
+**After a pause**, fix the cause and use `/goal resume`. For a blocked goal, `/goal start <same-name>` does the same: reload the files, reset the failure count and keep existing Git baselines. Only an interrupted initial check needs to run again. `/goal resume` also continues a goal ended with `/goal stop`, so you can stop a running goal, edit `goal.md` or the check, and resume with the original baselines. `/goal start` after a stop begins a new run with new baselines.
 
 **Timeouts.** `/goal status` shows `last check: timed_out` after the script exits 124. This is a check result, not a verdict. The evaluator can send an implementation stall back to the worker, correct a faulty check or justify a longer wait, or block if the cause is unclear. A performance requirement still applies. Without a script deadline a hung command may wait indefinitely; inspect `check.log` and interrupt if necessary.
 
@@ -39,7 +39,7 @@ tail -f /tmp/pi-goal/<session-id>/<name>/check.log /tmp/pi-goal/<session-id>/<na
 
 **Where to debug.** For directory goals, `/goal status` shows the worker’s `pi-goal-debug-*` directory. Import or run helpers there; set `GOAL_DIR` to that path for manual commands. The copy is disposable. Pi replaces it on resume, session restore or `fix_verify` and removes it on pause, completion, stop or session shutdown.
 
-Each standard check runs in its own `pi-goal-run-*` copy, verified against the original hash and removed after the check. The evaluator edits the originals, so losing temporary files does not undo corrections. This is not a sandbox: writing to the original directory still blocks the goal.
+Each standard check runs in its own `pi-goal-run-*` copy, verified against the original hash and removed after the check. The evaluator edits the originals, so losing temporary files does not undo corrections. If the review ends without an accepted `fix_verify`, Pi restores the files the evaluator changed. Killing the Pi process during a review can leave them changed. This is not a sandbox: writing to the original directory still blocks the goal.
 
 ## Semantics
 
@@ -59,4 +59,4 @@ The write lock matches tool arguments and command text. A script the model write
 
 ## Troubleshooting
 
-`/goal status` shows the current state. If the check itself is wrong, fix it while blocked, then run `/goal resume`. Do not stop first: starting a new run records a new baseline. A model that works in the main chat may not support side sessions. If the reviewer cannot submit, choose one that supports tool calls in a separate Pi session.
+`/goal status` shows the current state. If the check itself is wrong, fix it while blocked, then run `/goal resume`. Do not use `/goal start` after a stop unless you want a new baseline. A model that works in the main chat may not support side sessions. If the reviewer cannot submit, choose one that supports tool calls in a separate Pi session.

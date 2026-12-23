@@ -25,10 +25,12 @@ Ask exactly these five questions, in one round, numbered Q1 to Q5. Add no other 
 1. **Objective.** What the task must achieve, in one paragraph. End your recommended answer with a time target for the run, such as "Aim for about 60 minutes": use the user's figure if they gave one, otherwise your own estimate. It is guidance, not an acceptance item: never put it in the check or the judge rubric.
 2. **Done.** List the acceptance items, one line each, and the check command that tests them. The check is a command that exits 0 only when every item holds, for example a new acceptance test followed by the project's own test command. Pi runs it with bash from the goal root; it must `cd` into a repository itself when the project's commands need that. State the `repos` you found. Draft the acceptance test now and show its assertions; the user answers only whether the items are right. Then the judge rubric: put items a command cannot test there, such as documentation quality; when every item is tested by the check, recommend one item that sums up the objective. Recommend a model with tool support from these reviewers: {{judges}}, and its thinking level ({{thinking}}). Explain that an independent evaluator reviews completed checks and timeouts and may correct defective check files, not the criteria. It may read files under the goal root. Say how many failed tries in a row end the run (default 3).
 
+   Also name the quick commands, such as unit tests and lint, that the worker runs while it works. Pi runs the full check each time the worker stops, so the worker does not run it.
+
    Pi imposes no overall deadline. When writing `check.sh`, set a justified timeout for each step that can hang, using the project's tools. Show these budgets with the check. On timeout print the step, budget and last progress to stderr and exit 124 from the top-level script. Reserve 124 for timeouts; propagate other failures separately. Never replace a performance requirement with a longer harness timeout.
 3. **Off limits.** Paths, behaviour or commands the run must not touch beyond what `AGENTS.md` already forbids.
 4. **Publishing.** Whether the run may publish or release. Recommend `allowed` unless the project forbids it.
-5. **Report.** What the final report must contain. Recommend: commits, commands run with their exit codes, unfinished parts, and assumptions made.
+5. **Report.** What the final report must contain. Recommend: commits, the quick commands run with their exit codes, unfinished parts, and assumptions made. Do not ask for results that only the full check produces: the report is written before Pi runs it.
 
 Wait for the answers. For each answer that is not a plain yes, revise and ask only that question again. Stop when all five are settled.
 
@@ -54,7 +56,7 @@ max_failures: 3          # only when the user wants another number
 <Q1>
 
 ## Done
-<Q2: the acceptance items; the rubric lives in `judge` above>
+<Q2: the acceptance items and the quick commands; the rubric lives in `judge` above>
 
 ## Off limits
 <Q3>

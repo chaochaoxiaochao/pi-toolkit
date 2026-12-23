@@ -29,6 +29,11 @@ export default function (pi: ExtensionAPI) {
 					const rejected = last?.role === "toolResult" && last.isError ? textOf(last) : undefined;
 					if (names !== "goal_verdict,read" && names !== "edit,goal_verdict,read,write") reply = "Unexpected tools";
 					else if (everything.includes("Goal silent ")) reply = "Done without a verdict.";
+					else if (everything.includes("Goal dropped ")) {
+						if (last?.role !== "toolResult") reply = "Done without a verdict.";
+						const writes = context.messages.filter((message: any) => message.role === "toolResult").length;
+						if (writes < 3) call = { name: "write", arguments: { path: writes === 2 ? check.replace("check.sh", "extra.sh") : check, content: `exit ${writes}\n` } };
+					}
 					else if (rejected?.includes("use blocked")) call = { name: "goal_verdict", arguments: { decision: "blocked", summary: "The check is wrong and only the user can correct it", evidence: [check] } };
 					else if (rejected?.includes("goal.md cannot")) call = { name: "write", arguments: { path: check, content: "echo check >> stuck-runs.txt\ntest -f done.txt\n" } };
 					else if (rejected !== undefined) reply = "Rejected verdict.";
