@@ -155,6 +155,14 @@ assert.match(reactGuardrailsSkill, /^disable-model-invocation: true$/m);
 assert.equal(existsSync("skills/react-guardrails/references/rules.md"), true);
 assert.equal(existsSync("skills/react-guardrails/references/legacy-and-speed.md"), true);
 
+const setupRepoSkill = readFileSync("skills/setup-repo/SKILL.md", "utf8");
+assert.match(setupRepoSkill, /^name: setup-repo$/m);
+assert.match(setupRepoSkill, /^disable-model-invocation: true$/m);
+for (const reference of ["references/verify.md", "references/full-setup.md"]) {
+  assert.ok(setupRepoSkill.includes(`(${reference})`));
+  assert.equal(existsSync(`skills/setup-repo/${reference}`), true);
+}
+
 const codeReviewSkill = readFileSync("skills/code-review/SKILL.md", "utf8");
 assert.match(codeReviewSkill, /^name: code-review$/m);
 assert.match(codeReviewSkill, /## Correctness/);
