@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# Release one child and the root bundle from the same commit.
-# Usage: ./scripts/release-package.sh <slug> <child-level> "note" [root-level]
+# Release one or more children and the root bundle from the same commit.
+# Usage: ./scripts/release-package.sh <slug[,slug...]> <child-level> "note" [root-level]
+# Each item in <slug[,slug...]> may also specify <slug>:<level> to override <child-level>.
 # Levels: child = initial|patch|minor|major; root = patch|minor|major (default: patch).
 set -euo pipefail
 
 ROOT_DIR=$(cd "$(dirname "$0")/.." && pwd)
-SLUG="${1:-}"
-CHILD_LEVEL="${2:-patch}"
+SLUGS_ARG="${1:-}"
+DEFAULT_CHILD_LEVEL="${2:-patch}"
 NOTE="${3:-release maintenance updates}"
 ROOT_LEVEL="${4:-patch}"
-PACKAGE_DIR="$ROOT_DIR/packages/$SLUG"
 
-[[ -n "$SLUG" && -f "$PACKAGE_DIR/package.json" ]] || {
-  echo "unknown child package: $SLUG" >&2
+[[ -n "$SLUGS_ARG" ]] || {
+  echo "Usage: ./scripts/release-package.sh <slug[,slug...]> <initial|patch|minor|major> \"note\" [root-level]" >&2
   exit 1
 }
-[[ "$CHILD_LEVEL" =~ ^(initial|patch|minor|major)$ ]] || {
+[[ "$DEFAULT_CHILD_LEVEL" =~ ^(initial|patch|minor|major)$ ]] || {
   echo "child level must be initial, patch, minor, or major" >&2
   exit 1
 }
@@ -23,6 +23,47 @@ PACKAGE_DIR="$ROOT_DIR/packages/$SLUG"
   echo "root level must be patch, minor, or major" >&2
   exit 1
 }
+
+IFS=',' read -r -a RAW_SPECS <<< "$SLUGS_ARG"
+if [[ "$SLUGS_ARG" == *, ]]; then
+  echo "invalid empty child package in: $SLUGS_ARG" >&2
+  exit 1
+fi
+
+SLUGS=()
+CHILD_LEVELS=()
+METADATA_FILES=(package.json package-lock.json CHANGELOG.md)
+declare -A SEEN_SLUGS=()
+
+for spec in "${RAW_SPECS[@]}"; do
+  [[ -n "$spec" ]] || {
+    echo "invalid empty child package in: $SLUGS_ARG" >&2
+    exit 1
+  }
+  if [[ "$spec" == *:* ]]; then
+    slug="${spec%%:*}"
+    level="${spec#*:}"
+  else
+    slug="$spec"
+    level="$DEFAULT_CHILD_LEVEL"
+  fi
+  [[ -n "$slug" && -f "$ROOT_DIR/packages/$slug/package.json" ]] || {
+    echo "unknown child package: $slug" >&2
+    exit 1
+  }
+  [[ "$level" =~ ^(initial|patch|minor|major)$ ]] || {
+    echo "child level for $slug must be initial, patch, minor, or major" >&2
+    exit 1
+  }
+  [[ -z "${SEEN_SLUGS[$slug]:-}" ]] || {
+    echo "duplicate child package: $slug" >&2
+    exit 1
+  }
+  SEEN_SLUGS[$slug]=1
+  SLUGS+=("$slug")
+  CHILD_LEVELS+=("$level")
+  METADATA_FILES+=("packages/$slug/package.json" "packages/$slug/CHANGELOG.md")
+done
 
 cd "$ROOT_DIR"
 [[ "$(git branch --show-current)" == main ]] || {
@@ -37,57 +78,82 @@ cd "$ROOT_DIR"
 ROLLBACK_RELEASE_METADATA=1
 rollback_release_metadata() {
   if [[ "$ROLLBACK_RELEASE_METADATA" == 1 ]]; then
-    git restore -- package.json package-lock.json CHANGELOG.md "$PACKAGE_DIR/package.json" "$PACKAGE_DIR/CHANGELOG.md"
+    git restore -- "${METADATA_FILES[@]}"
   fi
 }
 trap rollback_release_metadata ERR
 
-echo "==> 1/6 version bumps (child: $CHILD_LEVEL, root: $ROOT_LEVEL)"
-if [[ "$CHILD_LEVEL" != initial ]]; then
-  npm version "$CHILD_LEVEL" --workspace "packages/$SLUG" --no-git-tag-version --ignore-scripts --legacy-peer-deps
-fi
-npm version "$ROOT_LEVEL" --no-git-tag-version --ignore-scripts --legacy-peer-deps
-CHILD_VERSION=$(node -p "require('./packages/$SLUG/package.json').version")
-ROOT_VERSION=$(node -p "require('./package.json').version")
-CHILD_TAG="$SLUG-v$CHILD_VERSION"
-ROOT_TAG="v$ROOT_VERSION"
+echo "==> 1/6 version bumps (children: ${SLUGS[*]}, root: $ROOT_LEVEL)"
+CHILD_VERSIONS=()
+CHILD_TAGS=()
+SUMMARY_PARTS=()
+for i in "${!SLUGS[@]}"; do
+  slug="${SLUGS[$i]}"
+  level="${CHILD_LEVELS[$i]}"
+  if [[ "$level" != initial ]]; then
+    npm version "$level" --workspace "packages/$slug" --no-git-tag-version --ignore-scripts --legacy-peer-deps
+  fi
+  ver=$(node -p "require('./packages/$slug/package.json').version")
+  tag="$slug-v$ver"
+  git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null && {
+    echo "tag already exists: $tag" >&2
+    exit 1
+  }
+  CHILD_VERSIONS+=("$ver")
+  CHILD_TAGS+=("$tag")
+  SUMMARY_PARTS+=("$slug v$ver")
+done
 
-git rev-parse --verify --quiet "refs/tags/$CHILD_TAG" >/dev/null && {
-  echo "tag already exists: $CHILD_TAG" >&2
-  exit 1
-}
+npm version "$ROOT_LEVEL" --no-git-tag-version --ignore-scripts --legacy-peer-deps
+ROOT_VERSION=$(node -p "require('./package.json').version")
+ROOT_TAG="v$ROOT_VERSION"
 git rev-parse --verify --quiet "refs/tags/$ROOT_TAG" >/dev/null && {
   echo "tag already exists: $ROOT_TAG" >&2
   exit 1
 }
 
-echo "==> 2/6 child changelog"
-node scripts/update-release-changelog.mjs "$PACKAGE_DIR/CHANGELOG.md" "$CHILD_VERSION" "$NOTE"
+CHILD_SUMMARY="${SUMMARY_PARTS[0]}"
+for ((i = 1; i < ${#SUMMARY_PARTS[@]}; i++)); do
+  CHILD_SUMMARY+=", ${SUMMARY_PARTS[$i]}"
+done
+
+echo "==> 2/6 child changelogs"
+for i in "${!SLUGS[@]}"; do
+  slug="${SLUGS[$i]}"
+  ver="${CHILD_VERSIONS[$i]}"
+  node scripts/update-release-changelog.mjs "$ROOT_DIR/packages/$slug/CHANGELOG.md" "$ver" "$NOTE"
+done
 
 echo "==> 3/6 root changelog"
-node scripts/update-release-changelog.mjs CHANGELOG.md "$ROOT_VERSION" "$SLUG v$CHILD_VERSION: $NOTE"
+node scripts/update-release-changelog.mjs CHANGELOG.md "$ROOT_VERSION" "$CHILD_SUMMARY: $NOTE"
 
 echo "==> 4/6 release checks against final package versions"
-./scripts/release-check.sh "$SLUG"
+./scripts/release-check.sh "${SLUGS[@]}"
+declare -A ALLOWED_METADATA=()
+for file in "${METADATA_FILES[@]}"; do
+  ALLOWED_METADATA[$file]=1
+done
 while IFS= read -r line; do
   path=${line:3}
-  case "$path" in
-    package.json|package-lock.json|CHANGELOG.md|"packages/$SLUG/package.json"|"packages/$SLUG/CHANGELOG.md") ;;
-    *) echo "release checks changed unexpected file: $path" >&2; false ;;
-  esac
+  if [[ -z "${ALLOWED_METADATA[$path]:-}" ]]; then
+    echo "release checks changed unexpected file: $path" >&2
+    false
+  fi
 done < <(git status --porcelain)
 ROLLBACK_RELEASE_METADATA=0
 
-echo "==> 5/6 one commit, two tags"
-git add package.json package-lock.json CHANGELOG.md "$PACKAGE_DIR/package.json" "$PACKAGE_DIR/CHANGELOG.md"
-git commit -m "release $SLUG v${CHILD_VERSION} and toolkit v${ROOT_VERSION}"
-git tag "$CHILD_TAG"
+echo "==> 5/6 one commit, $(( ${#CHILD_TAGS[@]} + 1 )) tags"
+git add "${METADATA_FILES[@]}"
+git commit -m "release ${CHILD_SUMMARY} and toolkit v${ROOT_VERSION}"
+for tag in "${CHILD_TAGS[@]}"; do
+  git tag "$tag"
+done
 git tag "$ROOT_TAG"
 
 echo "==> 6/6 atomic push"
-git push --atomic origin main "$CHILD_TAG" "$ROOT_TAG"
-echo "$CHILD_TAG and $ROOT_TAG point to the same commit"
-echo "publish.yml will verify once and publish both npm packages idempotently"
+git push --atomic origin main "${CHILD_TAGS[@]}" "$ROOT_TAG"
+echo "${CHILD_TAGS[*]} and $ROOT_TAG point to the same commit"
+echo "publish.yml will verify once and publish all npm packages idempotently"
 trap - ERR
 echo "If verification fails, do not release again. Retry only: npm run release:check -- $ROOT_TAG"
 npm run release:check -- "$ROOT_TAG"

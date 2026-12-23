@@ -34,20 +34,27 @@ jobs:
           mapfile -t CHILD_DIRS < <(git diff-tree --no-commit-id --name-only -r HEAD \
             | sed -nE 's#^(packages/[^/]+)/(package.json|CHANGELOG.md)$#\1#p' \
             | sort -u)
-          test "${#CHILD_DIRS[@]}" -le 1
-          if [[ "${#CHILD_DIRS[@]}" -eq 1 ]]; then
-            PACKAGE_DIR=${CHILD_DIRS[0]}
+          for PACKAGE_DIR in "${CHILD_DIRS[@]}"; do
             SLUG=${PACKAGE_DIR#packages/}
             CHILD_VERSION=$(node -p "require('./$PACKAGE_DIR/package.json').version")
             CHILD_TAG="$SLUG-v$CHILD_VERSION"
             CHILD_SHA=$(git ls-remote --tags origin "refs/tags/$CHILD_TAG" | awk '{print $1}')
             test "$CHILD_SHA" = "$GITHUB_SHA"
-            echo "PACKAGE_DIR=$PACKAGE_DIR" >> "$GITHUB_ENV"
-            echo "SLUG=$SLUG" >> "$GITHUB_ENV"
+          done
+          if [[ "${#CHILD_DIRS[@]}" -gt 0 ]]; then
+            {
+              echo "CHILD_DIRS<<EOF"
+              printf '%s\n' "${CHILD_DIRS[@]}"
+              echo "EOF"
+            } >> "$GITHUB_ENV"
           fi
-      - name: Publish child package if needed
-        if: env.PACKAGE_DIR != ''
-        run: ./scripts/publish-if-needed.sh "$PACKAGE_DIR"
+      - name: Publish child packages if needed
+        if: env.CHILD_DIRS != ''
+        run: |
+          while IFS= read -r PACKAGE_DIR; do
+            [[ -n "$PACKAGE_DIR" ]] || continue
+            ./scripts/publish-if-needed.sh "$PACKAGE_DIR"
+          done <<< "$CHILD_DIRS"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - name: Publish root package if needed

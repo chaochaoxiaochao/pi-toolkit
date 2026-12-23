@@ -257,17 +257,28 @@ for (const input of [
 
 const releaseScript = readFileSync("scripts/release-package.sh", "utf8");
 execFileSync("bash", ["-n", "scripts/release-package.sh"]);
-assert.match(releaseScript, /git push --atomic origin main "\$CHILD_TAG" "\$ROOT_TAG"/);
-assert.match(releaseScript, /git commit -m "release \$SLUG v\$\{CHILD_VERSION\} and toolkit v\$\{ROOT_VERSION\}"/);
-assert.match(releaseScript, /\.\/scripts\/release-check\.sh "\$SLUG"/);
-assert.ok(releaseScript.indexOf("npm version") < releaseScript.indexOf('./scripts/release-check.sh "$SLUG"'), "child release checks must exercise final versions");
+assert.match(releaseScript, /git push --atomic origin main "\$\{CHILD_TAGS\[@\]\}" "\$ROOT_TAG"/);
+assert.match(releaseScript, /git commit -m "release \$\{CHILD_SUMMARY\} and toolkit v\$\{ROOT_VERSION\}"/);
+assert.match(releaseScript, /\.\/scripts\/release-check\.sh "\$\{SLUGS\[@\]\}"/);
+assert.ok(releaseScript.indexOf("npm version") < releaseScript.indexOf('./scripts/release-check.sh "${SLUGS[@]}"'), "child release checks must exercise final versions");
 assert.match(releaseScript, /trap rollback_release_metadata ERR/);
-assert.match(releaseScript, /npm version "\$CHILD_LEVEL" --workspace "packages\/\$SLUG" --no-git-tag-version --ignore-scripts --legacy-peer-deps/);
-assert.match(releaseScript, /git restore -- package\.json package-lock\.json CHANGELOG\.md/);
-assert.match(releaseScript, /git add package\.json package-lock\.json CHANGELOG\.md/);
+assert.match(releaseScript, /npm version "\$level" --workspace "packages\/\$slug" --no-git-tag-version --ignore-scripts --legacy-peer-deps/);
+assert.match(releaseScript, /METADATA_FILES=\(package\.json package-lock\.json CHANGELOG\.md\)/);
+assert.match(releaseScript, /git restore -- "\$\{METADATA_FILES\[@\]\}"/);
+assert.match(releaseScript, /git add "\$\{METADATA_FILES\[@\]\}"/);
 assert.match(releaseScript, /release checks changed unexpected file/);
 assert.match(releaseScript, /update-release-changelog\.mjs/);
-assert.match(releaseScript, /CHANGELOG\.md "\$ROOT_VERSION" "\$SLUG v\$CHILD_VERSION: \$NOTE"/, "the root release note must not claim every child is bundled");
+assert.match(releaseScript, /CHANGELOG\.md "\$ROOT_VERSION" "\$CHILD_SUMMARY: \$NOTE"/, "the root release note must not claim every child is bundled");
+for (const badArgs of [
+  ["", "patch"],
+  ["worktree,", "patch"],
+  ["worktree,worktree", "patch"],
+  ["worktree:invalid", "patch"],
+  ["nonexistent-pkg", "patch"],
+]) {
+  const rejected = spawnSync("bash", ["scripts/release-package.sh", ...badArgs], { encoding: "utf8", timeout: 3000 });
+  assert.notEqual(rejected.status, 0, `release-package.sh must reject ${JSON.stringify(badArgs)}`);
+}
 const rootReleaseScript = readFileSync("scripts/release.sh", "utf8");
 const releaseCheckScript = readFileSync("scripts/release-check.sh", "utf8");
 const publishIfNeededScript = readFileSync("scripts/publish-if-needed.sh", "utf8");
@@ -283,7 +294,7 @@ for (const script of [rootReleaseScript, releaseScript]) {
   const afterPush = script.slice(script.indexOf("git push --atomic"));
   for (const status of [0, 7]) {
     const result = spawnSync("bash", ["-euc", `
-      VERSION=1.2.3 ROOT_TAG=v1.2.3 CHILD_TAG=demo-v0.1.0
+      VERSION=1.2.3 ROOT_TAG=v1.2.3 CHILD_TAGS=(demo-v0.1.0 second-v0.2.0)
       git() { echo "$1"; }
       npm() { echo "Verified $*"; return ${status}; }
       trap 'exit 99' ERR
@@ -303,7 +314,7 @@ assert.match(releaseCheckScript, /run npm --prefix "\$PACKAGE_DIR" test/);
 assert.match(releaseCheckScript, /has_package_script "\$PACKAGE_DIR" load-test/);
 assert.match(releaseCheckScript, /run node scripts\/pack-package\.mjs "\.\/\$PACKAGE_DIR" --dry-run/);
 assert.match(releaseCheckScript, /npm --prefix packages\/herdr-subagents run test:real-herdr/);
-assert.match(releaseCheckScript, /if \[\[ "\$SLUG" == herdr-subagents \|\| "\$CORE_CHANGED" == 1 \]\]/);
+assert.match(releaseCheckScript, /if has_slug herdr-subagents \|\| \[\[ "\$CORE_CHANGED" == 1 \]\]/);
 assert.match(releaseCheckScript, /git diff --quiet "\$BASE_TAG" -- packages\/herdr-subagents/);
 assert.match(releaseCheckScript, /node scripts\/pack-package\.mjs \. --dry-run/);
 assert.match(publishIfNeededScript, /npm view "\$NAME@\$VERSION" version/);

@@ -18,8 +18,9 @@ for (const slug of ["claude-cage", "openai-account-pool", "background-tasks", "h
 const git = (...args) => execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: root, stdio: "ignore" });
 git("init", "-q"); git("add", "."); git("commit", "-qm", "fixture");
 
-function plan(slug, extraEnv = {}) {
-	return execFileSync("bash", ["scripts/release-check.sh", ...(slug ? [slug] : [])], {
+function plan(slugs, extraEnv = {}) {
+	const args = Array.isArray(slugs) ? slugs : slugs ? [slugs] : [];
+	return execFileSync("bash", ["scripts/release-check.sh", ...args], {
 		encoding: "utf8",
 		cwd: root,
 		// Keep routing fixtures independent of changes since the latest release tag.
@@ -83,6 +84,29 @@ try {
 	assert.match(rootCore, /npm run test:root/);
 	assert.match(rootCore, /run load-test -- --toolkit/);
 	assert.doesNotMatch(rootCore, /npm --prefix common\/toolkit-core test/);
+
+	// Multi-package coordinated release routing
+	git("checkout", "--", "common/toolkit-core/package.json");
+	const multi = plan(["claude-cage", "worktree"]);
+	assert.equal((multi.match(/node tests\/package-layout\.mjs/g) ?? []).length, 1);
+	assert.match(multi, /npm --prefix packages\/claude-cage test/);
+	assert.match(multi, /npm --prefix packages\/claude-cage run test:upstream/);
+	assert.match(multi, /npm --prefix packages\/claude-cage run test:wired/);
+	assert.match(multi, /node scripts\/pack-package\.mjs \.\/packages\/claude-cage --dry-run/);
+	assert.match(multi, /npm --prefix packages\/worktree test/);
+	assert.doesNotMatch(multi, /npm --prefix packages\/worktree run load-test/);
+	assert.match(multi, /node scripts\/pack-package\.mjs \.\/packages\/worktree --dry-run/);
+	assert.doesNotMatch(multi, /run test:real-herdr/);
+
+	appendFileSync(join(root, "common/toolkit-core/package.json"), "\n");
+	const multiCore = plan(["background-tasks", "herdr-subagents"]);
+	assert.equal((multiCore.match(/npm --prefix packages\/background-tasks test/g) ?? []).length, 1);
+	assert.equal((multiCore.match(/npm --prefix packages\/herdr-subagents test/g) ?? []).length, 1);
+	assert.equal((multiCore.match(/node tests\/bundled-core\.mjs/g) ?? []).length, 1);
+	assert.equal((multiCore.match(/npm --prefix packages\/herdr-subagents run test:real-herdr/g) ?? []).length, 1);
+	assert.match(multiCore, /npm --prefix common\/toolkit-core test/);
+
+	assert.throws(() => plan(["worktree", "worktree"]), /duplicate child package/);
 	console.log("Release check routing tests passed");
 } finally {
 	rmSync(root, { recursive: true, force: true });

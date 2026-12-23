@@ -35,6 +35,8 @@ try {
   write("payload.txt", "root content\n");
   write("packages/child/package.json", manifest("@example/child", "1.0.0"));
   write("packages/child/payload.txt", "child content\n");
+  write("packages/sibling/package.json", manifest("@example/sibling", "0.2.0"));
+  write("packages/sibling/payload.txt", "sibling content\n");
   git("add", ".");
   git("commit", "-qm", "base");
   write("package.json", manifest("@example/toolkit", "1.0.1"));
@@ -49,11 +51,20 @@ try {
   git("commit", "-qm", "coordinated release");
   git("tag", "v1.0.2");
   const childSha = git("rev-parse", "HEAD");
+  write("package.json", manifest("@example/toolkit", "1.0.3"));
+  write("packages/child/package.json", manifest("@example/child", "1.0.1"));
+  write("packages/child/CHANGELOG.md", "multi release\n");
+  write("packages/sibling/package.json", manifest("@example/sibling", "0.2.1"));
+  write("packages/sibling/CHANGELOG.md", "multi release\n");
+  git("add", ".");
+  git("commit", "-qm", "multi-child coordinated release");
+  git("tag", "v1.0.3");
+  const multiSha = git("rev-parse", "HEAD");
   write("package.json", manifest("@example/toolkit", "9.9.9"));
   write("payload.txt", "uncommitted content must not affect checks\n");
 
   async function scenario({ tag = "v1.0.2", remoteMismatch, workflow = "success", npmError, packPending = false, wrongVersion, wrongHead, corrupt, missingFile, changedIntegrity, pending = false, ...options } = {}) {
-    const sha = tag === "v1.0.2" ? childSha : rootSha;
+    const sha = tag === "v1.0.3" ? multiSha : tag === "v1.0.2" ? childSha : rootSha;
     const calls = [];
     let clock = 0;
     let workflowPolls = 0;
@@ -81,8 +92,11 @@ try {
             error.stdout = JSON.stringify({ error: { code: npmError ?? "E404" } });
             throw error;
           }
-          const child = args[1].includes("/child@");
-          return JSON.stringify({ name: child ? "@example/child" : "@example/toolkit", version: wrongVersion ? "0.0.0" : child ? "1.0.0" : tag.slice(1), gitHead: wrongHead ? "bad" : sha, dist: { integrity: "fixture-integrity" } });
+          const spec = args[1];
+          const at = spec.lastIndexOf("@");
+          const pkgName = spec.slice(0, at);
+          const pkgVersion = spec.slice(at + 1);
+          return JSON.stringify({ name: pkgName, version: wrongVersion ? "0.0.0" : pkgVersion, gitHead: wrongHead ? "bad" : sha, dist: { integrity: "fixture-integrity" } });
         }
         if (command === "node" && args[0].endsWith("/scripts/pack-package.mjs")) {
           const output = exec(command, args, runOptions).toString();
@@ -135,6 +149,14 @@ try {
   const packPropagation = await scenario({ packPending: true });
   assert.equal(packPropagation.clock, 1000);
   assertions++;
+  const multiCoordinated = await scenario({ tag: "v1.0.3" });
+  assert.equal(multiCoordinated.calls.filter((call) => call[0] === "npm" && call[1] === "view").length, 3);
+  assert.equal(multiCoordinated.calls.filter((call) => call[0] === "node" && call[1].endsWith("/scripts/pack-package.mjs")).length, 3);
+  assert.equal(multiCoordinated.calls.filter((call) => call[0] === "npm" && call[1] === "pack").length, 3);
+  assert.ok(multiCoordinated.calls.some((call) => call.includes("repos/example/toolkit/git/ref/tags/child-v1.0.1")));
+  assert.ok(multiCoordinated.calls.some((call) => call.includes("repos/example/toolkit/git/ref/tags/sibling-v0.2.1")));
+  assert.ok(multiCoordinated.calls.some((call) => call.includes("repos/example/toolkit/git/ref/tags/v1.0.3")));
+  assertions += 6;
   for (const [options, message] of [
     [{ tag: "child-v1.0.0" }, /expected a root release tag/],
     [{ remoteMismatch: true }, /remote tag .* does not point/],

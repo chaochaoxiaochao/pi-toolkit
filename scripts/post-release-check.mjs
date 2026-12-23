@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Read-only verification of one root-tag release, including its optional child.
+// Read-only verification of one root-tag release, including any coordinated children.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -47,8 +47,7 @@ export async function checkRelease({ tag, timeout = 600, interval = 10, cwd = ro
   }
   const repo = repository.pathname.slice(1);
   const changed = text("git", ["diff-tree", "--no-commit-id", "--name-only", "-r", sha]);
-  const children = [...new Set(changed.split("\n").map((path) => /^packages\/([^/]+)\/(?:package\.json|CHANGELOG\.md)$/.exec(path)?.[1]).filter(Boolean))];
-  if (children.length > 1) throw new Error("release changes more than one child package");
+  const children = [...new Set(changed.split("\n").map((path) => /^packages\/([^/]+)\/(?:package\.json|CHANGELOG\.md)$/.exec(path)?.[1]).filter(Boolean))].sort();
   const targets = children.map((slug) => {
     const path = `packages/${slug}`;
     const manifest = manifestAt(path);
