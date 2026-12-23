@@ -149,6 +149,12 @@ const pruneRedundantLogicSkill = readFileSync("skills/prune-redundant-logic/SKIL
 assert.match(pruneRedundantLogicSkill, /^name: prune-redundant-logic$/m);
 assert.doesNotMatch(pruneRedundantLogicSkill, /^disable-model-invocation:/m);
 
+const reactGuardrailsSkill = readFileSync("skills/react-guardrails/SKILL.md", "utf8");
+assert.match(reactGuardrailsSkill, /^name: react-guardrails$/m);
+assert.match(reactGuardrailsSkill, /^disable-model-invocation: true$/m);
+assert.equal(existsSync("skills/react-guardrails/references/rules.md"), true);
+assert.equal(existsSync("skills/react-guardrails/references/legacy-and-speed.md"), true);
+
 const codeReviewSkill = readFileSync("skills/code-review/SKILL.md", "utf8");
 assert.match(codeReviewSkill, /^name: code-review$/m);
 assert.match(codeReviewSkill, /## Correctness/);
