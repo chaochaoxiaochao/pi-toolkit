@@ -2,9 +2,10 @@ name: claude-cage upstream sync
 
 # pi-claude-code has no releases. When its installed files (src/, LICENSE)
 # change, pin the new revision in one rolling PR, run the deterministic Claude
-# Cage checks (no model or account), and squash-merge on success. A failure
-# keeps the PR open and records it in one labelled Issue, which pi-claude-cage
-# reports at Pi startup. Merging does not publish to npm.
+# Cage checks (no model or account), squash-merge on success, and publish a
+# standalone @maxiaochao/pi-claude-cage patch release (without bumping the root
+# toolkit). A failure posts a red commit status and comment on the PR and
+# records it in one labelled Issue, which pi-claude-cage reports at Pi startup.
 on:
   schedule:
     - cron: "23 2 * * *"
@@ -14,6 +15,7 @@ permissions:
   contents: write
   pull-requests: write
   issues: write
+  statuses: write
 
 concurrency:
   group: claude-cage-upstream
@@ -37,6 +39,7 @@ jobs:
         id: detect
         run: node scripts/check-claude-cage-upstream.mjs detect | tee -a "$GITHUB_OUTPUT"
       - name: Pin the new revision in the rolling PR
+        id: pr
         if: steps.detect.outputs.changed == 'true'
         env:
           REVISION: ${{ steps.detect.outputs.revision }}
@@ -47,16 +50,31 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -C "$BRANCH"
           node scripts/check-claude-cage-upstream.mjs pin "$REVISION"
-          git commit -qam "claude-cage: track pi-claude-code $SHORT"
+          git add -A packages/claude-cage/guest
+          git commit -qm "claude-cage: track pi-claude-code $SHORT"
+          head_sha=$(git rev-parse HEAD)
           git push --force origin "$BRANCH"
           title="claude-cage: track pi-claude-code $SHORT"
-          body=$(printf 'Pins pi-claude-code `%s` for the Claude Cage guest.\n\nUpstream changes: %s\n\nMerged automatically when the deterministic checks pass. Users update with a new pi-claude-cage release, then `/claude-cage-setup`.\n' "$REVISION" "$COMPARE")
+          body=$(printf 'Pins pi-claude-code `%s` for the Claude Cage guest.\n\nUpstream changes: %s\n\nMerged and published automatically as a standalone `@maxiaochao/pi-claude-cage` patch when the deterministic checks pass. Users update with `pi update npm:@maxiaochao/pi-claude-cage`, then `/claude-cage-setup`.\n' "$REVISION" "$COMPARE")
           pr=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')
           if [ -z "$pr" ]; then
-            gh pr create --base main --head "$BRANCH" --title "$title" --body "$body"
+            pr_url=$(gh pr create --base main --head "$BRANCH" --title "$title" --body "$body")
+            pr=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number')
           else
             gh pr edit "$pr" --title "$title" --body "$body"
+            pr_url=$(gh pr view "$pr" --json url --jq '.url')
           fi
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$head_sha" \
+            -f state=pending \
+            -f context="claude-cage-upstream" \
+            -f description="Running Claude Cage upstream checks for pi-claude-code $SHORT" \
+            -f target_url="$run" >/dev/null
+          {
+            echo "head_sha=$head_sha"
+            echo "pr_number=$pr"
+            echo "pr_url=$pr_url"
+          } >> "$GITHUB_OUTPUT"
       - name: Install Pi for host and load tests
         if: steps.detect.outputs.changed == 'true'
         run: |
@@ -69,6 +87,7 @@ jobs:
         run: |
           set -o pipefail
           {
+            node tests/package-layout.mjs &&
             npm --prefix packages/claude-cage test &&
             npm --prefix packages/claude-cage run test:upstream &&
             npm --prefix packages/claude-cage run load-test &&
@@ -77,32 +96,94 @@ jobs:
       - name: Merge the passing revision
         if: steps.detect.outputs.changed == 'true' && steps.checks.outcome == 'success'
         env:
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          PR_NUMBER: ${{ steps.pr.outputs.pr_number }}
           SHORT: ${{ steps.detect.outputs.short }}
         run: |
-          gh pr merge "$BRANCH" --squash --delete-branch
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" \
+            -f state=success \
+            -f context="claude-cage-upstream" \
+            -f description="Claude Cage upstream checks passed for pi-claude-code $SHORT" \
+            -f target_url="$run" >/dev/null
+          gh pr merge "$PR_NUMBER" --squash --delete-branch
+      - name: Configure npm registry for publish
+        if: steps.detect.outputs.changed == 'true' && steps.checks.outcome == 'success'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org/
+          scope: ""
+      - name: Publish @maxiaochao/pi-claude-cage patch
+        id: publish
+        if: steps.detect.outputs.changed == 'true' && steps.checks.outcome == 'success'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          SHORT: ${{ steps.detect.outputs.short }}
+          COMPARE: ${{ steps.detect.outputs.compare }}
+        run: |
+          test -n "$NODE_AUTH_TOKEN" || { echo "NPM_TOKEN secret is required for auto-publish" >&2; exit 1; }
+          git fetch origin main
+          git checkout -B main origin/main
+          npm version patch --workspace packages/claude-cage --no-git-tag-version --ignore-scripts --legacy-peer-deps
+          CHILD_VERSION=$(node -p "require('./packages/claude-cage/package.json').version")
+          CHILD_TAG="claude-cage-v$CHILD_VERSION"
+          test -z "$(git ls-remote --tags origin "refs/tags/$CHILD_TAG")" || { echo "tag already exists: $CHILD_TAG" >&2; exit 1; }
+          node scripts/update-release-changelog.mjs packages/claude-cage/CHANGELOG.md "$CHILD_VERSION" \
+            "Track pi-claude-code $SHORT ($COMPARE). Run /claude-cage-setup after updating."
+          node tests/package-layout.mjs
+          node scripts/pack-package.mjs ./packages/claude-cage --dry-run
+          git add package-lock.json packages/claude-cage/package.json packages/claude-cage/CHANGELOG.md
+          git commit -m "release claude-cage v${CHILD_VERSION}"
+          git tag "$CHILD_TAG"
+          git push --atomic origin main "$CHILD_TAG"
+          ./scripts/publish-if-needed.sh packages/claude-cage
+          echo "version=$CHILD_VERSION" >> "$GITHUB_OUTPUT"
+      - name: Close blocked upstream issues
+        if: steps.detect.outputs.changed == 'true' && steps.checks.outcome == 'success'
+        env:
+          SHORT: ${{ steps.detect.outputs.short }}
+          VERSION: ${{ steps.publish.outputs.version }}
+        run: |
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           for issue in $(gh issue list --label "$LABEL" --state open --json number --jq '.[].number'); do
-            gh issue close "$issue" --comment "pi-claude-code $SHORT passed the checks and was merged: $run"
+            gh issue close "$issue" --comment "pi-claude-code $SHORT passed the checks, was merged, and published as @maxiaochao/pi-claude-cage@$VERSION: $run"
           done
       - name: Record the blocked revision
         if: steps.detect.outputs.changed == 'true' && steps.checks.outcome != 'success'
         env:
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          PR_NUMBER: ${{ steps.pr.outputs.pr_number }}
+          PR_URL: ${{ steps.pr.outputs.pr_url }}
           REVISION: ${{ steps.detect.outputs.revision }}
           SHORT: ${{ steps.detect.outputs.short }}
           COMPARE: ${{ steps.detect.outputs.compare }}
         run: |
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" \
+            -f state=failure \
+            -f context="claude-cage-upstream" \
+            -f description="pi-claude-code $SHORT failed Claude Cage upstream checks" \
+            -f target_url="$run" >/dev/null
           gh label create "$LABEL" --color B60205 --force \
             --description "A pi-claude-code upstream change failed the Claude Cage checks"
-          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          pr=$(gh pr list --head "$BRANCH" --base main --state open --json url --jq '.[0].url // empty')
           log=$(tail -c 6000 "$RUNNER_TEMP/checks.log" 2>/dev/null || true)
           title="Claude Cage: pi-claude-code $SHORT failed the upstream checks"
-          body=$(printf 'pi-claude-code `%s` changed the files the Claude Cage guest installs and failed the deterministic checks.\n\n- Upstream changes: %s\n- Pull request: %s\n- Run: %s\n\nThe pinned revision is unchanged until this is fixed.\n\n<details><summary>Check output (tail)</summary>\n\n```\n%s\n```\n\n</details>\n' "$REVISION" "$COMPARE" "${pr:-none}" "$run" "$log")
+          body=$(printf 'pi-claude-code `%s` changed the files the Claude Cage guest installs and failed the deterministic checks.\n\n- Upstream changes: %s\n- Pull request: %s\n- Run: %s\n\nThe pinned revision is unchanged until this is fixed.\n\n<details><summary>Check output (tail)</summary>\n\n```\n%s\n```\n\n</details>\n' "$REVISION" "$COMPARE" "${PR_URL:-none}" "$run" "$log")
           issue=$(gh issue list --label "$LABEL" --state open --json number --jq '.[0].number // empty')
           if [ -z "$issue" ]; then
-            gh issue create --title "$title" --label "$LABEL" --body "$body"
+            issue_url=$(gh issue create --title "$title" --label "$LABEL" --body "$body")
           else
             gh issue edit "$issue" --title "$title" --body "$body"
             gh issue comment "$issue" --body "Still failing at pi-claude-code $SHORT: $run"
+            issue_url=$(gh issue view "$issue" --json url --jq '.url')
+          fi
+          marker="<!-- claude-cage-upstream-failure -->"
+          pr_comment=$(printf '%s\n**Claude Cage upstream checks failed** for `pi-claude-code` `%s`.\n\n- Tracking issue: %s\n- Workflow run: %s\n\n<details><summary>Check output (tail)</summary>\n\n```\n%s\n```\n\n</details>\n' "$marker" "$SHORT" "$issue_url" "$run" "$log")
+          comment_id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --jq ".[] | select(.body | contains(\"$marker\")) | .id" | tail -n 1 || true)
+          if [ -n "$comment_id" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment_id" -f body="$pr_comment" >/dev/null
+          else
+            gh pr comment "$PR_NUMBER" --body "$pr_comment" >/dev/null
           fi
           exit 1

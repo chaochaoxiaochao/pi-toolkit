@@ -59,7 +59,7 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
   const { message, shouldQuery, uuid } = frame;
   assert.equal(frame.type, message.role);
   log({ pid: process.pid, message, query: message.role === "user" && shouldQuery !== false });
-  history.push(message);
+  history.push({ role: message.role, content: message.content });
   if (message.role === "assistant") continue;
   if (shouldQuery === false) {
     emit({ type: "result", num_turns: 0, is_error: false });
