@@ -1,6 +1,6 @@
 {
   "name": "@maxiaochao/pi-claude-cage",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "description": "Host-equivalent Claude Code inside Pi via Linux Cage VM + pi-claude-code: credentials stay in the VM while all host tools and 1h cache warming run natively.",
   "type": "module",
   "license": "MIT",

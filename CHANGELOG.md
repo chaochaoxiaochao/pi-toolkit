@@ -1,3 +1,7 @@
+## 2026-12-23 - v0.19.5
+
+- claude-cage v0.4.5: fix guest committed state leak on write error and prune redundant logic
+
 ## 2026-12-22 - v0.19.4
 
 - goal v0.1.14: Suggest a time target in the interview objective, as guidance rather than an acceptance item

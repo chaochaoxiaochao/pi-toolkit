@@ -1,3 +1,7 @@
+## 2026-12-23 - v0.4.5
+
+- fix guest committed state leak on write error and prune redundant logic
+
 ## 2026-12-23 - v0.4.4
 
 - Track pi-claude-code 53f46bb5f05a (https://github.com/earendil-works/pi-claude-code/compare/0665b571fe36e4faa894a57c20c2c0be047f3e11...53f46bb5f05ac97c01f077b5bc7b6bb765ce415f). Run /claude-cage-setup after updating.
