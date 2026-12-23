@@ -6,18 +6,50 @@ import { applyActiveEmulation } from "./emulation-state.js";
 const DEBUG = process.env.DEBUG === "1";
 const log = DEBUG ? (...args) => console.error("[debug]", ...args) : () => {};
 
-const url = process.argv[2];
-const newTab = process.argv[3] === "--new";
+function printUsage() {
+  console.log("Usage: nav.js <url> [--new | --clean]");
+  console.log("\nExamples:");
+  console.log("  nav.js https://example.com         # Navigate active tab");
+  console.log("  nav.js https://example.com --new   # Open in new tab");
+  console.log("  nav.js https://example.com --clean # Open in isolated clean context");
+}
+
+const args = process.argv.slice(2);
+let url = null;
+let newTab = false;
+let cleanContext = false;
+
+for (const arg of args) {
+  if (arg === "--help" || arg === "-h") {
+    printUsage();
+    process.exit(0);
+  } else if (arg === "--new") {
+    newTab = true;
+  } else if (arg === "--clean") {
+    cleanContext = true;
+  } else if (arg.startsWith("--")) {
+    console.error(`✗ Unknown argument: ${arg}`);
+    printUsage();
+    process.exit(1);
+  } else if (!url) {
+    url = arg;
+  } else {
+    console.error(`✗ Unexpected argument: ${arg}`);
+    printUsage();
+    process.exit(1);
+  }
+}
 
 if (!url) {
-  console.log("Usage: nav.js <url> [--new]");
-  console.log("\nExamples:");
-  console.log("  nav.js https://example.com       # Navigate current tab");
-  console.log("  nav.js https://example.com --new # Open in new tab");
+  printUsage();
   process.exit(1);
 }
 
-// Global timeout
+if (newTab && cleanContext) {
+  console.error("✗ --new and --clean cannot be combined");
+  process.exit(1);
+}
+
 const globalTimeout = setTimeout(() => {
   console.error("✗ Global timeout exceeded (45s)");
   process.exit(1);
@@ -27,10 +59,16 @@ try {
   log("connecting...");
   const cdp = await connect(5000);
 
-  log("getting pages...");
   let targetId;
-
-  if (newTab) {
+  if (cleanContext) {
+    log("creating isolated browser context...");
+    const { browserContextId } = await cdp.send("Target.createBrowserContext", {});
+    const { targetId: newTargetId } = await cdp.send("Target.createTarget", {
+      url: "about:blank",
+      browserContextId,
+    });
+    targetId = newTargetId;
+  } else if (newTab) {
     log("creating new tab...");
     const { targetId: newTargetId } = await cdp.send("Target.createTarget", {
       url: "about:blank",
@@ -52,10 +90,19 @@ try {
   log("applying active emulation (if configured)...");
   const activeEmulation = await applyActiveEmulation(cdp, sessionId);
 
+  if (newTab || cleanContext) {
+    // Allow background watch.js to attach and enable Network on the new target.
+    await new Promise((r) => setTimeout(r, 100));
+  }
+
   log("navigating...");
   await cdp.navigate(sessionId, url);
 
-  console.log(newTab ? "✓ Opened:" : "✓ Navigated to:", url);
+  if (cleanContext) {
+    console.log("✓ Opened (clean context):", url);
+  } else {
+    console.log(newTab ? "✓ Opened:" : "✓ Navigated to:", url);
+  }
   if (activeEmulation) {
     console.log(
       `  emulation: ${activeEmulation.preset.id}${activeEmulation.landscape ? " (landscape)" : ""}`,

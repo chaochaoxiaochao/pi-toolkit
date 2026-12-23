@@ -2,7 +2,8 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export const LOG_ROOT = join(homedir(), ".cache/agent-web/logs");
+const HOME = process.env["HOME"] || homedir();
+export const LOG_ROOT = join(HOME, ".cache/agent-web/logs");
 
 export function statSafe(path) {
   try {
@@ -10,6 +11,22 @@ export function statSafe(path) {
   } catch {
     return null;
   }
+}
+
+export function findLogFileForTarget(targetId) {
+  if (!targetId || !existsSync(LOG_ROOT)) return null;
+  const safe = `${String(targetId).replace(/[^a-zA-Z0-9._-]/g, "_")}.jsonl`;
+  const dirs = readdirSync(LOG_ROOT)
+    .filter((name) => /^\d{4}-\d{2}-\d{2}$/.test(name))
+    .map((name) => join(LOG_ROOT, name))
+    .filter((path) => statSafe(path)?.isDirectory())
+    .sort()
+    .reverse();
+  for (const dir of dirs) {
+    const candidate = join(dir, safe);
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
 }
 
 export function findLatestLogFile() {

@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -133,7 +134,170 @@ try {
     tail.kill("SIGTERM");
   }
 
-  console.log("PASS Chrome profile reset: live, other port, missing state, CDP navigation, stopped reset; snapshot refs, redaction, viewport scope, visual fallback; screenshot validation; UTF-8 logs-tail follow");
+  // key.js dispatches real CDP keyboard events, reports focus-visible & refs, and fires trusted events.
+  await cdp.navigate(
+    page,
+    "data:text/html," +
+      encodeURIComponent(
+        `<title>Key check</title><script>window.__events=[];window.addEventListener("keydown",e=>window.__events.push({k:e.key,ctrl:e.ctrlKey,trusted:e.isTrusted}));</script>` +
+          `<label>Email <input id="em"></label><label>Note <input id="nt"></label>` +
+          `<button id="go" onclick="window.__clicked=event.isTrusted">Submit</button>`,
+      ),
+  );
+  const keySnap = run("snapshot.js");
+  assert.equal(keySnap.status, 0, keySnap.stderr);
+  const tab3 = run("key.js", ["Tab", "--repeat", "3"]);
+  assert.equal(tab3.status, 0, tab3.stderr);
+  assert.match(tab3.stdout, /^1\. Tab -> input\[text\] "Email" \[ref=e1\] focus-visible=true$/m);
+  assert.match(tab3.stdout, /^2\. Tab -> input\[text\] "Note" \[ref=e2\] focus-visible=true$/m);
+  assert.match(tab3.stdout, /^3\. Tab -> button "Submit" \[ref=e3\] focus-visible=true$/m);
+  const shiftTab = run("key.js", ["Shift+Tab"]);
+  assert.equal(shiftTab.status, 0, shiftTab.stderr);
+  assert.match(shiftTab.stdout, /^✓ Shift\+Tab -> input\[text\] "Note" \[ref=e2\] focus-visible=true$/m);
+  assert.equal(run("key.js", ["Tab"]).status, 0);
+  const enter = run("key.js", ["Enter"]);
+  assert.equal(enter.status, 0, enter.stderr);
+  assert.equal(run("eval.js", ["window.__clicked"]).stdout.trim(), "true", "Enter must fire a trusted button click");
+  const ctrlK = run("key.js", ["Control+k"]);
+  assert.equal(ctrlK.status, 0, ctrlK.stderr);
+  const ctrlSeen = run("eval.js", ['window.__events.some(e => e.k === "k" && e.ctrl && e.trusted)']);
+  assert.equal(ctrlSeen.stdout.trim(), "true", "Control+k must fire a trusted keydown");
+  assert.equal(run("key.js", ["BadMod+Tab"]).status, 1);
+  assert.equal(run("key.js", ["Tab", "--repeat", "0"]).status, 1);
+
+  const runAsync = (name, args = []) =>
+    new Promise((resolveRun, rejectRun) => {
+      const child = spawn(process.execPath, [script(name), ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (d) => { stdout += d.toString("utf8"); });
+      child.stderr.on("data", (d) => { stderr += d.toString("utf8"); });
+      const timer = setTimeout(() => { child.kill("SIGKILL"); }, 25000);
+      child.on("error", (err) => { clearTimeout(timer); rejectRun(err); });
+      child.on("close", (status) => { clearTimeout(timer); resolveRun({ status, stdout, stderr }); });
+    });
+
+  // watch.js headers/ExtraInfo, net-summary.js --headers/--cookies, and nav.js --clean isolation.
+  const httpServer = createHttpServer((req, res) => {
+    if (req.url === "/set") {
+      res.writeHead(200, {
+        "Content-Type": "text/html",
+        "Connection": "close",
+        "X-Debug-Id": "req-42",
+        "Set-Cookie": [
+          "sid=secret-token-123; Path=/; HttpOnly; SameSite=Lax",
+          "bad_dom=blocked-val; Domain=other.example; Path=/",
+        ],
+      });
+      res.end("<title>Set Cookie</title><p>cookies set</p>");
+      return;
+    }
+    if (req.url === "/check") {
+      res.writeHead(200, { "Content-Type": "text/plain", "Connection": "close", "X-Check": "yes" });
+      res.end(`cookie=${req.headers.cookie || "NONE"}`);
+      return;
+    }
+    res.writeHead(404, { "Connection": "close" });
+    res.end("not found");
+  });
+  await new Promise((done) => httpServer.listen(0, "127.0.0.1", done));
+  const httpPort = httpServer.address().port;
+  const watchPidPath = join(home, ".cache/agent-web/logs/.pid");
+  try {
+    // Wait for watch.js spawned by start.js to be ready.
+    for (let i = 0; i < 60 && !existsSync(watchPidPath); i++) await new Promise((done) => setTimeout(done, 50));
+    assert.ok(existsSync(watchPidPath), "watch.js pid file should exist");
+
+    assert.equal((await runAsync("nav.js", [`http://127.0.0.1:${httpPort}/set`])).status, 0);
+    await new Promise((done) => setTimeout(done, 300));
+    assert.equal((await runAsync("nav.js", [`http://127.0.0.1:${httpPort}/check`])).status, 0);
+    await new Promise((done) => setTimeout(done, 300));
+    assert.match((await runAsync("eval.js", ["document.body.textContent"])).stdout, /cookie=sid=secret-token-123/);
+
+    // Compact main log (logs-tail.js) must not bloat with raw headers or cookie secrets.
+    const tailDump = await runAsync("logs-tail.js");
+    assert.equal(tailDump.status, 0, tailDump.stderr);
+    assert.doesNotMatch(tailDump.stdout, /secret-token-123|x-debug-id/i, "default logs must stay compact and redacted");
+
+    // Default net-summary reports blocked cookie count.
+    const summary = await runAsync("net-summary.js");
+    assert.equal(summary.status, 0, summary.stderr);
+    assert.match(summary.stdout, /blocked cookies: [1-9]/);
+
+    // --headers shows custom headers, redacted cookies, attributes, and blocked reason.
+    const hdrs = await runAsync("net-summary.js", ["--headers", "/set"]);
+    assert.equal(hdrs.status, 0, hdrs.stderr);
+    assert.match(hdrs.stdout, /x-debug-id=req-42/);
+    assert.match(hdrs.stdout, /set-cookie=.*sid=\[redacted\].*HttpOnly.*SameSite=Lax/);
+    assert.doesNotMatch(hdrs.stdout, /secret-token-123|sec-ch-ua=/, "default --headers must redact secrets and skip boilerplate");
+    assert.match(hdrs.stdout, /blocked\(res\): bad_dom \[InvalidDomain\]/);
+
+    // --headers --raw shows unredacted cookie values.
+    const hdrsRaw = await runAsync("net-summary.js", ["--headers", "/set", "--raw"]);
+    assert.equal(hdrsRaw.status, 0, hdrsRaw.stderr);
+    assert.match(hdrsRaw.stdout, /sid=secret-token-123/);
+
+    // --cookies reads live HttpOnly cookies (redacted by default) + blocked cookies.
+    const cookies = await runAsync("net-summary.js", ["--cookies"]);
+    assert.equal(cookies.status, 0, cookies.stderr);
+    assert.match(cookies.stdout, /^- sid=\[redacted\] \(.*HttpOnly.*SameSite=Lax\)$/m);
+    assert.doesNotMatch(cookies.stdout, /secret-token-123/);
+    assert.match(cookies.stdout, /blocked \(/);
+    assert.match(cookies.stdout, /bad_dom \[InvalidDomain\]/);
+
+    const cookiesRaw = await runAsync("net-summary.js", ["--cookies", "--raw"]);
+    assert.equal(cookiesRaw.status, 0, cookiesRaw.stderr);
+    assert.match(cookiesRaw.stdout, /^- sid=secret-token-123 \(/m);
+
+    // nav.js --clean opens an isolated context with zero leaked cookies without restarting Chrome.
+    assert.equal((await runAsync("nav.js", [`http://127.0.0.1:${httpPort}/check`, "--new", "--clean"])).status, 1);
+    const cleanNav = await runAsync("nav.js", [`http://127.0.0.1:${httpPort}/check`, "--clean"]);
+    assert.equal(cleanNav.status, 0, cleanNav.stderr);
+    assert.match(cleanNav.stdout, /Opened \(clean context\):/);
+    await new Promise((done) => setTimeout(done, 300));
+    assert.match((await runAsync("eval.js", ["document.body.textContent"])).stdout, /cookie=NONE/, "--clean context must not inherit cookies");
+    const cleanCookies = await runAsync("net-summary.js", ["--cookies"]);
+    assert.equal(cleanCookies.status, 0, cleanCookies.stderr);
+    assert.match(cleanCookies.stdout, /^cookies \(0\):$/m);
+    const cleanHdrs = await runAsync("net-summary.js", ["--headers", "/check"]);
+    assert.equal(cleanHdrs.status, 0, cleanHdrs.stderr);
+    assert.match(cleanHdrs.stdout, /x-check=yes/, "watch.js must capture headers in --clean browser contexts");
+  } finally {
+    httpServer.closeAllConnections?.();
+    await new Promise((done) => httpServer.close(done));
+  }
+
+  // Close our test CDP connection before testing stop.js.
+  cdp.close();
+  cdp = undefined;
+
+  // stop.js refuses to kill Chrome when launcher state is missing, then cleanly stops Chrome + watch.js.
+  const savedState = readFileSync(statePath, "utf8");
+  rmSync(statePath);
+  const stopUnknown = run("stop.js");
+  assert.equal(stopUnknown.status, 1, "stop.js must refuse unknown Chrome instances");
+  assert.match(stopUnknown.stderr, /unknown instance/);
+  writeFileSync(statePath, savedState);
+
+  const watchPid = existsSync(watchPidPath) ? Number(readFileSync(watchPidPath, "utf8").trim()) : null;
+  const stopped = run("stop.js");
+  assert.equal(stopped.status, 0, stopped.stderr);
+  assert.match(stopped.stdout, /Chrome stopped/);
+  assert.equal(existsSync(statePath), false, "stop.js must remove state.json");
+  let chromeStillUp = false;
+  try { process.kill(pid, 0); chromeStillUp = true; } catch {}
+  assert.equal(chromeStillUp, false, "stop.js must terminate managed Chrome");
+  pid = undefined;
+  if (watchPid) {
+    let watchStillUp = false;
+    try { process.kill(watchPid, 0); watchStillUp = true; } catch {}
+    assert.equal(watchStillUp, false, "stop.js must stop watch.js");
+  }
+  const stopAgain = run("stop.js");
+  assert.equal(stopAgain.status, 0, stopAgain.stderr);
+  assert.match(stopAgain.stdout, /not running/);
+
+  console.log("PASS Chrome profile reset, stop.js, snapshot, screenshot, UTF-8 logs-tail, key.js, headers/cookies, clean context");
 } finally {
   if (cdp) { await cdp.send("Browser.close").catch(() => {}); cdp.close(); }
   else if (pid) { try { process.kill(pid, "SIGTERM"); } catch {} }

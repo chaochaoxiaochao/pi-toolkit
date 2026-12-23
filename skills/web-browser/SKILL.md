@@ -6,166 +6,110 @@ license: Apache-2.0; see LICENSE
 
 # Web Browser Skill
 
-Minimal CDP tools for collaborative site exploration.
+Minimal CDP tools for site inspection and debugging.
 
-## Start Chrome (Prefer Headless)
-
-```bash
-./scripts/start.js --headless            # Recommended: isolated reusable profile
-./scripts/start.js --headless --profile  # Headless with a copy of your profile
-./scripts/start.js                       # Visible browser window when needed
-./scripts/start.js --headless --reset-profile  # Clear a stopped cached profile before launch
-```
-
-Starts Chrome with remote debugging (default port `:9222`). **Agents should use `--headless` by default** because it is less disruptive and supports navigation, evaluation, screenshots, emulation, and logging. User extensions are disabled for headless launches; a copied profile still provides its cookies and other browser state, but extension-based features are unavailable. Headed launches continue to load extensions normally. Use headed mode only when a person needs to see or interact with the browser, such as for `pick.js`, manual authentication, or debugging a headless-specific difference.
-
-The start script only reuses a running browser when its profile and launch settings match. Close the running skill browser before switching between headless and headed mode.
-
-Profile behavior:
-- Default mode uses: `~/.cache/agent-web/browser/fresh-profile`
-- `--profile` mode uses: `~/.cache/agent-web/browser/profile-copy`
-- The skill **does not attach to your live Chrome profile directly**
-- If `:9222` is already used by an unknown instance, start will fail instead of reusing it
-
-If Chrome is installed in a non-standard location, set:
+## Start / Stop Chrome (Prefer Headless)
 
 ```bash
-BROWSER_BIN=/path/to/chrome ./scripts/start.js --headless
+./scripts/start.js --headless                 # Recommended: isolated reusable profile
+./scripts/start.js --headless --profile       # Headless with a copy of your profile
+./scripts/start.js                            # Visible window (for pick.js or manual login)
+./scripts/start.js --headless --reset-profile # Clear a stopped cached profile before launch
+./scripts/stop.js                             # Stop managed Chrome and background watch.js
 ```
 
-`--reset-profile` refuses to delete an active profile. Close Chrome first, including instances on another debugging port. Missing launcher state does not bypass native profile locks; an unverifiable lock fails closed. These checks also run before profile-copy and stale-lock cleanup.
+Default port is `:9222` (override with `BROWSER_DEBUG_PORT=9333` and `BROWSER_BIN=/path/to/chrome`). **Use `--headless` by default**; extensions are disabled in headless mode while copied profile cookies/state remain available. Stop the managed browser with `stop.js` before switching between headless and headed mode or running `--reset-profile`.
 
-The launcher auto-detects common macOS and Linux paths. Under WSL, it also detects Windows Chrome in the standard `Program Files` locations and launches it through PowerShell with an isolated Windows-local profile.
-
-Optional debug endpoint override:
-
-```bash
-BROWSER_DEBUG_PORT=9333 ./scripts/start.js --headless
-```
+Profile isolation:
+- Default: `~/.cache/agent-web/browser/fresh-profile`; `--profile`: `~/.cache/agent-web/browser/profile-copy`.
+- Never attaches to your live Chrome profile; `start.js` and `stop.js` refuse to touch unknown instances on `:9222`.
+- `--reset-profile` refuses to delete an active or locked profile (even on another port or with missing `state.json`).
+- Auto-detects Chrome on macOS, Linux, and WSL (Windows Chrome with a Windows-local isolated profile).
 
 ## Navigate
 
 ```bash
-./scripts/nav.js https://example.com
-./scripts/nav.js https://example.com --new
+./scripts/nav.js https://example.com         # Navigate active tab
+./scripts/nav.js https://example.com --new   # Open in new tab
+./scripts/nav.js https://example.com --clean # Open in isolated clean context (no restart)
 ```
 
-Navigate current tab or open new tab.
+Use `--clean` to test logged-out state, fresh cookies, or clean storage without closing Chrome.
 
 ## Read the Page
 
 ```bash
-./scripts/snapshot.js               # what is in the viewport: headings, text, controls (up to 2000 chars)
-./scripts/snapshot.js -i            # controls only
-./scripts/snapshot.js --all         # the whole document (up to 12000 chars)
-./scripts/snapshot.js --screenshot  # the text view plus a screenshot, for layout or colour questions
+./scripts/snapshot.js               # Viewport: headings, text, controls (up to 2000 chars)
+./scripts/snapshot.js -i            # Controls only
+./scripts/snapshot.js --all         # Whole document (up to 12000 chars)
+./scripts/snapshot.js --screenshot  # Text view plus a viewport screenshot
 ```
 
-Run `snapshot.js` whenever you need to see the page. It prints the accessibility tree as text, one element per line, and ends with how much lies outside the viewport. The default stays below the cost of one screenshot. When the view is mostly canvas, image, video or iframe with almost no text, it saves a screenshot itself and prints the path to read.
+Run `snapshot.js` to inspect a page cheaply. It prints the accessibility tree as text, notes content outside the viewport, and auto-captures a screenshot when the view is mostly visual (`canvas`/`img`/`video`/`iframe`).
 
-Each control gets `[ref=eN]` and a `data-pi-ref="eN"` attribute, valid until the next snapshot or navigation. Refs number the whole page, so a control outside the viewport keeps its ref in `--all` and can be clicked without scrolling. Act on a ref with `eval.js`:
+Controls receive `[ref=eN]` and `data-pi-ref="eN"` (valid until the next snapshot or navigation):
 
 ```bash
 ./scripts/eval.js 'document.querySelector("[data-pi-ref=e6]").click(); "ok"'
 ./scripts/eval.js 'const e = document.querySelector("[data-pi-ref=e3]"); e.focus(); e.select?.(); document.execCommand("insertText", false, "user@example.com"); "ok"'
 ```
 
-`insertText` fires the input events that frameworks such as React listen for; assigning `.value` does not. Snapshot again after an action to read the result. Password values print as `[redacted]`. Iframe content is not listed, and a ref inside a shadow root is not reachable with `document.querySelector`.
+`insertText` triggers framework input events (unlike setting `.value`). Password values print as `[redacted]`. Iframe content is omitted, and refs inside shadow roots are not reachable via `document.querySelector`.
 
-## Device Emulation (Mobile)
+## Keyboard Input & Focus
 
 ```bash
-./scripts/emulate.js --list
-./scripts/emulate.js iphone-14
-./scripts/emulate.js pixel-7 --landscape
-./scripts/emulate.js --reset
+./scripts/key.js Tab                 # Real CDP key press + activeElement & :focus-visible
+./scripts/key.js Shift+Tab --repeat 3
+./scripts/key.js Enter
+./scripts/key.js Escape
+./scripts/key.js Control+k
 ```
 
-Set an active device emulation preference (viewport, DPR, touch, UA) for browser skill commands. Use `--reset` to clear.
-
-Commands like `nav.js`, `eval.js`, `pick.js`, `dismiss-cookies.js`, and `screenshot.js` automatically apply the active preference.
+Dispatches trusted CDP `Input.dispatchKeyEvent` events and prints the resulting focused element (`tag`, label, `[ref=eN]`, `focus-visible`). Use this instead of `el.focus()` to verify real `Tab` order, focus traps, `:focus-visible`, and keyboard shortcuts.
 
 ## Evaluate JavaScript
 
 ```bash
 ./scripts/eval.js 'document.title'
-./scripts/eval.js 'document.querySelectorAll("a").length'
 ./scripts/eval.js 'document.querySelector("button")?.click(); "clicked"'
 ./scripts/eval.js 'await Promise.resolve(document.title)'
-./scripts/eval.js 'JSON.stringify(Array.from(document.querySelectorAll("a")).map(a => ({ text: a.textContent.trim(), href: a.href })).filter(link => !link.href.startsWith("https://")))'
 ```
 
-Execute JavaScript in the active tab. Input can be an expression or statement list; the console-style completion value is printed and promises/top-level `await` are awaited. Be careful with string escaping, best to use single quotes.
+Runs JS in the active tab (supports expressions, statements, and top-level `await`). Prefer single quotes.
 
-## Screenshot
+## Device Emulation & Screenshots
 
 ```bash
-./scripts/screenshot.js
+./scripts/emulate.js --list
+./scripts/emulate.js iphone-14          # Persists for nav, eval, snapshot, key, screenshot
+./scripts/emulate.js pixel-7 --landscape
+./scripts/emulate.js --reset
+
+./scripts/screenshot.js                 # Current viewport
 ./scripts/screenshot.js --full-page
-./scripts/screenshot.js --device iphone-14
-./scripts/screenshot.js --device pixel-7 --full-page
+./scripts/screenshot.js --device iphone-14 --full-page
 ```
 
-Takes a screenshot and returns a temp file path. Use it for visual questions; read text and controls with `snapshot.js`.
+Reload after `emulate.js` if responses depend on mobile User-Agent. Use `snapshot.js` for text/controls and `screenshot.js` only for layout or visual checks.
 
-- Default: current viewport
-- `--full-page`: captures full document height
-- `--device <preset>`: temporary mobile emulation for that screenshot only
-
-## Pick Elements
+## Pick Elements & Cookie Dialogs
 
 ```bash
-./scripts/pick.js "Click the submit button"
+./scripts/pick.js "Click the submit button"  # Interactive picker (requires headed Chrome)
+./scripts/dismiss-cookies.js                 # Accept EU cookie banner (--reject to reject)
 ```
 
-Interactive element picker. Click to select, Cmd/Ctrl+Click for multi-select, Enter to finish. This requires headed Chrome; launch `start.js` without `--headless`.
+## Console, Errors, Network Headers & Cookies
 
-## Dismiss Cookie Dialogs
+`start.js` launches `watch.js` automatically, writing compact JSONL logs to `~/.cache/agent-web/logs/YYYY-MM-DD/<targetId>.jsonl` (and headers/extraInfo to a sibling `.headers.ndjson`).
 
 ```bash
-./scripts/dismiss-cookies.js          # Accept cookies
-./scripts/dismiss-cookies.js --reject # Reject cookies (where possible)
+./scripts/logs-tail.js                       # Dump compact console/error/network log
+./scripts/logs-tail.js --follow              # Keep following
+./scripts/net-summary.js                     # Status counts, failures, blocked-cookie count
+./scripts/net-summary.js --headers api       # Request/response headers + blocked cookies (filtered)
+./scripts/net-summary.js --cookies           # Live tab-context cookies (incl. HttpOnly) + blocked
 ```
 
-Automatically dismisses EU cookie consent dialogs.
-
-Run after navigating to a page:
-```bash
-./scripts/nav.js https://example.com && ./scripts/dismiss-cookies.js
-```
-
-## Quick Mobile Debug Flow
-
-```bash
-./scripts/start.js --headless
-./scripts/nav.js https://example.com
-./scripts/emulate.js iphone-14
-./scripts/nav.js https://example.com      # reload with mobile UA
-./scripts/dismiss-cookies.js
-./scripts/snapshot.js                     # content and controls as text
-./scripts/screenshot.js                   # only when checking the mobile layout itself
-```
-
-## Background Logging (Console + Errors + Network)
-
-Automatically started by `start.js` and writes JSONL logs to:
-
-```
-~/.cache/agent-web/logs/YYYY-MM-DD/<targetId>.jsonl
-```
-
-Manually start:
-```bash
-./scripts/watch.js
-```
-
-Tail latest log:
-```bash
-./scripts/logs-tail.js           # dump current log and exit
-./scripts/logs-tail.js --follow  # keep following
-```
-
-Summarize network responses:
-```bash
-./scripts/net-summary.js
-```
+`--headers` and `--cookies` redact `Cookie`, `Set-Cookie`, and `Authorization` values and omit noisy browser boilerplate by default; add `--raw` to see full values and all headers, or `--limit <n>` to adjust count. Run `./scripts/watch.js` only if you need to start logging manually.

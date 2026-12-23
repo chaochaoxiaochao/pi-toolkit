@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 
-import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { connect } from "./cdp.js";
 
-const LOG_ROOT = join(homedir(), ".cache/agent-web/logs");
+const HOME = process.env["HOME"] || homedir();
+const LOG_ROOT = join(HOME, ".cache/agent-web/logs");
 const PID_FILE = join(LOG_ROOT, ".pid");
 
 function ensureDir(dir) {
@@ -91,6 +92,16 @@ function getStreamForTarget(targetId) {
   return stream;
 }
 
+function getHeaderStreamForTarget(targetId) {
+  const state = targetState.get(targetId);
+  if (state?.headerStream) return state.headerStream;
+  const filename = `${safeFileName(targetId)}.headers.ndjson`;
+  const filepath = join(dateDir, filename);
+  const stream = createWriteStream(filepath, { flags: "a", mode: 0o600 });
+  if (state) state.headerStream = stream;
+  return stream;
+}
+
 function writeLog(targetId, payload) {
   const stream = getStreamForTarget(targetId);
   const record = {
@@ -101,11 +112,43 @@ function writeLog(targetId, payload) {
   stream.write(`${JSON.stringify(record)}\n`);
 }
 
+function writeHeaderLog(targetId, payload) {
+  const stream = getHeaderStreamForTarget(targetId);
+  const record = {
+    ts: new Date().toISOString(),
+    ...payload,
+  };
+  stream.write(`${JSON.stringify(record)}\n`);
+}
+
+function cookieNameFromLine(line) {
+  if (typeof line !== "string") return null;
+  const eq = line.indexOf("=");
+  return eq > 0 ? line.slice(0, eq).trim() : null;
+}
+
+function cleanupAndExit(code = 0) {
+  for (const state of targetState.values()) {
+    if (state.stream) state.stream.end();
+    if (state.headerStream) state.headerStream.end();
+  }
+  try {
+    if (existsSync(PID_FILE) && Number(readFileSync(PID_FILE, "utf8").trim()) === process.pid) {
+      rmSync(PID_FILE, { force: true });
+    }
+  } catch {
+    // ignore
+  }
+  process.exit(code);
+}
+
 async function enableSession(cdp, sessionId) {
-  await cdp.send("Runtime.enable", {}, sessionId);
-  await cdp.send("Log.enable", {}, sessionId);
-  await cdp.send("Network.enable", {}, sessionId);
-  await cdp.send("Page.enable", {}, sessionId);
+  await Promise.all([
+    cdp.send("Network.enable", {}, sessionId),
+    cdp.send("Runtime.enable", {}, sessionId),
+    cdp.send("Log.enable", {}, sessionId),
+    cdp.send("Page.enable", {}, sessionId),
+  ]);
 }
 
 async function attachToTarget(cdp, targetInfo) {
@@ -122,6 +165,7 @@ async function attachToTarget(cdp, targetInfo) {
     url: targetInfo.url || null,
     title: targetInfo.title || null,
     stream: null,
+    headerStream: null,
   });
   sessionToTarget.set(sessionId, targetInfo.targetId);
 
@@ -135,6 +179,10 @@ async function attachToTarget(cdp, targetInfo) {
 
 async function main() {
   const cdp = await connect(5000);
+  cdp.ws.on("close", () => cleanupAndExit(0));
+  cdp.ws.on("error", () => cleanupAndExit(0));
+  process.on("SIGTERM", () => cleanupAndExit(0));
+  process.on("SIGINT", () => cleanupAndExit(0));
 
   cdp.on("Target.targetCreated", async (params) => {
     try {
@@ -148,6 +196,7 @@ async function main() {
     const targetId = params.targetId;
     const state = targetState.get(targetId);
     if (state?.stream) state.stream.end();
+    if (state?.headerStream) state.headerStream.end();
     targetState.delete(targetId);
     if (state?.sessionId) sessionToTarget.delete(state.sessionId);
   });
@@ -219,6 +268,40 @@ async function main() {
       initiator: params.initiator?.type || null,
       hasPostData: !!request.hasPostData,
     });
+    writeHeaderLog(targetId, {
+      type: "request",
+      requestId: params.requestId,
+      method: request.method || null,
+      url: request.url || null,
+      headers: request.headers || {},
+    });
+  });
+
+  cdp.on("Network.requestWillBeSentExtraInfo", (params, sessionId) => {
+    const targetId = sessionToTarget.get(sessionId);
+    if (!targetId) return;
+    const blockedCookies = (params.associatedCookies || [])
+      .filter((item) => Array.isArray(item.blockedReasons) && item.blockedReasons.length > 0)
+      .map((item) => ({
+        name: item.cookie?.name || null,
+        domain: item.cookie?.domain || null,
+        path: item.cookie?.path || null,
+        blockedReasons: item.blockedReasons,
+      }));
+    writeHeaderLog(targetId, {
+      type: "request.extra",
+      requestId: params.requestId,
+      headers: params.headers || {},
+      blockedCookies,
+    });
+    if (blockedCookies.length > 0) {
+      writeLog(targetId, {
+        type: "network.cookie_blocked",
+        phase: "request",
+        requestId: params.requestId,
+        blockedCookies,
+      });
+    }
   });
 
   cdp.on("Network.responseReceived", (params, sessionId) => {
@@ -235,6 +318,40 @@ async function main() {
       fromDiskCache: !!response.fromDiskCache,
       fromServiceWorker: !!response.fromServiceWorker,
     });
+    writeHeaderLog(targetId, {
+      type: "response",
+      requestId: params.requestId,
+      url: response.url || null,
+      status: response.status,
+      statusText: response.statusText || null,
+      mimeType: response.mimeType || null,
+      headers: response.headers || {},
+    });
+  });
+
+  cdp.on("Network.responseReceivedExtraInfo", (params, sessionId) => {
+    const targetId = sessionToTarget.get(sessionId);
+    if (!targetId) return;
+    const blockedCookies = (params.blockedCookies || []).map((item) => ({
+      name: item.cookie?.name || cookieNameFromLine(item.cookieLine),
+      blockedReasons: item.blockedReasons || [],
+      cookieLine: item.cookieLine || null,
+    }));
+    writeHeaderLog(targetId, {
+      type: "response.extra",
+      requestId: params.requestId,
+      statusCode: params.statusCode ?? null,
+      headers: params.headers || {},
+      blockedCookies,
+    });
+    if (blockedCookies.length > 0) {
+      writeLog(targetId, {
+        type: "network.cookie_blocked",
+        phase: "response",
+        requestId: params.requestId,
+        blockedCookies: blockedCookies.map(({ name, blockedReasons }) => ({ name, blockedReasons })),
+      });
+    }
   });
 
   cdp.on("Network.loadingFailed", (params, sessionId) => {
@@ -262,5 +379,5 @@ try {
   await main();
 } catch (e) {
   console.error("✗ watch failed:", e.message);
-  process.exit(1);
+  cleanupAndExit(1);
 }
