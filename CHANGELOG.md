@@ -1,3 +1,7 @@
+## 2026-12-23 - v0.19.10
+
+- background-tasks v0.6.3: default wait/cancel to sole running task, return task list on unknown/ambiguous ID, and fix unhandled rejection on unknown wait ID
+
 ## 2026-12-23 - v0.19.9
 
 - Add setup-repo skill for setting up repositories for long unattended Pi runs
