@@ -195,7 +195,7 @@ export function connect(launch: Launch, cwd: string) {
             forked = true;
           } catch (error) {
             const { code } = error as { code?: number };
-            if (code !== -32002 && code !== -32602) throw error;
+            if (code !== -32002 && code !== -32602 && !/session (?:not found|does not exist)|unknown session/i.test(String(error))) throw error;
           }
         }
         if (!id) {

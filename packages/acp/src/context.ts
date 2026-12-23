@@ -13,6 +13,22 @@ export function forkKey(scope: string, history: Message[]) {
   return createHash('sha256').update(JSON.stringify([scope, last.responseId, digest(history)])).digest('hex');
 }
 
+// Peel trailing cancelled ACP turns so the next prompt can fork from the last confirmed reply.
+export function forkPrefix(history: Message[]) {
+  const base = Math.max(0, history.length - 1);
+  let end = base;
+  while (end >= 2) {
+    const reply = history[end - 1];
+    const prompt = history[end - 2];
+    if (reply.role === 'assistant' && reply.api === 'pi-acp' && reply.stopReason === 'aborted' && prompt.role === 'user') {
+      end -= 2;
+      continue;
+    }
+    break;
+  }
+  return { prefix: history.slice(0, end), cancelled: end < base };
+}
+
 function digest(messages: Message[]) {
   const hash = createHash('sha256');
   for (const m of messages) hash.update(JSON.stringify([m.role, m.timestamp, m.content]));

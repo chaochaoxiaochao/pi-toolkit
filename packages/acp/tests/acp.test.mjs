@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { models, sessionModels, settings } from '../src/catalog.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { buildPrompt, checkpoint, forkKey, unseen } from '../src/context.ts';
+import { buildPrompt, checkpoint, forkKey, forkPrefix, unseen } from '../src/context.ts';
 import { connect } from '../src/connection.ts';
 import { nativeTools, serveReport, worktreeBridge } from '../src/bridges.ts';
 import { updateCard } from '../src/timeline.ts';
@@ -130,16 +130,33 @@ test('only fork a verified Pi ACP tip in the same workspace with identical histo
   assert.notEqual(forkKey('scope', [user('first'), { ...tip, content: 'edited' }]), key);
   assert.equal(forkKey('scope', [user('first'), assistant]), undefined);
 });
-test('legacy AGY loads sessions but never silently forks a full session; invalid steps start fresh', async t => {
+test('forkPrefix peels only trailing cancelled ACP turns', () => {
+  const done = { ...assistant, api: 'pi-acp', stopReason: 'stop' };
+  const aborted = { role: 'assistant', api: 'pi-acp', stopReason: 'aborted', content: [] };
+  const errored = { role: 'assistant', api: 'pi-acp', stopReason: 'error', content: [] };
+  const other = { role: 'assistant', api: 'anthropic-messages', stopReason: 'aborted', content: [] };
+  assert.deepEqual(forkPrefix([]), { prefix: [], cancelled: false });
+  assert.deepEqual(forkPrefix([user('a'), done, user('b')]), { prefix: [user('a'), done], cancelled: false });
+  assert.deepEqual(forkPrefix([user('a'), done, user('typo'), aborted, user('fixed')]), { prefix: [user('a'), done], cancelled: true });
+  assert.deepEqual(forkPrefix([user('a'), done, user('t1'), aborted, user('t2'), aborted, user('fixed')]), { prefix: [user('a'), done], cancelled: true });
+  assert.deepEqual(forkPrefix([user('first'), aborted, user('retry')]), { prefix: [], cancelled: true });
+  assert.deepEqual(forkPrefix([user('a'), done, user('fail'), errored, user('next')]), { prefix: [user('a'), done, user('fail'), errored], cancelled: false });
+  assert.deepEqual(forkPrefix([user('a'), done, user('other'), other, user('next')]), { prefix: [user('a'), done, user('other'), other], cancelled: false });
+  assert.deepEqual(forkPrefix([user('a'), done, user('typo'), aborted, user('!ls'), user('fixed')]), { prefix: [user('a'), done, user('typo'), aborted, user('!ls')], cancelled: false });
+});
+test('legacy AGY loads sessions but never silently forks a full session; invalid or missing steps start fresh', async t => {
   const legacy = { ...launch, args: [...launch.args, '--legacy'] };
   const loadOnly = connect(legacy, process.cwd());
   t.after(loadOnly.close);
   assert.equal(await loadOnly.open('parent'), 'parent');
-  for (const [server, messageId] of [[legacy, 'step-1'], [launch, 'step-99999']]) {
-    const session = connect(server, process.cwd());
-    t.after(session.close);
-    assert.notEqual(await session.open(undefined, [], undefined, { sessionId: 'parent', messageId }), 'parent');
-    assert.equal(session.forked, false);
+  for (const [server, messageId, missing] of [[legacy, 'step-1', false], [launch, 'step-99999', false], [launch, 'step-1', true]]) {
+    if (missing) process.env.ACP_MISSING_SESSION = '1';
+    try {
+      const session = connect(server, process.cwd());
+      t.after(session.close);
+      assert.notEqual(await session.open(undefined, [], undefined, { sessionId: 'parent', messageId }), 'parent');
+      assert.equal(session.forked, false);
+    } finally { delete process.env.ACP_MISSING_SESSION; }
   }
 });
 const turn = text => ({ model: 'fixture-high', history: [user(text)], start: 0, permission: async () => undefined, update: async () => {} });

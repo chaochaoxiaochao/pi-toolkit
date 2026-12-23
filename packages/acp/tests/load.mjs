@@ -196,6 +196,70 @@ try {
     ['initialize', 'session/new', 'session/set_config_option', 'session/set_config_option', 'session/prompt']);
   assert.notEqual(logged[liveSwitchStart].params.sessionId, compactPrompts.at(-1).params.sessionId);
   assert.match(logged[liveSwitchStart].params.prompt[0].resource.text, /after compact/);
+  // Cancelling a turn forks from the last confirmed step without replaying the cancelled prompt;
+  // when step fork is unavailable, AGY falls back to a fresh session with a warning notice.
+  const beforeCancel = logged.length;
+  async function cancelSession() {
+    const pi = spawn(process.env.PI_TEST_BINARY || 'pi', ['-ne', '--no-session', '--no-mcp', '-e', resolve('extensions/acp.ts'), '--model', 'agy/fixture', '--mode', 'rpc'],
+      { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+    let stderr = '';
+    pi.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
+    const timer = setTimeout(() => pi.kill(), 20000);
+    const send = command => pi.stdin.write(JSON.stringify(command) + '\n');
+    const stops = [];
+    const notices = [];
+    const queue = ['inspect', 'hold', 'hold', 'edited', 'after-fork', 'hold', 'fallback'];
+    let aborted = false;
+    let started = false;
+    send({ type: 'prompt', message: queue.shift() });
+    for await (const line of createInterface({ input: pi.stdout })) {
+      const event = JSON.parse(line);
+      if (event.type === 'extension_ui_request' && event.method === 'notify') notices.push(event);
+      if (event.type === 'message_update' && !aborted && line.includes('Searching fixture')) {
+        aborted = true;
+        send({ type: 'abort' });
+      }
+      if (event.type === 'message_end' && event.message.role === 'assistant') {
+        started = true;
+        stops.push(event.message.stopReason);
+      }
+      if (event.type !== 'agent_settled') continue;
+      if (!started || stops.at(-1) === 'error') break;
+      aborted = false;
+      if (!queue.length) break;
+      send({ type: 'prompt', message: queue.shift() });
+    }
+    clearTimeout(timer);
+    pi.kill();
+    return { stops, notices, race: !started && startupRace.test(stderr) };
+  }
+  let cancelled = await cancelSession();
+  if (cancelled.race) { retried.push('cancel'); cancelled = await cancelSession(); }
+  assert.deepEqual(cancelled.stops, ['stop', 'aborted', 'aborted', 'stop', 'stop', 'aborted', 'stop']);
+  assert.deepEqual(cancelled.notices.map(n => [n.notifyType, n.message]), [
+    ['warning', 'Started a new AGY session with recent visible history only.'],
+  ]);
+  const cancelLog = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)).slice(beforeCancel);
+  const cancelPrompts = cancelLog.filter(r => r.method === 'session/prompt');
+  const inspectReq = cancelPrompts.find(r => r.params.prompt.at(-1).text === 'inspect');
+  const editedReq = cancelPrompts.find(r => r.params.prompt.at(-1).text === 'edited');
+  const afterForkReq = cancelPrompts.find(r => r.params.prompt.at(-1).text === 'after-fork');
+  const fallbackReq = cancelPrompts.find(r => r.params.prompt.at(-1).text === 'fallback');
+  const cancelForks = cancelLog.filter(r => r.method === 'session/fork');
+  assert.equal(cancelForks.length, 3);
+  for (const forkReq of cancelForks.slice(0, 2)) {
+    assert.equal(forkReq.params.sessionId, inspectReq.params.sessionId);
+    assert.equal(forkReq.params._meta.jetbrains.air.fork.messageId, 'step-1');
+  }
+  assert.notEqual(editedReq.params.sessionId, inspectReq.params.sessionId);
+  assert.deepEqual(editedReq.params.prompt, [{ type: 'text', text: 'edited' }]);
+  assert.equal(afterForkReq.params.sessionId, editedReq.params.sessionId);
+  assert.deepEqual(afterForkReq.params.prompt, [{ type: 'text', text: 'after-fork' }]);
+  assert.equal(cancelForks[2].params.sessionId, editedReq.params.sessionId);
+  assert.equal(cancelForks[2].params._meta.jetbrains.air.fork.messageId, 'step-3');
+  assert.notEqual(fallbackReq.params.sessionId, editedReq.params.sessionId);
+  assert.match(fallbackReq.params.prompt[0].resource.text, /after-fork/);
+  assert.equal(fallbackReq.params.prompt.at(-1).text, 'fallback');
   if (retried.length) console.log(`retried after Pi startup race (earendil-works/pi#8810): ${retried.join(', ')}`);
-  console.log('PASS Pi discovery, tool projection, no tool replay, no Pi system injection, restore, missing-session recovery, cached model catalog, context usage and steering');
+  console.log('PASS Pi discovery, tool projection, no tool replay, no Pi system injection, restore, missing-session recovery, cached model catalog, context usage, steering and cancel fork recovery');
 } finally { rmSync(cwd, { recursive: true, force: true }); }

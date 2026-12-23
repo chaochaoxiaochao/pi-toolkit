@@ -38,7 +38,8 @@ for await (const line of createInterface({ input: process.stdin })) {
       break;
     }
     case 'session/fork':
-      if (params._meta?.jetbrains?.air?.fork?.messageId !== 'step-1') send({ id, error: { code: -32602, message: 'Invalid step' } });
+      if (process.env.ACP_MISSING_SESSION) send({ id, error: { code: -32001, message: 'Session not found' } });
+      else if (params._meta?.jetbrains?.air?.fork?.messageId !== 'step-1') send({ id, error: { code: -32602, message: 'Invalid step' } });
       else { sessionId = randomUUID(); reply({ sessionId, ...sessionInfo() }); }
       break;
     case 'session/new': sessionId = randomUUID(); reply({ sessionId, ...sessionInfo() }); break;
@@ -103,6 +104,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       if (prompt === 'hold' || prompt === 'truncate') {
         update({ sessionUpdate: 'tool_call', toolCallId: 'search', kind: 'search', title: 'Searching fixture', status: 'in_progress' });
         if (prompt === 'truncate') reply({ stopReason: 'max_tokens' });
+        else pending = stopReason => reply({ stopReason });
         break;
       }
       if (prompt === 'exit') {

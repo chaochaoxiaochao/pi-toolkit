@@ -126,6 +126,7 @@ def capture(directory, resume):
             until('Resumed session')
             pi.send('ask\r')
             until('1/2 · Drink?')
+            assert 'Started a new AGY session with recent visible history only.' in '\n'.join(screen.display)
             pi.send('\x1b[B\x1b[B\r')
             until('Your answer')
             pi.send('Oolong\r')

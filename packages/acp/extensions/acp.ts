@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { convertToLlm, getAgentDir, SettingsManager, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent';
 import type { Api, Message, Model, Provider, StreamOptions, TranscriptContext } from '@earendil-works/pi-ai';
 import { settings, discover, sessionModels } from '../src/catalog.ts';
-import { checkpoint, forkKey, unseen, type Checkpoint, type ForkPoint } from '../src/context.ts';
+import { checkpoint, forkKey, forkPrefix, unseen, type Checkpoint, type ForkPoint } from '../src/context.ts';
 import { connect, type Launch } from '../src/connection.ts';
 import { installRenderer } from '../src/render.ts';
 import { output } from '../src/stream.ts';
@@ -186,11 +186,15 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
         const generation = provider === 'agy' ? accountGeneration() : undefined;
         let start = saved?.generation === generation ? unseen(history, saved) : 0;
         options.signal?.throwIfAborted();
-        const candidate = !start ? forkPoint(history.slice(0, -1)) : undefined;
+        const { prefix, cancelled } = !start ? forkPrefix(history) : { prefix: [], cancelled: false };
+        const candidate = !start ? forkPoint(prefix) : undefined;
         const point = candidate?.generation === generation ? candidate : undefined;
         const connection = await open(host, delegated, start && !delegated ? saved?.sessionId : undefined, options.signal, point);
         if (point && connection.forked) start = history.length - 1;
         else if (current !== saved?.sessionId) start = 0;
+        if (cancelled && !delegated && prefix.length > 0 && !connection.forked) {
+          host.ui.notify('Started a new AGY session with recent visible history only.', 'warning');
+        }
         const wire = wireModel(model, typeof options.reasoning === 'string' ? options.reasoning : 'medium');
         // Do not resume a conversation whose last native turn has uncertain side effects.
         invalidate();
@@ -199,8 +203,8 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
         let messageId: string | undefined;
         const result = await connection.prompt({ history, start, ...wire, signal: options.signal,
           async update(event) {
-            if (event.sessionUpdate === 'agent_message_chunk' || event.sessionUpdate === 'agent_thought_chunk') {
-              messageId = event.messageId ?? undefined;
+            if ((event.sessionUpdate === 'agent_message_chunk' || event.sessionUpdate === 'agent_thought_chunk') && event.messageId) {
+              messageId = event.messageId;
             }
             if (event.sessionUpdate === 'usage_update') recordWindow(host, model, event.size);
             await writer.update(event);
