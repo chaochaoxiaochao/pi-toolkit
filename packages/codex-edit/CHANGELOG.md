@@ -1,3 +1,7 @@
+## 2026-12-23 - v0.2.4
+
+- fix edge-case bugs and prune redundant logic
+
 ## 2026-12-17 - v0.2.3
 
 - keep apply_patch inactive by default and resync editor tools on session_tree

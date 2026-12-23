@@ -1,11 +1,26 @@
 {
   "name": "@maxiaochao/pi-agy-account-pool",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Manually switch Linux Antigravity CLI accounts from agy-pool or Pi /agy_pool.",
   "type": "module",
-  "keywords": ["pi-package", "pi-extension", "antigravity", "agy", "account-pool"],
-  "bin": { "agy-pool": "bin/agy-pool" },
-  "files": ["bin", "extensions", "docs", "README.zh-CN.md", "TESTING.md", "CHANGELOG.md"],
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "antigravity",
+    "agy",
+    "account-pool"
+  ],
+  "bin": {
+    "agy-pool": "bin/agy-pool"
+  },
+  "files": [
+    "bin",
+    "extensions",
+    "docs",
+    "README.zh-CN.md",
+    "TESTING.md",
+    "CHANGELOG.md"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/chaochaoxiaochao/pi-toolkit.git",
@@ -15,12 +30,18 @@
   "pi": {
     "image": "https://raw.githubusercontent.com/chaochaoxiaochao/pi-toolkit/main/packages/agy-account-pool/docs/screenshot.png",
     "video": "https://github.com/chaochaoxiaochao/pi-toolkit/raw/refs/heads/main/packages/agy-account-pool/docs/demo.mp4",
-    "extensions": ["./extensions/agy-account-pool.ts"]
+    "extensions": [
+      "./extensions/agy-account-pool.ts"
+    ]
   },
-  "peerDependencies": { "@earendil-works/pi-coding-agent": "*" },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
   "scripts": {
     "test": "python3 -I tests/test.py && node --experimental-strip-types tests/completions.mjs",
     "load-test": "bash tests/isolated.sh node tests/load.mjs"
   },
-  "publishConfig": { "access": "public" }
+  "publishConfig": {
+    "access": "public"
+  }
 }

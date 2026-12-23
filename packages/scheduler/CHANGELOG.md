@@ -1,3 +1,7 @@
+## 2026-12-23 - v0.2.2
+
+- fix edge-case bugs and prune redundant logic
+
 ## 2026-12-15 - v0.2.1
 
 - polish pi.dev metadata, bilingual README, and HiDPI demo

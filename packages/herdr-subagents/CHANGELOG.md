@@ -1,3 +1,7 @@
+## 2026-12-23 - v0.14.11
+
+- fix edge-case bugs and prune redundant logic
+
 ## 2026-12-22 - v0.14.10
 
 - Isolate unit tests from the host Herdr pane to prevent stale state reports

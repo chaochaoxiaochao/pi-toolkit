@@ -1,3 +1,7 @@
+## 2026-12-23 - v0.1.1
+
+- fix edge-case bugs and prune redundant logic
+
 ## 2026-12-21 - v0.1.0
 
 - Manually switch Linux AGY logins via agy-pool or /agy_pool with Tab completion and Pi ACP reconnection

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-23 - v0.5.4
+
+- fix edge-case bugs and prune redundant logic
+
 ## 2026-12-15 - v0.5.3
 
 - Retry provider availability once when Pi falls back during a worktree switch

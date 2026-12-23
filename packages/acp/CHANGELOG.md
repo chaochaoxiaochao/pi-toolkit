@@ -1,3 +1,7 @@
+## 2026-12-23 - v0.1.8
+
+- fix edge-case bugs and prune redundant logic
+
 ## 2026-12-21 - v0.1.7
 
 - Reconnect default agy provider on next turn after manual agy-pool account switch

@@ -1,6 +1,6 @@
 {
   "name": "@maxiaochao/pi-worktree",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "description": "Isolated Git worktree CLI, Pi extension, and agent skill—create a worktree and switch your active Pi session into it without losing context.",
   "type": "module",
   "keywords": [

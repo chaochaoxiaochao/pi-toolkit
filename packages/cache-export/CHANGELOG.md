@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-23 - v0.1.5
+
+- fix edge-case bugs and prune redundant logic
+
 ## 2026-12-16 - v0.1.4
 
 - Report AGY whole-turn token usage and distinguish it from context size

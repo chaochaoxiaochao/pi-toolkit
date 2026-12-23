@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-23 - v0.6.2
+
+- fix edge-case bugs and prune redundant logic
+
 ## 2026-12-22 - v0.6.1
 
 - Tell the agent to reply to a user message in text before it waits again
