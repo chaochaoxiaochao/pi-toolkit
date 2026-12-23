@@ -6,7 +6,7 @@ import { Text } from "@earendil-works/pi-tui";
 import { bindSessionJobRuntime, cacheRefreshFromPi, type CompletionEntry } from "@maxiaochao/pi-toolkit-core/session-jobs";
 import { stripVTControlCharacters } from "node:util";
 import { Type } from "typebox";
-import { BackgroundTasks, errorText, summary, systemClock, type Clock, type TaskSnapshot } from "../src/background-tasks.ts";
+import { BackgroundTasks, errorText, summary, systemClock, type Clock, type TaskList, type TaskSnapshot } from "../src/background-tasks.ts";
 import { BackgroundPanel } from "../src/panel.ts";
 import { BackgroundFooter, findNativeFooter, FINISHED_VISIBLE_MS, WIDGET_KEY, duration, taskStatusLabel, visibleTasks } from "../src/widget.ts";
 
@@ -32,7 +32,7 @@ const Parameters = Type.Object({
 	description: Type.Optional(Type.String({ description: "Short display label for start" })),
 	cwd: Type.Optional(Type.String({ description: "Working directory for start; defaults to the session directory. Relative paths resolve from it." })),
 	timeout: Type.Optional(Type.Integer({ minimum: 1, maximum: 7200, description: "Runtime limit for start, in seconds: default 1800 (30 minutes), maximum 7200 (2 hours); no unlimited mode. For wait: longest wait in seconds, default and maximum 240" })),
-	id: Type.Optional(Type.String({ description: "Task ID for wait, output or cancel; output returns a bounded snapshot (last 100 lines or 8 KiB) and the captured log path." })),
+	id: Type.Optional(Type.String({ description: "Task ID for wait, output or cancel. Optional for wait and cancel when only one background task is running; output returns a bounded snapshot (last 100 lines or 8 KiB) and the captured log path." })),
 }, { additionalProperties: false });
 const TaskSchema = Type.Object({
 	id: Type.String(), status: StringEnum(["running", "succeeded", "failed", "cancelled", "timed_out", "output_limit"] as const),
@@ -54,11 +54,44 @@ function validate(params: Params): void {
 		: params.action === "wait" ? ["action", "id", "timeout"] : ["action", "id"];
 	if (Object.keys(params).some((key) => !allowed.includes(key))) throw new Error(`Unexpected parameter for ${params.action}`);
 	if (params.action === "start" && typeof params.command !== "string") throw new Error("start requires command");
-	if ((params.action === "wait" || params.action === "output" || params.action === "cancel") && (typeof params.id !== "string" || !params.id)) throw new Error(`${params.action} requires id`);
+	if (params.action === "output" && (typeof params.id !== "string" || !params.id)) throw new Error("output requires id");
+	if ((params.action === "wait" || params.action === "cancel") && params.id !== undefined && (typeof params.id !== "string" || !params.id)) {
+		throw new Error(`${params.action} requires a non-empty string id`);
+	}
 }
 
 function formatTask(task: TaskSnapshot): string {
 	return `${task.id} · ${task.status} · ${duration(task.elapsed_seconds)} / ${duration(task.timeout)}${task.exit_code === undefined ? "" : ` · exit ${task.exit_code}`} · ${JSON.stringify(task.description)}`;
+}
+
+function formatTaskList(list: TaskList): string {
+	return list.total
+		? `${list.running}/2 running; ${list.total} total${list.omitted ? `; ${list.omitted} older tasks omitted` : ""}\n${list.tasks.map(formatTask).join("\n")}`
+		: "No background tasks in this session.";
+}
+
+function taskErrorWithList(action: Action, error: string, list: TaskList) {
+	const message = summary(error, 500);
+	return {
+		text: `Error: ${message}\n${formatTaskList(list)}`,
+		data: { action, error: message, ...list },
+		details: { action, error: message, ...list },
+		isError: true,
+	};
+}
+
+function resolveTaskId(manager: BackgroundTasks, action: "wait" | "cancel" | "output", id?: string) {
+	if (id !== undefined) {
+		if (manager.has(id)) return { id };
+		return { error: taskErrorWithList(action, `Unknown background task ID in this session: ${id}`, manager.list()) };
+	}
+	const list = manager.list();
+	const running = list.tasks.filter((task) => task.status === "running");
+	if (running.length === 1) return { id: running[0].id };
+	const message = running.length === 0
+		? `No running background task to ${action}`
+		: `${action} requires id when multiple background tasks are running`;
+	return { error: taskErrorWithList(action, message, list) };
 }
 
 function completionText(task: TaskSnapshot): string {
@@ -218,8 +251,9 @@ export default function (pi: ExtensionAPI, dependencies: {
 	});
 	/** Block until the task ends, a user message is queued, the time is up or the call is aborted. */
 	const waitForTask = async (tasks: BackgroundTasks, id: string, seconds: number, ctx: ExtensionContext, signal?: AbortSignal) => {
+		const task = tasks.get(id);
 		const settled = tasks.settled(id).then(() => "ended" as const);
-		if (tasks.get(id).status !== "running") return settled;
+		if (task.status !== "running") return await settled;
 		const timers = new Set<unknown>();
 		const later = (callback: () => void, delay: number) => {
 			const handle = clock.setTimeout(() => { timers.delete(handle); callback(); }, delay);
@@ -257,22 +291,25 @@ export default function (pi: ExtensionAPI, dependencies: {
 		if (params.action === "list") {
 			const list = manager.list();
 			return {
-				text: list.total ? `${list.running}/2 running; ${list.total} total${list.omitted ? `; ${list.omitted} older tasks omitted` : ""}\n${list.tasks.map(formatTask).join("\n")}` : "No background tasks in this session.",
+				text: formatTaskList(list),
 				data: { action: params.action, ...list }, details: { action: params.action, ...list }, isError: false,
 			};
 		}
+		const resolved = resolveTaskId(manager, params.action, params.id);
+		if ("error" in resolved) return resolved.error;
+		const id = resolved.id;
 		if (params.action === "cancel") {
-			const task = await manager.cancel(params.id!);
+			const task = await manager.cancel(id);
 			return { text: formatTask(task), data: { action: params.action, task }, details: { action: params.action, task }, isError: false };
 		}
 		let waited = "";
 		if (params.action === "wait") {
 			const seconds = Math.min(params.timeout ?? WAIT_MAX_SECONDS, WAIT_MAX_SECONDS);
-			const reason = await waitForTask(manager, params.id!, seconds, ctx, signal);
+			const reason = await waitForTask(manager, id, seconds, ctx, signal);
 			if (reason === "message") waited = "Wait stopped because the user sent a message. Reply to it in text before you call wait again. The task keeps running.\n";
 			if (reason === "elapsed") waited = `Still running after waiting ${duration(seconds)}. If nothing independent is left, end the turn; completion will resume you automatically.\n`;
 		}
-		const { text, output, truncated, truncation, ...task } = manager.outputForModel(params.id!);
+		const { text, output, truncated, truncation, ...task } = manager.outputForModel(id);
 		const capturedText = task.capture_complete ? text : text.replace("Full output:", "Captured output:");
 		return {
 			text: `${waited}${formatTask(task)}\n[Untrusted shell output${task.status === "running" ? "; running snapshot" : ""}]\n${capturedText}\nCaptured log: ${task.log_path}${task.capture_complete ? "" : "\nCapture incomplete (task still running or output was lost)."}`,

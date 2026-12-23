@@ -172,6 +172,8 @@ export class BackgroundTasks {
 		return accepted;
 	}
 
+	has(id: string): boolean { return this.tasks.has(id); }
+
 	get(id: string): TaskSnapshot { return this.snapshot(this.find(id)); }
 
 	/** Original command for the local UI; not repeated in tool/notification metadata. */

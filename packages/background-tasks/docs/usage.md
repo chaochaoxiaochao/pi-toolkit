@@ -12,10 +12,10 @@ Exposed as `model-only` (not callable through Codemode). Max **2** concurrent ru
 
 ```text
 background_task({ action: "start", command: "npm test", description: "Run test suite", timeout: 600 })
-background_task({ action: "wait", id: "<task-id>" })
+background_task({ action: "wait", id: "<task-id>" })    # id optional when only one task is running
 background_task({ action: "output", id: "<task-id>" })
 background_task({ action: "list" })
-background_task({ action: "cancel", id: "<task-id>" })
+background_task({ action: "cancel", id: "<task-id>" })  # id optional when only one task is running
 ```
 
 - **`wait`** blocks until the task ends and returns its result. It returns early when you send a steering message, and after 4 minutes at most (`timeout` can only shorten this). The task keeps running in both cases. A follow-up message does not interrupt it.

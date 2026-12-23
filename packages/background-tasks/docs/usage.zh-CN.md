@@ -12,10 +12,10 @@
 
 ```text
 background_task({ action: "start", command: "npm test", description: "Run test suite", timeout: 600 })
-background_task({ action: "wait", id: "<task-id>" })
+background_task({ action: "wait", id: "<task-id>" })    # 仅有一个运行中任务时可省略 id
 background_task({ action: "output", id: "<task-id>" })
 background_task({ action: "list" })
-background_task({ action: "cancel", id: "<task-id>" })
+background_task({ action: "cancel", id: "<task-id>" })  # 仅有一个运行中任务时可省略 id
 ```
 
 - **`wait`** 等到任务结束并直接返回结果。你发送插话消息（steer）时它会提前返回，最长等 4 分钟（`timeout` 只能缩短）；这两种情况下任务都继续运行。排队到结束后再处理的消息（follow-up）不会打断它。

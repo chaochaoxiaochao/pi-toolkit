@@ -929,7 +929,7 @@ test("aborting wait keeps the task running; shutdown ends a pending wait", async
 		assert.match(aborted.content[0].text, /Wait aborted; the task keeps running/);
 		assert.equal(h.calls[0].signal.aborted, false);
 		assert.equal(h.clock.timers.size, 1);
-		assert.equal((await h.tool.execute("missing", { action: "wait" }, undefined, undefined, h.ctx)).isError, true);
+		assert.equal((await h.tool.execute("empty-id", { action: "wait", id: "" }, undefined, undefined, h.ctx)).isError, true);
 		const pending = h.tool.execute("wait", { action: "wait", id: task.id }, undefined, undefined, h.ctx);
 		await flush();
 		const shutdown = h.handlers.get("session_shutdown")({}, h.ctx);
@@ -961,4 +961,85 @@ test("repeated output reads of a running task return only new output", async () 
 		await flush();
 		assert.equal((await read()).structuredContent.output, "scenario A ok\nscenario B ok\n", "a finished task returns its whole tail");
 	} finally { await h.close(); }
+});
+
+test("wait and cancel default to the sole running task; unknown or ambiguous IDs return the task list without unhandled rejections", async () => {
+	const h = harness("print", false);
+	const unhandled = [];
+	const onUnhandled = (reason) => unhandled.push(reason);
+	process.on("unhandledRejection", onUnhandled);
+	try {
+		await h.handlers.get("session_start")({}, h.ctx);
+		h.setIdle(false);
+
+		const noneWait = await h.tool.execute("none-wait", { action: "wait" }, undefined, undefined, h.ctx);
+		assert.equal(noneWait.isError, true);
+		assert.match(noneWait.content[0].text, /No running background task to wait/);
+		assert.match(noneWait.content[0].text, /No background tasks in this session\./);
+		assert.equal(noneWait.structuredContent.total, 0);
+
+		const noneCancel = await h.tool.execute("none-cancel", { action: "cancel" }, undefined, undefined, h.ctx);
+		assert.equal(noneCancel.isError, true);
+		assert.match(noneCancel.content[0].text, /No running background task to cancel/);
+
+		// Parallel start + guessed unknown ID wait (exact crash regression) must not trigger unhandledRejection.
+		const [started, guessed] = await Promise.all([
+			h.tool.execute("start-1", { action: "start", command: "first", description: "first job" }, undefined, undefined, h.ctx),
+			h.tool.execute("wait-bad", { action: "wait", id: "bg-1" }, undefined, undefined, h.ctx),
+		]);
+		await flush();
+		assert.equal(unhandled.length, 0, "unknown ID wait must never leak an unhandled rejection");
+		const first = started.structuredContent.task;
+		assert.equal(guessed.isError, true);
+		assert.match(guessed.content[0].text, /Unknown background task ID in this session: bg-1/);
+		assert.ok(guessed.content[0].text.includes(first.id), "error includes the current task list");
+		assert.deepEqual(guessed.structuredContent.tasks.map((task) => task.id), [first.id]);
+
+		for (const action of ["output", "cancel"]) {
+			const bad = await h.tool.execute(`bad-${action}`, { action, id: "bg-missing" }, undefined, undefined, h.ctx);
+			assert.equal(bad.isError, true);
+			assert.match(bad.content[0].text, /Unknown background task ID in this session: bg-missing/);
+			assert.ok(bad.content[0].text.includes(first.id));
+		}
+
+		// Sole running task: wait without id waits for it.
+		const defaultWait = h.tool.execute("default-wait", { action: "wait" }, undefined, undefined, h.ctx);
+		h.calls[0].onData(Buffer.from("sole output\n"));
+		h.calls[0].resolve();
+		const waited = await defaultWait;
+		assert.equal(waited.isError, false);
+		assert.equal(waited.structuredContent.task.id, first.id);
+		assert.equal(waited.structuredContent.output, "sole output\n");
+
+		// Zero running tasks when history exists: wait/cancel without id fail with the finished task in the list.
+		const noRunning = await h.tool.execute("no-running", { action: "wait" }, undefined, undefined, h.ctx);
+		assert.equal(noRunning.isError, true);
+		assert.match(noRunning.content[0].text, /No running background task to wait/);
+		assert.ok(noRunning.content[0].text.includes(first.id));
+
+		// Two running tasks: wait/cancel without id fail and return both IDs.
+		const second = (await h.tool.execute("start-2", { action: "start", command: "second" }, undefined, undefined, h.ctx)).structuredContent.task;
+		const third = (await h.tool.execute("start-3", { action: "start", command: "third" }, undefined, undefined, h.ctx)).structuredContent.task;
+		for (const action of ["wait", "cancel"]) {
+			const ambiguous = await h.tool.execute(`ambiguous-${action}`, { action }, undefined, undefined, h.ctx);
+			assert.equal(ambiguous.isError, true);
+			assert.match(ambiguous.content[0].text, new RegExp(`${action} requires id when multiple background tasks are running`));
+			assert.ok(ambiguous.content[0].text.includes(second.id) && ambiguous.content[0].text.includes(third.id));
+			assert.equal(ambiguous.structuredContent.running, 2);
+		}
+
+		// Finish one so only one running task remains; cancel without id cancels that sole running task.
+		h.calls[1].resolve();
+		await flush();
+		const cancelling = h.tool.execute("default-cancel", { action: "cancel" }, undefined, undefined, h.ctx);
+		h.calls[2].reject(new Error("aborted"));
+		const cancelled = await cancelling;
+		assert.equal(cancelled.isError, false);
+		assert.equal(cancelled.structuredContent.task.id, third.id);
+		assert.equal(cancelled.structuredContent.task.status, "cancelled");
+		assert.equal(unhandled.length, 0);
+	} finally {
+		process.off("unhandledRejection", onUnhandled);
+		await h.close();
+	}
 });
