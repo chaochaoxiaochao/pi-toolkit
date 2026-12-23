@@ -150,10 +150,16 @@ for tag in "${CHILD_TAGS[@]}"; do
 done
 git tag "$ROOT_TAG"
 
-echo "==> 6/6 atomic push"
-git push --atomic origin main "${CHILD_TAGS[@]}" "$ROOT_TAG"
+echo "==> 6/6 push commit and tags"
+# GitHub skips push workflows when a single push creates more than 3 tags.
+# Push main and child metadata tags atomically first, then push the triggering root tag alone.
+git push --atomic origin main "${CHILD_TAGS[@]}"
+trap - ERR
+git push origin "$ROOT_TAG" || {
+  echo "main and child tags are pushed, but $ROOT_TAG push failed. Retry: git push origin $ROOT_TAG && npm run release:check -- $ROOT_TAG" >&2
+  exit 1
+}
 echo "${CHILD_TAGS[*]} and $ROOT_TAG point to the same commit"
 echo "publish.yml will verify once and publish all npm packages idempotently"
-trap - ERR
 echo "If verification fails, do not release again. Retry only: npm run release:check -- $ROOT_TAG"
 npm run release:check -- "$ROOT_TAG"

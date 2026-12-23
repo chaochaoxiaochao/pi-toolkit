@@ -257,7 +257,12 @@ for (const input of [
 
 const releaseScript = readFileSync("scripts/release-package.sh", "utf8");
 execFileSync("bash", ["-n", "scripts/release-package.sh"]);
-assert.match(releaseScript, /git push --atomic origin main "\$\{CHILD_TAGS\[@\]\}" "\$ROOT_TAG"/);
+assert.match(releaseScript, /git push --atomic origin main "\$\{CHILD_TAGS\[@\]\}"/);
+assert.match(releaseScript, /git push origin "\$ROOT_TAG"/);
+assert.ok(
+  releaseScript.indexOf('git push --atomic origin main "${CHILD_TAGS[@]}"') < releaseScript.indexOf('git push origin "$ROOT_TAG"'),
+  "child metadata tags must be pushed before the triggering root tag",
+);
 assert.match(releaseScript, /git commit -m "release \$\{CHILD_SUMMARY\} and toolkit v\$\{ROOT_VERSION\}"/);
 assert.match(releaseScript, /\.\/scripts\/release-check\.sh "\$\{SLUGS\[@\]\}"/);
 assert.ok(releaseScript.indexOf("npm version") < releaseScript.indexOf('./scripts/release-check.sh "${SLUGS[@]}"'), "child release checks must exercise final versions");
@@ -290,18 +295,21 @@ assert.ok(rootReleaseScript.indexOf("npm version") < rootReleaseScript.indexOf("
 assert.match(rootReleaseScript, /trap rollback_release_metadata ERR/);
 assert.match(rootReleaseScript, /git restore -- package\.json package-lock\.json CHANGELOG\.md/);
 assert.match(rootReleaseScript, /git add package\.json package-lock\.json CHANGELOG\.md/);
-for (const script of [rootReleaseScript, releaseScript]) {
+for (const [script, expectedPushes] of [
+  [rootReleaseScript, ["push --atomic origin main v1.2.3"]],
+  [releaseScript, ["push --atomic origin main demo-v0.1.0 second-v0.2.0", "push origin v1.2.3"]],
+]) {
   const afterPush = script.slice(script.indexOf("git push --atomic"));
   for (const status of [0, 7]) {
     const result = spawnSync("bash", ["-euc", `
       VERSION=1.2.3 ROOT_TAG=v1.2.3 CHILD_TAGS=(demo-v0.1.0 second-v0.2.0)
-      git() { echo "$1"; }
+      git() { echo "$*"; }
       npm() { echo "Verified $*"; return ${status}; }
       trap 'exit 99' ERR
       ${afterPush}
     `], { encoding: "utf8", timeout: 3000 });
     assert.equal(result.status, status, "verification must propagate its exit code without rolling back a pushed tag");
-    assert.deepEqual(result.stdout.match(/^(push|Verified .*)$/gm), ["push", "Verified run release:check -- v1.2.3"]);
+    assert.deepEqual(result.stdout.match(/^(push .*|Verified .*)$/gm), [...expectedPushes, "Verified run release:check -- v1.2.3"]);
     assert.match(result.stdout, /Retry only: npm run release:check -- v1\.2\.3/);
   }
 }
