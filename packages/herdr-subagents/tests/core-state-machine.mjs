@@ -318,6 +318,8 @@ assert.throws(() => applyTaskStatus(terminal, "running"), /terminal tasks are im
 	assert.match(description, /explorer for investigation/);
 	assert.match(description, /worker for foreground file changes/);
 	assert.match(description, /Do a handful of lookups or a small edit yourself/);
+	assert.match(description, /needs several whole files or documents read and only the conclusion matters, send it to explorer/);
+	assert.match(description, /Read files yourself when you are about to edit them/);
 	assert.doesNotMatch(description, /\banalyst\b/);
 	assert.ok(taskSchema.required.includes("agent"), "The model-facing schema must require agent");
 	assert.equal(taskSchema.properties.agent.enum, undefined, "Custom Persona names must remain valid");

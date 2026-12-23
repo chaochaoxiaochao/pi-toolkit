@@ -297,7 +297,7 @@ export function registerHerdrSubagents(pi: ExtensionAPI, dependencies: HerdrSuba
 		name: "herdr_subagents",
 		...(exposure ? { exposure } : {}),
 		label: "Herdr Subagents",
-		description: "Run ordered tasks in visible Herdr Pi panes with an explicit Persona per task: reviewer for independent reviews, explorer for investigation, and worker for foreground file changes. Do a handful of lookups or a small edit yourself; delegate work that benefits from a separate context or parallel read-only runs. Supports serial execution and read-only parallelism. One run may be active per session, so put independent read-only tasks in one tasks list. Waits by default; background mode returns after durable acceptance and delivers the final result automatically.",
+		description: "Run ordered tasks in visible Herdr Pi panes with an explicit Persona per task: reviewer for independent reviews, explorer for investigation, and worker for foreground file changes. Do a handful of lookups or a small edit yourself; delegate work that benefits from a separate context or parallel read-only runs. When a question needs several whole files or documents read and only the conclusion matters, send it to explorer and ask for findings with file:line. Read files yourself when you are about to edit them. Supports serial execution and read-only parallelism. One run may be active per session, so put independent read-only tasks in one tasks list. Waits by default; background mode returns after durable acceptance and delivers the final result automatically.",
 		promptSnippet: "Run focused work in visible Herdr subagents",
 		parameters: HerdrSubagentsParams,
 		prepareArguments: normalizeHerdrSubagentsArguments,
