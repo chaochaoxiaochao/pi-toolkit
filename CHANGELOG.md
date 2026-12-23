@@ -1,3 +1,7 @@
+## 2026-12-23 - v0.19.9
+
+- Add setup-repo skill for setting up repositories for long unattended Pi runs
+
 ## 2026-12-23 - v0.19.8
 
 - goal v0.1.15: Reduce repeated review rounds and duplicate checks, undo unsubmitted check edits, and resume stopped goals
