@@ -38,6 +38,7 @@ export default function claudeCage(pi: ExtensionAPI) {
 	}
 	const bridge = createCageProvider(profile, profileError, cached);
 	let busy = false;
+	let active = true;
 	pi.registerProvider(bridge.provider);
 
 	pi.registerCommand("claude-cage-status", {
@@ -122,15 +123,22 @@ export default function claudeCage(pi: ExtensionAPI) {
 	});
 
 	pi.on("session_start", (_event, ctx) => {
+		if (!ctx.hasUI) return;
 		const state = globalThis as { [UPSTREAM_WARNED]?: boolean };
 		if (state[UPSTREAM_WARNED]) return;
 		state[UPSTREAM_WARNED] = true;
 		void blockedUpstream(agentDir).then((issue) => {
-			if (issue) ctx.ui.notify(`Claude Cage: an automatic pi-claude-code upstream update failed its checks and is waiting for a fix (#${issue.number} ${issue.title}). ${issue.url}`, "warning");
-		}, () => {});
+			if (!active || !issue) return;
+			try {
+				ctx.ui.notify(`Claude Cage: an automatic pi-claude-code upstream update failed its checks and is waiting for a fix (#${issue.number} ${issue.title}). ${issue.url}`, "warning");
+			} catch {
+				// The session ended or reloaded before the check resolved.
+			}
+		}).catch(() => {});
 	});
 
 	pi.on("session_shutdown", async (_event, ctx) => {
+		active = false;
 		try {
 			await bridge.shutdown();
 		} catch (error) {
