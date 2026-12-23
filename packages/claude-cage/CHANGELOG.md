@@ -1,3 +1,7 @@
+## 2026-12-23 - v0.4.4
+
+- Track pi-claude-code 53f46bb5f05a (https://github.com/earendil-works/pi-claude-code/compare/0665b571fe36e4faa894a57c20c2c0be047f3e11...53f46bb5f05ac97c01f077b5bc7b6bb765ce415f). Run /claude-cage-setup after updating.
+
 ## 2026-12-15 - v0.4.3
 
 - polish pi.dev metadata, bilingual README, architecture diagram, and HiDPI demo
