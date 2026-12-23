@@ -1,3 +1,7 @@
+## 2026-12-23 - v0.19.7
+
+- Add react-guardrails skill and expand web-browser with key.js, stop.js, clean-context nav, and header/cookie inspection
+
 ## 2026-12-23 - v0.19.6
 
 - acp v0.1.8, agy-account-pool v0.1.1, background-tasks v0.6.2, cache-export v0.1.5, codex-edit v0.2.4, herdr-subagents v0.14.11, openai-account-pool v0.1.12, scheduler v0.2.2, worktree v0.5.4: fix edge-case bugs and prune redundant logic
