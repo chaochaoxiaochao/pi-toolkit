@@ -1,3 +1,7 @@
+## 2026-12-23 - v0.19.8
+
+- goal v0.1.15: Reduce repeated review rounds and duplicate checks, undo unsubmitted check edits, and resume stopped goals
+
 ## 2026-12-23 - v0.19.7
 
 - Add react-guardrails skill and expand web-browser with key.js, stop.js, clean-context nav, and header/cookie inspection

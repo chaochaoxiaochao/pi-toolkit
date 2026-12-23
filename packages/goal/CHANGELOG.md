@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-23 - v0.1.15
 
+- Reduce repeated review rounds and duplicate checks, undo unsubmitted check edits, and resume stopped goals
 - Give the evaluator the earlier verdicts of the run, ask it to report every problem at once, and send work back only for unmet requirements or real defects
 - Tell the worker to run only focused tests and leave the full check to Pi, and stop the evaluator from asking for another full run
 - Undo the evaluator's check edits when it ends without an accepted `fix_verify`, and show why the review failed
