@@ -191,6 +191,7 @@ export function createGuestService(upstream, options = {}) {
         requireRelayedDone(event);
         const terminal = event.type === "done" || event.type === "error";
         if (event.type === "error") {
+          committed = undefined;
           await closeWorker();
           cleaned = true;
         }
@@ -198,7 +199,6 @@ export function createGuestService(upstream, options = {}) {
         if (terminal) {
           successful = event.type === "done";
           if (successful) committed = candidate;
-          else committed = undefined;
           break;
         }
       }

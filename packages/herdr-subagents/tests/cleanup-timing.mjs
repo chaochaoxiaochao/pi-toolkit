@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanupRunTab } from "../src/tab-cleanup.ts";
+import { RunPaneAllocator } from "../src/run-pane-allocator.ts";
 import { acquireDirectoryLock } from "../src/run-state.ts";
 import { writeJsonAtomic } from "../src/state.ts";
 import { waitFor } from "./wait-for.mjs";
@@ -55,6 +56,38 @@ try {
 		const joined = await acquireDirectoryLock(join(root, ".state.lock"), { wait: true });
 		await joined.release();
 		console.log(`PASS ${failClose ? "error persistence" : "successful cleanup"} settles after the lock releases`);
+	}
+
+	// RunPaneAllocator forwards stale-tab cleanupRunTab rejections to onCleanupError instead of swallowing them.
+	{
+		const staleDir = join(root, "stale-allocator");
+		mkdirSync(staleDir, { recursive: true });
+		const staleRunFile = join(staleDir, "run.json");
+		const staleRun = { id: "stale-run", label: "stale-run", cwd: root, status: "running", tabId: "old-tab", paneIds: [] };
+		await writeJsonAtomic(staleRunFile, staleRun);
+		const cleanupErrors = [];
+		let closeAttempts = 0;
+		const allocator = new RunPaneAllocator({
+			herdr: {
+				async createTab() { return { tabId: "new-tab", paneId: "new-pane" }; },
+				async isTabFocused() { return false; },
+				async closeTab() {
+					closeAttempts += 1;
+					// Remove run.json before rejecting with tab_not_found so finishClosed() fails to read/lock it.
+					rmSync(staleRunFile, { force: true });
+					throw new Error("tab_not_found");
+				},
+			},
+			run: staleRun,
+			runFile: staleRunFile,
+			onCleanupError: (message) => cleanupErrors.push(message),
+		});
+		const paneId = await allocator.allocate(join(staleDir, "task-1"));
+		assert.equal(paneId, "new-pane");
+		assert.equal(closeAttempts, 1);
+		assert.equal(cleanupErrors.length, 1, "stale-tab cleanup rejection must reach onCleanupError");
+		assert.match(cleanupErrors[0], /Could not close stale Herdr tab old-tab/);
+		console.log("PASS RunPaneAllocator reports stale-tab cleanup rejections to onCleanupError");
 	}
 } finally {
 	rmSync(root, { recursive: true, force: true });

@@ -106,7 +106,34 @@ try {
   const shot = chart.stdout.match(/^screenshot: (\S+\.png) /m)?.[1];
   assert.ok(shot && existsSync(shot), "a mostly visual view saves a screenshot: " + chart.stdout);
   rmSync(shot);
-  console.log("PASS Chrome profile reset: live, other port, missing state, CDP navigation, stopped reset; snapshot refs, redaction, viewport scope, visual fallback");
+
+  // screenshot.js reports unknown device before --landscape requirement.
+  const badDevice = run("screenshot.js", ["--device", "nonexistent-device", "--landscape"]);
+  assert.equal(badDevice.status, 1);
+  assert.match(badDevice.stderr, /Unknown device preset: nonexistent-device/);
+  const landscapeOnly = run("screenshot.js", ["--landscape"]);
+  assert.equal(landscapeOnly.status, 1);
+  assert.match(landscapeOnly.stderr, /--landscape requires --device <preset>/);
+
+  // logs-tail.js --follow tracks UTF-16 offset instead of UTF-8 byte size so multibyte logs are not truncated.
+  const { spawn } = await import("node:child_process");
+  const { appendFileSync } = await import("node:fs");
+  const logFile = join(home, "utf8.jsonl");
+  writeFileSync(logFile, "中文初始日志一行\n", "utf8");
+  const tail = spawn(process.execPath, [script("logs-tail.js"), "--file", logFile, "--follow"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  let tailOut = "";
+  tail.stdout.on("data", (chunk) => { tailOut += chunk.toString("utf8"); });
+  try {
+    for (let i = 0; i < 60 && !tailOut.includes("✓ tailing"); i++) await new Promise((done) => setTimeout(done, 50));
+    assert.ok(tailOut.includes("✓ tailing"), "logs-tail did not enter follow mode: " + tailOut);
+    appendFileSync(logFile, "第二行追加内容\n", "utf8");
+    for (let i = 0; i < 60 && !tailOut.includes("第二行追加内容"); i++) await new Promise((done) => setTimeout(done, 50));
+    assert.ok(tailOut.includes("第二行追加内容\n"), "multibyte appended log line was truncated: " + JSON.stringify(tailOut));
+  } finally {
+    tail.kill("SIGTERM");
+  }
+
+  console.log("PASS Chrome profile reset: live, other port, missing state, CDP navigation, stopped reset; snapshot refs, redaction, viewport scope, visual fallback; screenshot validation; UTF-8 logs-tail follow");
 } finally {
   if (cdp) { await cdp.send("Browser.close").catch(() => {}); cdp.close(); }
   else if (pid) { try { process.kill(pid, "SIGTERM"); } catch {} }

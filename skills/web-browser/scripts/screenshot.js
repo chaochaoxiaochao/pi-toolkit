@@ -65,18 +65,18 @@ for (let i = 0; i < args.length; i++) {
 }
 
 const preset = deviceName ? resolveDevicePreset(deviceName) : null;
-if (landscape && !preset) {
-  console.error("✗ --landscape requires --device <preset>");
-  printUsage();
-  process.exit(1);
-}
-
 if (deviceName && !preset) {
   console.error(`✗ Unknown device preset: ${deviceName}`);
   console.error("  Available presets:");
   for (const item of listDevicePresets()) {
     console.error(`  - ${item.id}`);
   }
+  process.exit(1);
+}
+
+if (landscape && !preset) {
+  console.error("✗ --landscape requires --device <preset>");
+  printUsage();
   process.exit(1);
 }
 

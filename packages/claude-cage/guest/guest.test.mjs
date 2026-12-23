@@ -276,3 +276,55 @@ test("guest runs the real claude so the upstream relay keeps ANTHROPIC_BASE_URL"
   assert.equal(env.ANTHROPIC_API_KEY, undefined);
   assert.throws(() => cliEnvironment({ ANTHROPIC_BASE_URL: "http://elsewhere" }, home), /ANTHROPIC_BASE_URL/);
 });
+
+test("aborted write after upstream error still clears committed transcript hash", async () => {
+  const upstream = fixtureUpstream();
+  let closeStarted;
+  let releaseClose;
+  const waitingForClose = new Promise((resolve) => { closeStarted = resolve; });
+  const holdClose = new Promise((resolve) => { releaseClose = resolve; });
+  const originalClose = upstream.closeClaudeProcesses.bind(upstream);
+  let holdNextClose = false;
+  upstream.closeClaudeProcesses = async (sessionId) => {
+    await originalClose(sessionId);
+    if (holdNextClose) {
+      holdNextClose = false;
+      closeStarted();
+      await holdClose;
+    }
+  };
+  const io = await start(upstream, { sessionId: "session" });
+  const firstMessages = [user("first")];
+  const first = await request(io, {
+    id: 1, op: "turn", model, transcript: { mode: "full", messages: firstMessages }, options: {},
+  });
+  const accepted = first.find(({ type }) => type === "accepted");
+  assert.equal(io.service.transcriptHash, accepted.transcriptHash);
+
+  holdNextClose = true;
+  await writeFrame(io.input, {
+    id: 2, op: "turn", model,
+    transcript: { mode: "append", baseHash: accepted.transcriptHash, messages: [doneMessage(model, [{ type: "text", text: "reply:first" }]), user("tool stall")] },
+    options: {},
+  });
+  await waitingForClose;
+  const turn2Signal = upstream.calls[1].options.signal;
+  const aborted = new Promise((resolve) => turn2Signal.addEventListener("abort", resolve, { once: true }));
+  await writeFrame(io.input, { type: "cancel", id: 2 });
+  await aborted;
+  releaseClose();
+  for (;;) {
+    const { value } = await io.frames.next();
+    if (value.id === 2 && value.type === "error") break;
+  }
+  assert.equal(io.service.transcriptHash, undefined);
+
+  const staleAppend = await request(io, {
+    id: 3, op: "turn", model,
+    transcript: { mode: "append", baseHash: accepted.transcriptHash, messages: [user("after error")] },
+    options: {},
+  });
+  assert.equal(staleAppend.at(-1).fatal, true);
+  assert.match(staleAppend.at(-1).message, /hashes differ/);
+  await assert.rejects(io.running);
+});

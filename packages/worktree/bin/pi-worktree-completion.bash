@@ -17,8 +17,8 @@ _pi_worktree() {
   fi
 
   if (( COMP_CWORD == 1 )); then
-    # first word: subcommands, flags, and existing worktree names
-    COMPREPLY=($(compgen -W "$SUBS $wts" -- "$cur"))
+    # first word: subcommands and flags
+    COMPREPLY=($(compgen -W "$SUBS" -- "$cur"))
     return
   fi
 

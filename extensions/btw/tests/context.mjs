@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 const { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } = await import("@earendil-works/pi-coding-agent");
 const { createAssistantMessageEventStream } = await import("@earendil-works/pi-ai");
-const { default: btw } = await import("../index.ts");
+const { default: btw, findRunningToolCall } = await import("../index.ts");
 
 const root = mkdtempSync(join(tmpdir(), "btw-context-"));
 const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
@@ -144,6 +144,19 @@ try {
   assert.ok(ui.notices.some((notice) => notice.level === "error" && /cut off/.test(notice.message)), "truncated summary must be reported");
   assert.equal(cut.messages.length, mainBeforeCut, "truncated summary must not be injected");
   await dispose(cut);
+
+  // Parallel same-name tool calls match by toolCallId first, falling back to toolName.
+  const calls = [
+    { toolCallId: "tc-1", toolName: "read", args: "a.ts", status: "running" },
+    { toolCallId: "tc-2", toolName: "read", args: "b.ts", status: "running" },
+  ];
+  const secondFinished = findRunningToolCall(calls, { toolCallId: "tc-2", toolName: "read" });
+  assert.equal(secondFinished?.toolCallId, "tc-2");
+  secondFinished.status = "error";
+  const firstFinished = findRunningToolCall(calls, { toolName: "read" });
+  assert.equal(firstFinished?.toolCallId, "tc-1");
+  firstFinished.status = "done";
+  assert.equal(findRunningToolCall(calls, { toolCallId: "tc-1", toolName: "read" }), undefined);
 
   console.log("PASS BTW provider input: shared prefix, minimal patch, main history, continuous side session, restored side history, main-context isolation, truncation marker, in-session summary, truncated summary refusal");
 } finally {

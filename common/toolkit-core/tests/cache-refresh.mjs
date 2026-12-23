@@ -303,6 +303,35 @@ for (const model of [{ ...cage, replayable: false }, { ...cage, ttlMs: undefined
 	assert.deepEqual(harness.sent[0], { model: "gpt", input: [{ role: "user", content: "hello" }], max_output_tokens: 16 });
 }
 
+// A clock tick between sentAt and touchedAt during onProviderRequest must not disable Pi's idle warming yield window.
+{
+	const harness = new Harness(codex);
+	const originalNow = harness.clock.now.bind(harness.clock);
+	let advanceOnRead = false;
+	harness.clock.now = () => {
+		const value = originalNow();
+		if (advanceOnRead) harness.clock.nowMs += 1;
+		return value;
+	};
+	await harness.start();
+	harness.backgroundJob();
+	await flush();
+	harness.idle = false;
+	await harness.emit("agent_start");
+	await harness.emit("context_with_system", { messages: [{ role: "user", content: "hello" }] });
+	advanceOnRead = true;
+	await harness.emit("before_provider_request", { payload: codexPayload([{ role: "user", content: "hello" }]) });
+	advanceOnRead = false;
+	harness.entries.push({ type: "message", timestamp: new Date(harness.clock.now()).toISOString(), message: { role: "assistant", usage: { input: 7902, output: 10, cacheRead: 0, cacheWrite: 0 } } });
+	harness.idle = true;
+	await harness.emit("agent_settled", { aborted: false });
+	// codex TTL = 30m, delay = 27m; with piWarmsFirst yield (+0.75m = 27.75m), 27.5m must still wait for Pi.
+	await harness.clock.advanceTo(27.5);
+	assert.equal(harness.calls.length, 0, "single timestamp capture preserves Pi's idle warming yield window");
+	await harness.clock.advanceTo(28);
+	assert.equal(harness.calls.length, 1);
+}
+
 // The Pi adapter requires every cache warming export.
 {
 	const ai = Object.fromEntries(["getPromptCacheTtlMs", "getCacheWarmingDelayMs", "getCacheWarmingRequestOptions", "isCacheWarmingReplayable", "evaluateCacheWarming"].map((name) => [name, () => {}]));

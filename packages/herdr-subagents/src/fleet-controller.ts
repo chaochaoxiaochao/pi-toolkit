@@ -244,7 +244,7 @@ export class FleetController {
 		}
 		const result = this.selection.handle(data, this.ui?.getEditorText() ?? "", this.activeBatch.activity.length);
 		if (result.changed) this.render();
-		if (result.focusTask) void focusActiveTask(this.activeBatch, result.focusTask, this.herdr);
+		if (result.focusTask) void focusActiveTask(this.activeBatch, result.focusTask, this.herdr).catch(() => {});
 		return result.consume ? { consume: true } : undefined;
 	}
 }

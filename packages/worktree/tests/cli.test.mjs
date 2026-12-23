@@ -185,3 +185,32 @@ test("remove --force skips dirty and unmerged confirmations but retains protecte
     }
   } finally { f.close(); }
 });
+
+test("info handles unknown behind count without arithmetic errors and completion omits bare worktree names at word 1", () => {
+  const f = fixture();
+  try {
+    const a = f.create("alpha");
+    f.git(["commit", "--allow-empty", "-qm", "main ahead"], f.repo);
+    const behindInfo = f.run(["info", "alpha"]);
+    assert.equal(behindInfo.status, 0, behindInfo.stderr + behindInfo.stdout);
+    assert.match(behindInfo.stdout, /behind:\s+1 commits vs main\s+← consider rebase/);
+
+    f.git(["checkout", "--orphan", "unborn"], a.path);
+    const info = f.run(["info", "alpha"]);
+    assert.equal(info.status, 0, info.stderr + info.stdout);
+    assert.match(info.stdout, /behind:\s+\? commits vs main/);
+    assert.doesNotMatch(info.stdout, /consider rebase/);
+    assert.doesNotMatch(info.stderr, /integer expression|syntax error|arithmetic/i);
+
+    const word1 = spawnSync(
+      "bash",
+      ["-c", 'source "$1"; COMP_WORDS=(pi-worktree ""); COMP_CWORD=1; _pi_worktree; printf "%s\\n" "${COMPREPLY[@]}"', "bash", join(import.meta.dirname, "../bin/pi-worktree-completion.bash")],
+      { cwd: f.repo, encoding: "utf8" },
+    );
+    assert.equal(word1.status, 0, word1.stderr);
+    const replies = word1.stdout.trim().split("\n").filter(Boolean);
+    assert.ok(replies.includes("create"));
+    assert.ok(replies.includes("remove"));
+    assert.ok(!replies.includes("alpha"), "word 1 must not complete bare worktree names");
+  } finally { f.close(); }
+});

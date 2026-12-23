@@ -40,13 +40,14 @@ if (!filePath) {
   process.exit(1);
 }
 
+let offset = 0;
+
 function readAll() {
   if (!existsSync(filePath)) return;
   const data = readFileSync(filePath, "utf8");
+  offset = data.length;
   if (data.length > 0) process.stdout.write(data);
 }
-
-let offset = 0;
 
 function readNew() {
   if (!existsSync(filePath)) return;
@@ -60,7 +61,6 @@ function readNew() {
 try {
   readAll();
   if (!follow) process.exit(0);
-  offset = statSafe(filePath)?.size || 0;
   watch(filePath, { persistent: true }, () => readNew());
   console.log(`✓ tailing ${filePath}`);
 } catch (e) {

@@ -120,14 +120,15 @@ export class CacheRefresh {
 		// Requests without a preceding session context, such as compaction, are not the parent's cache entry.
 		if (!messages || !payload || typeof payload !== "object" || !context.model) return;
 		this.cancel();
+		const now = this.clock.now();
 		this.request = {
 			messages,
 			payload: payload as Record<string, unknown>,
 			model: context.model,
 			reasoning: context.thinkingLevel,
 			sessionId: context.sessionManager.getSessionId(),
-			sentAt: this.clock.now(),
-			touchedAt: this.clock.now(),
+			sentAt: now,
+			touchedAt: now,
 		};
 		this.spent = 0;
 		this.stopped = undefined;

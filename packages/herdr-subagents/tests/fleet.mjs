@@ -162,3 +162,31 @@ resolveStaleTokens(999);
 await new Promise((resolve) => setTimeout(resolve, 0));
 check("Fleet ignores stale token reads after session sources change", !staleWidget.render(80)[1].includes("999 tok"));
 staleWidget.dispose();
+
+let inputHandler;
+const editor = { kind: "editor" };
+const rejectingUi = {
+	setWidget(_key, content) {
+		if (typeof content === "function") content({ requestRender() {}, focusedComponent: editor }, { fg: (_color, text) => text, bold: (text) => text });
+	},
+	onTerminalInput(handler) { inputHandler = handler; return () => {}; },
+	getEditorText() { return ""; },
+};
+let unhandledFocusError;
+const onUnhandled = (reason) => { unhandledFocusError = reason; };
+process.on("unhandledRejection", onUnhandled);
+try {
+	let focusAttempts = 0;
+	const rejectingController = new FleetController({
+		async focusPane() { focusAttempts += 1; throw new Error("pane closed"); },
+	}, (component) => component === editor, undefined, fleetRuntime);
+	rejectingController.bind(rejectingUi, true);
+	rejectingController.setActive(liveWidgetBatch);
+	assert.deepEqual(inputHandler("\u001b[B"), { consume: true });
+	assert.deepEqual(inputHandler("\r"), { consume: true });
+	await new Promise((resolve) => setTimeout(resolve, 10));
+	rejectingController.shutdown();
+	check("Fleet keyboard focus swallows pane-closed rejections instead of crashing", focusAttempts === 1 && unhandledFocusError === undefined);
+} finally {
+	process.off("unhandledRejection", onUnhandled);
+}

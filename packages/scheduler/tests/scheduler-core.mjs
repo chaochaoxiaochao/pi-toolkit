@@ -65,4 +65,32 @@ assert.equal(scheduler.clear(), 2);
 assert.equal(clock.timers.size, 0, "clear cancels every timer");
 assert.equal(scheduler.clear(), 0);
 assert.ok(changes >= 5);
+
+// tick() notifies onChange once (not twice) and skips re-arming if onTrigger synchronously cancels the schedule.
+{
+	const tickClock = new FakeClock();
+	let tickChanges = 0;
+	let cancelOnFire = false;
+	const tickScheduler = new Scheduler({
+		clock: tickClock,
+		onTrigger: (schedule) => {
+			if (cancelOnFire) tickScheduler.cancel(schedule.id);
+		},
+		onChange: () => { tickChanges += 1; },
+	});
+	const s1 = tickScheduler.add("5m", "Single onChange check");
+	tickChanges = 0;
+	tickClock.advance(300_000);
+	assert.equal(tickChanges, 1, "firing a schedule invokes onChange once per tick");
+	assert.equal(tickScheduler.cancel(s1.id), true);
+
+	cancelOnFire = true;
+	tickScheduler.add("5m", "Self-cancelling trigger");
+	tickChanges = 0;
+	tickClock.advance(300_000);
+	assert.equal(tickClock.timers.size, 0, "synchronously cancelled schedule must not be re-armed");
+	assert.equal(tickChanges, 1, "synchronously cancelled schedule emits only cancel's onChange");
+	assert.equal(tickScheduler.list().length, 0);
+}
+
 console.log("Scheduler core tests passed");

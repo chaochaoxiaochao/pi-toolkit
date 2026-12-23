@@ -201,7 +201,11 @@ cmd_info() {
   fi
   if git show-ref --verify --quiet refs/heads/main && [[ "$branch" != main ]]; then
     behind=$(git rev-list --count "$branch..main" 2>/dev/null || echo "?")
-    echo "behind:   $behind commits vs main"$([[ "${behind:-0}" -gt 0 ]] && echo "  ← consider rebase")
+    local behind_note=""
+    if [[ "$behind" =~ ^[0-9]+$ && "$behind" -gt 0 ]]; then
+      behind_note="  ← consider rebase"
+    fi
+    echo "behind:   $behind commits vs main${behind_note}"
   fi
   if [[ -n "$base" ]]; then
     echo "unique commits:"

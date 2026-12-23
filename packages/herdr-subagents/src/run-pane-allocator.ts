@@ -72,7 +72,10 @@ export class RunPaneAllocator {
 						latest.staleTabIds = latest.staleTabIds?.filter((id) => id !== staleTabId);
 						if (!latest.staleTabIds?.length) delete latest.staleTabIds;
 					},
-				}).catch((error) => { if (!this.options.onCleanupError) throw error; });
+				}).catch((error) => {
+					if (!this.options.onCleanupError) throw error;
+					this.options.onCleanupError(`Could not close stale Herdr tab ${staleTabId}: ${error instanceof Error ? error.message : String(error)}`);
+				});
 			}
 		});
 		await this.allocation;

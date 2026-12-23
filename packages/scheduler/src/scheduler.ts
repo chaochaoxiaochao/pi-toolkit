@@ -129,14 +129,12 @@ export class Scheduler {
 		const now = this.clock.now();
 		do schedule.nextRunAt += schedule.intervalMs;
 		while (schedule.nextRunAt <= now);
-		if (!schedule.pending) this.fire(schedule);
+		if (!schedule.pending) {
+			schedule.pending = true;
+			this.onTrigger(this.snapshot(schedule));
+		}
+		if (this.schedules.get(id) !== schedule) return;
 		this.arm(schedule);
-		this.onChange();
-	}
-
-	private fire(schedule: Schedule): void {
-		schedule.pending = true;
-		this.onTrigger(this.snapshot(schedule));
 		this.onChange();
 	}
 

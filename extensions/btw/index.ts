@@ -82,6 +82,20 @@ type ToolCallInfo = {
 	status: "running" | "done" | "error";
 };
 
+export function findRunningToolCall(
+	toolCalls: ToolCallInfo[],
+	event: { toolCallId?: string; toolName?: string },
+): ToolCallInfo | undefined {
+	const endToolCallId = event.toolCallId;
+	const endToolName = event.toolName ?? "unknown";
+	return (
+		(endToolCallId
+			? toolCalls.find((t) => t.toolCallId === endToolCallId && t.status === "running")
+			: undefined) ??
+		toolCalls.find((t) => t.toolName === endToolName && t.status === "running")
+	);
+}
+
 // Build the side prompt from the parent's prompt inputs, not its rendered text. Pi diffs
 // the side prompt against the parent's leading system message and appends only the
 // changed sections, so the shared prefix stays cacheable and the parent prompt is not
@@ -691,9 +705,9 @@ export default function (pi: ExtensionAPI) {
 					return;
 				}
 				case "tool_execution_end": {
-					const endToolName = (event as { toolName?: string }).toolName ?? "unknown";
-					const tc = pendingToolCalls.find(
-						(t) => t.toolName === endToolName && t.status === "running",
+					const tc = findRunningToolCall(
+						pendingToolCalls,
+						event as { toolCallId?: string; toolName?: string },
 					);
 					if (tc) {
 						tc.status = (event as { isError?: boolean }).isError ? "error" : "done";
