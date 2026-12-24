@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-24 - v0.7.1
+
+- mark bash sequential to prevent write/edit + bash same-turn races
+
 ## 2026-12-24 - v0.7.0
 
 - align bash with Claude Code background shell model, add lossless foreground promotion, remove start/wait, and raise concurrency to 4
