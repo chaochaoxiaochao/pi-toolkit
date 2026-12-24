@@ -60,8 +60,8 @@ for (const outcome of ["success", "failure", "cancel"]) {
 								const text = typeof last.content === "string" ? last.content : last.content.filter((block) => block.type === "text").map((block) => block.text).join("\n");
 								if (last.role === "user" && text.includes("START_COMPACTION_JOB")) {
 									message.stopReason = "toolUse";
-									message.content.push({ type: "toolCall", id: "compaction-start", name: "background_task", arguments: {
-										action: "start", command: "while [ ! -f release ]; do sleep 0.01; done; printf 'finished during compaction\\n'; printf done > exited; exit 7", description: "Finishes during native compaction", timeout: 10,
+									message.content.push({ type: "toolCall", id: "compaction-start", name: "bash", arguments: {
+										run_in_background: true, command: "while [ ! -f release ]; do sleep 0.01; done; printf 'finished during compaction\\n'; printf done > exited; exit 7", description: "Finishes during native compaction", timeout: 10,
 									} });
 								} else message.content.push({ type: "text", text: text.includes("[Background task finished]") ? "COMPLETION_ACK" : "JOB_ACCEPTED" });
 							}
@@ -87,13 +87,13 @@ for (const outcome of ["success", "failure", "cancel"]) {
 				}],
 			});
 			await resourceLoader.reload();
-			const created = await createAgentSession({ cwd: directory, agentDir: directory, modelRuntime, model: modelRuntime.getModel("bg-compaction", "deterministic"), thinkingLevel: "off", resourceLoader, settingsManager, sessionManager: SessionManager.inMemory(directory), tools: ["background_task"] });
+			const created = await createAgentSession({ cwd: directory, agentDir: directory, modelRuntime, model: modelRuntime.getModel("bg-compaction", "deterministic"), thinkingLevel: "off", resourceLoader, settingsManager, sessionManager: SessionManager.inMemory(directory), tools: ["bash", "background_task"] });
 			session = created.session;
 			assert.deepEqual(created.extensionsResult.errors, []);
 			session.extensionRunner.onError((error) => errors.push(error));
 			session.subscribe((event) => {
 				events.push({ ...event, observedAt: Date.now() });
-				if (event.type === "tool_execution_end" && event.toolName === "background_task") startedTask = event.result.structuredContent.task;
+				if (event.type === "tool_execution_end" && event.toolName === "bash" && event.result.structuredContent?.task) startedTask = event.result.structuredContent.task;
 			});
 			await session.bindExtensions({});
 			await session.prompt("Earlier context to summarize: " + "background verification history ".repeat(200));

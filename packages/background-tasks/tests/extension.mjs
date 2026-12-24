@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { unlinkSync } from "node:fs";
+import { readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { test } from "node:test";
 import { KeybindingsManager, TUI_KEYBINDINGS, visibleWidth } from "@earendil-works/pi-tui";
-import { FooterComponent } from "@earendil-works/pi-coding-agent";
+import { createBashToolDefinition, FooterComponent } from "@earendil-works/pi-coding-agent";
 import register from "../extensions/background-tasks.ts";
 import { fixture, flush } from "./helpers.mjs";
 
@@ -19,7 +19,8 @@ function harness(mode = "tui", hasUI = true, dependencies = {}) {
 	const widgets = new Map([["scheduler", { render: () => ["Scheduler"] }], ["herdr-subagents", { render: () => ["Fleet"] }]]);
 	const statuses = new Map();
 	const idleChecks = [];
-	let tool, renders = 0, footerChanges = 0, idle = true, failSend = false, queued = false;
+	let renders = 0, footerChanges = 0, idle = true, failSend = false, queued = false;
+	const tools = new Map();
 	const theme = { fg: (_color, text) => text, bold: (text) => text };
 	const native = Object.assign(Object.create(FooterComponent.prototype), {
 		render: (width) => ["fixture/path (main)", "↑42k fixture-model", ...(
@@ -32,7 +33,7 @@ function harness(mode = "tui", hasUI = true, dependencies = {}) {
 	const ctx = {
 		cwd: f.root, mode, hasUI, isIdle: () => { idleChecks.push(f.clock.now()); return idle; },
 		hasPendingMessages: () => queued,
-		sessionManager: { getSessionId: () => "background-task-fixture" },
+		sessionManager: { getSessionId: () => "background-task-fixture", getSessionFile: () => undefined },
 		ui: {
 			setWidget(key, factory) {
 				if (!factory) { widgets.delete(key); return; }
@@ -80,7 +81,7 @@ function harness(mode = "tui", hasUI = true, dependencies = {}) {
 			combined.handlers = list;
 			handlers.set(name, combined);
 		},
-		registerTool(value) { tool = value; },
+		registerTool(value) { tools.set(value.name, value); },
 		registerShortcut(name, value) { shortcuts.set(name, value); },
 		registerCommand(name, value) { commands.set(name, value); },
 		sendMessage(message, options) {
@@ -90,7 +91,7 @@ function harness(mode = "tui", hasUI = true, dependencies = {}) {
 	};
 	register(pi, { operations: f.operations, clock: f.clock, logRoot: f.root, ...dependencies });
 	return {
-		...f, handlers, commands, messages, notices, widgets, statuses, idleChecks, ctx, tui, native,
+		...f, handlers, commands, shortcuts, messages, notices, widgets, statuses, idleChecks, ctx, tui, native,
 		setIdle(value) { idle = value; },
 		setQueued(value) { queued = value; },
 		failNextSend() { failSend = true; },
@@ -98,7 +99,13 @@ function harness(mode = "tui", hasUI = true, dependencies = {}) {
 		get footer() { return footer; },
 		get footerChanges() { return footerChanges; },
 		open() { void shortcuts.get("alt+j").handler(ctx); },
-		get tool() { return tool; }, get renders() { return renders; },
+		backgroundForeground() { return shortcuts.get("alt+g").handler(ctx); },
+		get tool() { return tools.get("background_task"); },
+		get bash() { return tools.get("bash"); },
+		startBg(id, params, signal, onUpdate, callCtx) {
+			return tools.get("bash").execute(id, { ...params, run_in_background: true }, signal, onUpdate, callCtx ?? ctx);
+		},
+		get renders() { return renders; },
 		async close() {
 			const closing = handlers.get("session_shutdown")({}, ctx);
 			for (const call of f.calls) call.resolve();
@@ -113,7 +120,7 @@ test("completions during a synchronous tool are merged before the next model req
 	try {
 		await h.handlers.get("session_start")({}, h.ctx);
 		h.setIdle(false);
-		for (const command of ["first", "second"]) await h.tool.execute(command, { action: "start", command });
+		for (const command of ["first", "second"]) await h.startBg(command, { command });
 		h.calls[0].resolve(1);
 		h.calls[1].resolve(2);
 		await flush();
@@ -135,7 +142,7 @@ test("completion sends only status and log location with progressive-inspection 
 	try {
 		await h.handlers.get("session_start")({}, h.ctx);
 		h.setIdle(false);
-		const task = (await h.tool.execute("start", { action: "start", command: "build" })).structuredContent.task;
+		const task = (await h.startBg("start", { command: "build" })).structuredContent.task;
 		h.calls[0].onData(Buffer.from("BUILD RESULT: done\n"));
 		h.calls[0].resolve();
 		await flush();
@@ -159,7 +166,7 @@ test("status-only completion batches stay bounded without reading or injecting l
 		const ids = [];
 		const data = Buffer.from("🙂".repeat(3000));
 		for (let i = 0; i < 10; i++) {
-			const task = (await h.tool.execute(`start-${i}`, { action: "start", command: `build-${i}`, description: "界".repeat(200) })).structuredContent.task;
+			const task = (await h.startBg(`start-${i}`, { command: `build-${i}`, description: "界".repeat(200) })).structuredContent.task;
 			ids.push(task.id);
 			h.calls[i].onData(data);
 			h.calls[i].reject(new Error("错".repeat(500)));
@@ -192,8 +199,8 @@ test("notification does not open missing logs; later explicit inspections report
 	try {
 		await h.handlers.get("session_start")({}, h.ctx);
 		h.setIdle(false);
-		const broken = (await h.tool.execute("broken", { action: "start", command: "broken" })).structuredContent.task;
-		const healthy = (await h.tool.execute("healthy", { action: "start", command: "healthy" })).structuredContent.task;
+		const broken = (await h.startBg("broken", { command: "broken" })).structuredContent.task;
+		const healthy = (await h.startBg("healthy", { command: "healthy" })).structuredContent.task;
 		h.calls[0].onData(Buffer.from("unavailable log\n"));
 		h.calls[1].onData(Buffer.from("healthy result\n"));
 		h.calls[0].resolve(7);
@@ -220,7 +227,7 @@ test("a rejected idle delivery retains its result for the next safe boundary", a
 	const h = harness("print", false);
 	try {
 		await h.handlers.get("session_start")({}, h.ctx);
-		const task = (await h.tool.execute("start", { action: "start", command: "build" })).structuredContent.task;
+		const task = (await h.startBg("start", { command: "build" })).structuredContent.task;
 		h.calls[0].onData(Buffer.from("retained result\n"));
 		h.calls[0].resolve();
 		await flush();
@@ -241,7 +248,7 @@ test("timeout and empty-result notifications contain status and paths, not captu
 	try {
 		await h.handlers.get("session_start")({}, h.ctx);
 		h.setIdle(false);
-		await h.tool.execute("slow", { action: "start", command: "slow", timeout: 1 });
+		await h.startBg("slow", { command: "slow", timeout: 1 });
 		h.calls[0].onData(Buffer.from("partial before deadline\n"));
 		h.clock.advance(1000);
 		h.calls[0].reject(new Error("aborted"));
@@ -252,7 +259,7 @@ test("timeout and empty-result notifications contain status and paths, not captu
 		assert.doesNotMatch(timedOut.content, /partial before deadline/);
 		assert.ok(timedOut.content.includes(timedOut.details.tasks[0].log_path));
 		assert.equal((await h.tool.execute("read-slow", { action: "output", id: timedOut.details.tasks[0].id })).structuredContent.output, "partial before deadline\n");
-		await h.tool.execute("empty", { action: "start", command: "empty" });
+		await h.startBg("empty", { command: "empty" });
 		h.calls[1].resolve();
 		await flush();
 		const empty = h.handlers.get("turn_end")({ entries: [], outcome: "completed" }, h.ctx).entries[0];
@@ -267,7 +274,7 @@ test("a completion during manual compaction wakes after idle without another age
 	const h = harness("print", false);
 	try {
 		await h.handlers.get("session_start")({}, h.ctx);
-		await h.tool.execute("start", { action: "start", command: "first" });
+		await h.startBg("start", { command: "first" });
 		h.setIdle(false);
 		h.calls[0].resolve();
 		await flush();
@@ -286,7 +293,7 @@ test("busy notification checks back off to 30 seconds without expiring unread re
 	try {
 		await h.handlers.get("session_start")({}, h.ctx);
 		h.setIdle(false);
-		await h.tool.execute("start", { action: "start", command: "first" });
+		await h.startBg("start", { command: "first" });
 		h.calls[0].resolve();
 		await flush();
 		const started = h.clock.now();
@@ -312,11 +319,11 @@ test("new completions share the backed-off timer, while tool boundaries deliver 
 	try {
 		await h.handlers.get("session_start")({}, h.ctx);
 		h.setIdle(false);
-		await h.tool.execute("start", { action: "start", command: "first" });
+		await h.startBg("start", { command: "first" });
 		h.calls[0].resolve();
 		await flush();
 		h.clock.advance(61000);
-		await h.tool.execute("second", { action: "start", command: "second" });
+		await h.startBg("second", { command: "second" });
 		h.calls[1].resolve();
 		await flush();
 		assert.equal(h.clock.timers.size, 1);
@@ -326,7 +333,7 @@ test("new completions share the backed-off timer, while tool boundaries deliver 
 		const boundary = h.handlers.get("turn_end")({ entries: [], outcome: "completed" }, h.ctx);
 		assert.equal(boundary.entries[0].details.tasks.length, 2);
 		assert.equal(h.clock.timers.size, 0, "the boundary must not wait for the 30-second timer");
-		await h.tool.execute("third", { action: "start", command: "third" });
+		await h.startBg("third", { command: "third" });
 		h.calls[2].resolve();
 		await flush();
 		h.clock.advance(0);
@@ -344,7 +351,7 @@ for (const action of ["agent_before_settle", "output", "aborted", "error", "sess
 		try {
 			await h.handlers.get("session_start")({}, h.ctx);
 			h.setIdle(false);
-			const task = (await h.tool.execute("start", { action: "start", command: "first" })).structuredContent.task;
+			const task = (await h.startBg("start", { command: "first" })).structuredContent.task;
 			h.calls[0].resolve();
 			await flush();
 			h.clock.advance(61000);
@@ -375,7 +382,7 @@ test("failed terminal log reads do not consume pending completion", async () => 
 	try {
 		await h.handlers.get("session_start")({}, h.ctx);
 		h.setIdle(false);
-		const task = (await h.tool.execute("start", { action: "start", command: "first" })).structuredContent.task;
+		const task = (await h.startBg("start", { command: "first" })).structuredContent.task;
 		h.calls[0].resolve();
 		await flush();
 		unlinkSync(task.log_path);
@@ -392,8 +399,8 @@ test("terminal output consumed by the agent removes only that pending reminder",
 	try {
 		await h.handlers.get("session_start")({}, h.ctx);
 		h.setIdle(false);
-		const a = (await h.tool.execute("a", { action: "start", command: "first" })).structuredContent.task;
-		const b = (await h.tool.execute("b", { action: "start", command: "second" })).structuredContent.task;
+		const a = (await h.startBg("a", { command: "first" })).structuredContent.task;
+		const b = (await h.startBg("b", { command: "second" })).structuredContent.task;
 		await h.tool.execute("running", { action: "output", id: b.id });
 		h.calls[0].resolve(7);
 		h.calls[1].resolve();
@@ -416,7 +423,7 @@ test("idle completions coalesce, but a newly busy session receives them at its n
 	const h = harness();
 	try {
 		await h.handlers.get("session_start")({}, h.ctx);
-		for (const command of ["first", "second"]) await h.tool.execute(command, { action: "start", command });
+		for (const command of ["first", "second"]) await h.startBg(command, { command });
 		h.calls[0].resolve();
 		h.calls[1].resolve(1);
 		await flush();
@@ -435,14 +442,14 @@ test("idle wake batches current completions and a terminal read can remove the w
 	const h = harness("print", false);
 	try {
 		await h.handlers.get("session_start")({}, h.ctx);
-		for (const command of ["first", "second"]) await h.tool.execute(command, { action: "start", command });
+		for (const command of ["first", "second"]) await h.startBg(command, { command });
 		h.calls[0].resolve();
 		h.calls[1].resolve(1);
 		await flush();
 		h.clock.advance(0);
 		assert.equal(h.messages.length, 1);
 		assert.equal(h.messages[0].message.details.tasks.length, 2);
-		const task = (await h.tool.execute("third", { action: "start", command: "third" })).structuredContent.task;
+		const task = (await h.startBg("third", { command: "third" })).structuredContent.task;
 		h.calls[2].resolve();
 		await flush();
 		await h.tool.execute("read", { action: "output", id: task.id });
@@ -456,7 +463,7 @@ test("running tasks never wake an idle parent before completion", async () => {
 	const h = harness("print", false);
 	try {
 		await h.handlers.get("session_start")({}, h.ctx);
-		await h.tool.execute("start", { action: "start", command: "long", timeout: 7200 });
+		await h.startBg("start", { command: "long", timeout: 7200 });
 		h.calls[0].onData(Buffer.from("output"));
 		h.handlers.get("agent_settled")({ aborted: false }, h.ctx);
 		h.clock.advance(115 * 60_000);
@@ -473,7 +480,7 @@ for (const outcome of ["aborted", "error"]) {
 		const h = harness();
 		try {
 			await h.handlers.get("session_start")({}, h.ctx);
-			await h.tool.execute("start", { action: "start", command: "first" });
+			await h.startBg("start", { command: "first" });
 			h.calls[0].resolve();
 			await flush();
 			h.setIdle(false);
@@ -501,7 +508,7 @@ test("jobs finishing after a user interrupt stay queryable without restarting th
 		await h.handlers.get("session_start")({}, h.ctx);
 		const tasks = [];
 		for (const command of ["first", "second"]) {
-			tasks.push((await h.tool.execute(command, { action: "start", command })).structuredContent.task);
+			tasks.push((await h.startBg(command, { command })).structuredContent.task);
 		}
 		h.setIdle(false);
 		h.handlers.get("turn_end")({ entries: [], outcome: "aborted" }, h.ctx);
@@ -525,7 +532,7 @@ test("jobs finishing after a user interrupt stay queryable without restarting th
 		const resumed = h.handlers.get("before_agent_start")({ messageType: "user", prompt: "Continue" }, h.ctx);
 		assert.deepEqual(resumed.message.details.tasks.map((task) => task.id), [tasks[1].id]);
 		assert.equal(h.handlers.get("turn_end")({ entries: [], outcome: "completed" }, h.ctx), undefined);
-		await h.tool.execute("new", { action: "start", command: "new" });
+		await h.startBg("new", { command: "new" });
 		h.calls[2].resolve();
 		await flush();
 		h.clock.advance(0);
@@ -533,22 +540,39 @@ test("jobs finishing after a user interrupt stay queryable without restarting th
 	} finally { await h.close(); }
 });
 
-test("registration is compact, adds one tool-scoped wait rule and starts no session resources", async () => {
+test("registration wraps bash natively, streamlines background_task, and starts no session resources", async () => {
 	const h = harness();
 	try {
-		const guideline = "After starting background_task, continue only work independent of its result. If none remains and the next step needs the result within a few minutes, use background_task wait; otherwise end the turn, and completion resumes the agent automatically. Use background_task list or output only when needed for a current decision, never to poll for completion. Do not use Bash sleep or log-tail commands as a substitute.";
+		const nativeBash = createBashToolDefinition(h.root);
+		// Host contract drift check: wrapped bash must cover every native bash parameter and keep identical outputSchema.
+		for (const key of Object.keys(nativeBash.parameters.properties)) {
+			assert.ok(key in h.bash.parameters.properties, `wrapped bash missing native parameter: ${key}`);
+		}
+		assert.deepEqual(h.bash.outputSchema, nativeBash.outputSchema, "bash outputSchema must stay identical to native bashOutputSchema");
+		assert.equal(h.bash.defaultActive, false, "bash override must not force-enable bash in read-only sessions");
+		assert.ok("run_in_background" in h.bash.parameters.properties);
+		assert.ok("description" in h.bash.parameters.properties);
+		assert.match(h.bash.parameters.properties.run_in_background.description, /Stdout\/stderr are saved to a unique per-task log; its path is reported on completion\./);
+		assert.ok(h.bash.promptGuidelines.some((rule) => rule.includes("PI_*")));
+		assert.ok(h.bash.promptGuidelines.some((rule) => rule.includes("over ~2 minutes")));
+		assert.ok(h.bash.promptGuidelines.some((rule) => rule.includes("Never poll")));
+
 		assert.equal(h.tool.name, "background_task");
 		assert.equal(h.tool.exposure, "model-only");
-		assert.equal(h.tool.description, "Use for finite commands expected to exceed 30 seconds (for example, full builds or test suites) or long one-shot waits; use bash for quick commands. Runs up to two concurrent tasks with automatic completion notifications. Tasks and logs are session-scoped and do not survive reload or exit.");
-		assert.equal(h.tool.promptSnippet, "Run long-running shell commands or one-shot waits without blocking");
-		assert.match(h.tool.parameters.properties.action.description, /start returns a task ID immediately/);
-		assert.match(h.tool.parameters.properties.action.description, /list checks status only for a current decision/);
-		assert.equal(h.tool.parameters.properties.command.description, "Shell command for start; may be multi-line. Runs locally, with stdin closed. Stdout/stderr are saved to a unique per-task log; its path is reported on completion.");
+		assert.deepEqual(h.tool.parameters.properties.action.enum, ["list", "output", "cancel"]);
+		assert.match(h.tool.description, /Inspect or cancel/);
+		assert.match(h.tool.description, /Up to 4 concurrent background tasks/);
+		assert.match(h.tool.description, /session-scoped/);
+		assert.equal(h.tool.promptSnippet, "Inspect or cancel background shell tasks (list, output, cancel)");
+		assert.match(h.tool.parameters.properties.action.description, /never use to poll for completion/);
 		assert.ok(h.tool.description.length < 500);
-		assert.deepEqual(h.tool.promptGuidelines, [guideline]);
+		assert.equal(h.tool.promptGuidelines.length, 1);
+		assert.match(h.tool.promptGuidelines[0], /never to poll for completion/);
 		assert.ok(h.tool.outputSchema);
 		assert.equal(h.tool.annotations.readOnlyHint, false);
 		assert.equal(h.tool.annotations.destructiveHint, true);
+		assert.ok(h.shortcuts.has("alt+j"));
+		assert.ok(h.shortcuts.has("alt+g"));
 		assert.equal(h.clock.timers.size, 0);
 		assert.equal(h.calls.length, 0);
 		assert.equal((await h.tool.execute("early", { action: "list" })).isError, true);
@@ -559,20 +583,16 @@ test("start keeps a concise next-step reminder while the prompt rule owns waitin
 	const h = harness();
 	try {
 		await h.handlers.get("session_start")({}, h.ctx);
-		const started = await h.tool.execute("start", { action: "start", command: "sleep 60" });
+		const started = await h.startBg("start", { command: "sleep 60" });
 		const { task } = started.structuredContent;
-		const notice = "Completion will resume you automatically. Continue independent work if any remains; otherwise use wait if the next step needs this result soon, or end the turn now.";
+		const notice = "Completion will resume you automatically — do not poll its output or sleep while waiting. Continue independent work if any remains; otherwise end the turn now.";
 		assert.equal(task.status, "running");
+		assert.equal(started.structuredContent.background_task_id, task.id);
 		assert.ok(started.content[0].text.includes(notice));
-		assert.match(started.content[0].text, /use wait if the next step needs this result soon, or end the turn now/);
-		assert.doesNotMatch(started.content[0].text, /Bash sleep|list\/output solely to wait/);
 		assert.ok(!started.content[0].text.includes(task.log_path));
 		assert.ok(!started.content[0].text.includes("session changes"));
 		assert.ok(!h.tool.description.includes(notice), "declaration must not duplicate the whole start reminder");
 		assert.match(h.tool.promptGuidelines[0], /never to poll for completion/);
-		assert.match(h.tool.description, /automatic completion notifications/);
-		assert.match(h.tool.description, /session-scoped and do not survive reload or exit/);
-		assert.match(h.tool.parameters.properties.action.description, /only for a current decision/);
 		assert.equal(started.structuredContent.guidance, undefined);
 		assert.equal(h.tool.outputSchema.properties.guidance, undefined);
 		const list = await h.tool.execute("list", { action: "list" });
@@ -594,7 +614,7 @@ test("tools, clean panel, bottom footer and idle notifications share the same se
 	try {
 		await h.handlers.get("session_start")({}, h.ctx);
 		const parentSignal = new AbortController();
-		const result = await h.tool.execute("start", { action: "start", command: "sleep 60", description: "测试构建", timeout: 60 }, parentSignal.signal, undefined, h.ctx);
+		const result = await h.startBg("start", { command: "sleep 60", description: "测试构建", timeout: 60 }, parentSignal.signal, undefined, h.ctx);
 		assert.equal(result.isError, false);
 		const job = result.structuredContent.task;
 		assert.equal(job.status, "running");
@@ -647,8 +667,8 @@ test("keyed TUI status follows staggered five-second completion expiry without r
 	const h = harness();
 	try {
 		await h.handlers.get("session_start")({}, h.ctx);
-		await h.tool.execute("first", { action: "start", command: "first" });
-		await h.tool.execute("second", { action: "start", command: "second" });
+		await h.startBg("first", { command: "first" });
+		await h.startBg("second", { command: "second" });
 		assert.equal(h.statuses.get("background-tasks"), "2 shells");
 		assert.equal(h.clock.timers.size, 2, "only the two execution deadlines run");
 		h.handlers.get("agent_settled")({ aborted: true });
@@ -675,9 +695,11 @@ test("cancel and shutdown are idempotent; new sessions cannot receive old comple
 	const h = harness();
 	try {
 		await h.handlers.get("session_start")({}, h.ctx);
-		const a = (await h.tool.execute("a", { action: "start", command: "first" })).structuredContent.task;
-		const b = (await h.tool.execute("b", { action: "start", command: "second" })).structuredContent.task;
-		assert.equal((await h.tool.execute("c", { action: "start", command: "third" })).isError, true);
+		const a = (await h.startBg("a", { command: "first" })).structuredContent.task;
+		const b = (await h.startBg("b", { command: "second" })).structuredContent.task;
+		await h.startBg("c", { command: "third" });
+		await h.startBg("d", { command: "fourth" });
+		assert.equal((await h.startBg("e", { command: "fifth" })).isError, true);
 		const cancel = h.tool.execute("cancel", { action: "cancel", id: a.id });
 		h.calls[0].reject(new Error("aborted"));
 		assert.equal((await cancel).structuredContent.task.status, "cancelled");
@@ -688,7 +710,7 @@ test("cancel and shutdown are idempotent; new sessions cannot receive old comple
 		assert.equal(h.messages.length, count, "repeated cancel adds no notification");
 		const shutdown = h.handlers.get("session_shutdown")({ reason: "reload" }, h.ctx);
 		assert.equal(h.calls[1].signal.aborted, true);
-		h.calls[1].resolve();
+		for (const call of h.calls.slice(1)) call.resolve();
 		await shutdown;
 		await h.handlers.get("session_start")({ reason: "reload" }, h.ctx);
 		assert.equal((await h.tool.execute("old", { action: "output", id: b.id })).isError, true);
@@ -703,7 +725,7 @@ for (const [mode, hasUI] of [["rpc", true], ["print", false], ["json", false]]) 
 		const h = harness(mode, hasUI);
 		try {
 			await h.handlers.get("session_start")({}, h.ctx);
-			const result = await h.tool.execute("job", { action: "start", command: "ok" });
+			const result = await h.startBg("job", { command: "ok" });
 			assert.equal(result.structuredContent.task.status, "running");
 			assert.equal(h.widgets.has("background-tasks"), false);
 			assert.equal(h.clock.timers.size, 1, "only the execution deadline exists");
@@ -718,21 +740,23 @@ for (const [mode, hasUI] of [["rpc", true], ["print", false], ["json", false]]) 
 	});
 }
 
-test("bad actions, irrelevant fields and aborted acceptance fail visibly; no slash commands", async () => {
+test("bad actions, retired start/wait actions, irrelevant fields and aborted acceptance fail visibly; no slash commands", async () => {
 	const h = harness();
 	try {
 		await h.handlers.get("session_start")({}, h.ctx);
 		for (const params of [
-			{ action: "other" }, { action: "notifications", enabled: false }, { action: "start" }, { action: "list", command: "ignored" },
+			{ action: "other" }, { action: "notifications", enabled: false },
+			{ action: "start", command: "x" }, { action: "wait" },
+			{ action: "list", command: "ignored" },
 			{ action: "output" }, { action: "cancel", id: "unknown" },
-			{ action: "start", command: "x", id: "irrelevant" },
+			{ action: "output", id: "x", extra: true },
 		]) {
 			const result = await h.tool.execute("bad", params);
 			assert.equal(result.isError, true);
 			assert.ok(result.structuredContent.error.length <= 500);
 		}
 		const abort = new AbortController(); abort.abort();
-		assert.equal((await h.tool.execute("abort", { action: "start", command: "x" }, abort.signal)).isError, true);
+		assert.equal((await h.startBg("abort", { command: "x" }, abort.signal)).isError, true);
 		assert.equal(h.commands.size, 0);
 		assert.equal(h.calls.length, 0);
 	} finally { await h.close(); }
@@ -743,7 +767,7 @@ for (const reason of ["new", "resume", "fork", "quit"]) {
 		const h = harness();
 		try {
 			await h.handlers.get("session_start")({}, h.ctx);
-			const job = (await h.tool.execute("start", { action: "start", command: "pending" })).structuredContent.task;
+			const job = (await h.startBg("start", { command: "pending" })).structuredContent.task;
 			const stopping = h.handlers.get("session_shutdown")({ reason }, h.ctx);
 			assert.equal(h.calls[0].signal.aborted, true);
 			h.calls[0].reject(new Error("aborted"));
@@ -760,7 +784,7 @@ test("footer count opens one local panel; shutdown closes it and clears refresh 
 	const h = harness();
 	try {
 		await h.handlers.get("session_start")({}, h.ctx);
-		await h.tool.execute("a", { action: "start", command: "first" });
+		await h.startBg("a", { command: "first" });
 		const footer = h.footer;
 		const lines = footer.render(140);
 		footer.handleMouse({ type: "click", button: "left", x: 1, y: lines.length - 1 });
@@ -785,7 +809,7 @@ test("a pre-existing replacement footer keeps native status and Alt+J without ta
 		const foreign = { render: () => ["another footer"], invalidate() {} };
 		h.tui.children = [foreign];
 		await h.handlers.get("session_start")({}, h.ctx);
-		await h.tool.execute("start", { action: "start", command: "first" });
+		await h.startBg("start", { command: "first" });
 		assert.equal(h.footer, undefined);
 		assert.equal(h.widgets.has("background-tasks"), false, "temporary capture widget is cleaned on failure");
 		assert.equal(h.statuses.get("background-tasks"), "1 shell");
@@ -806,7 +830,7 @@ test("a later replacement footer evicts the decorator without being clobbered on
 	const h = harness();
 	try {
 		await h.handlers.get("session_start")({}, h.ctx);
-		await h.tool.execute("start", { action: "start", command: "first" });
+		await h.startBg("start", { command: "first" });
 		const decorator = h.footer;
 		const foreign = { render: () => ["another footer"], invalidate() {} };
 		h.ctx.ui.setFooter(() => foreign);
@@ -826,123 +850,20 @@ test("a later replacement footer evicts the decorator without being clobbered on
 	} finally { await h.close(); }
 });
 
-const waiting = async (h, command = "build") => {
+const startTask = async (h, command = "build") => {
 	await h.handlers.get("session_start")({}, h.ctx);
 	h.setIdle(false);
-	return (await h.tool.execute("start", { action: "start", command }, undefined, undefined, h.ctx)).structuredContent.task;
+	return (await h.startBg("start", { command }, undefined, undefined, h.ctx)).structuredContent.task;
 };
 const isPending = async (promise) => {
 	await flush();
 	return await Promise.race([promise.then(() => false), Promise.resolve().then(() => true)]);
 };
 
-test("wait returns the result as soon as the task ends and consumes its completion notice", async () => {
-	const h = harness("print", false);
-	try {
-		const task = await waiting(h);
-		const wait = h.tool.execute("wait", { action: "wait", id: task.id, timeout: 1500 }, undefined, undefined, h.ctx);
-		h.clock.advance(125_000);
-		assert.equal(await isPending(wait), true);
-		h.calls[0].onData(Buffer.from("2 failed\n"));
-		h.calls[0].resolve(7);
-		const result = await wait;
-		assert.equal(result.isError, true, "a failed task reads the same through wait and output");
-		assert.equal(result.structuredContent.action, "wait");
-		assert.equal(result.structuredContent.task.exit_code, 7);
-		assert.equal(result.structuredContent.output, "2 failed\n");
-		assert.equal(h.handlers.get("turn_end")({ entries: [], outcome: "completed" }, h.ctx), undefined, "no duplicate completion");
-		assert.equal(h.clock.timers.size, 0);
-		const again = await h.tool.execute("again", { action: "wait", id: task.id }, undefined, undefined, h.ctx);
-		assert.equal(again.structuredContent.task.status, "failed", "waiting on an ended task returns at once");
-		assert.equal(h.clock.timers.size, 0);
-	} finally { await h.close(); }
-});
-
-test("wait gives up after at most four minutes with only new output and leaves the task running", async () => {
-	const h = harness("print", false);
-	try {
-		const task = await waiting(h);
-		h.calls[0].onData(Buffer.from("old line\n"));
-		await h.tool.execute("read", { action: "output", id: task.id }, undefined, undefined, h.ctx);
-		const wait = h.tool.execute("wait", { action: "wait", id: task.id, timeout: 1500 }, undefined, undefined, h.ctx);
-		h.calls[0].onData(Buffer.from("new line\n"));
-		h.clock.advance(239_999);
-		assert.equal(await isPending(wait), true);
-		h.clock.advance(1);
-		const result = await wait;
-		assert.equal(result.isError, false);
-		assert.match(result.content[0].text, /^Still running after waiting 4m\. If nothing independent is left, end the turn/);
-		assert.equal(result.structuredContent.output, "new line\n");
-		assert.equal(result.structuredContent.task.status, "running");
-		assert.equal(h.calls[0].signal.aborted, false);
-		assert.equal(h.clock.timers.size, 1, "only the execution deadline remains");
-		const short = h.tool.execute("short", { action: "wait", id: task.id, timeout: 5 }, undefined, undefined, h.ctx);
-		h.clock.advance(5000);
-		assert.match((await short).content[0].text, /after waiting 5s[\s\S]*No new output since your last check/);
-		h.calls[0].resolve();
-		await flush();
-		assert.equal(h.handlers.get("turn_end")({ entries: [], outcome: "completed" }, h.ctx).entries[0].details.tasks[0].id, task.id, "a later completion is still delivered");
-	} finally { await h.close(); }
-});
-
-test("a steering message ends wait once it is queued; follow-ups and handled input do not", async () => {
-	const h = harness("print", false);
-	try {
-		const task = await waiting(h);
-		const start = () => h.tool.execute("wait", { action: "wait", id: task.id }, undefined, undefined, h.ctx);
-		const wait = start();
-		h.handlers.get("input")({ streamingBehavior: "followUp" }, h.ctx);
-		h.setQueued(true);
-		h.clock.advance(5000);
-		assert.equal(await isPending(wait), true, "a follow-up asks to wait for the agent");
-		h.setQueued(false);
-		h.handlers.get("input")({ streamingBehavior: "steer" }, h.ctx);
-		h.clock.advance(3000);
-		assert.equal(await isPending(wait), true, "input handled by another extension queues nothing");
-		h.handlers.get("input")({ streamingBehavior: "steer" }, h.ctx);
-		assert.equal(await isPending(wait), true, "returning before the message is queued would skip it");
-		h.setQueued(true);
-		h.clock.advance(50);
-		assert.match((await wait).content[0].text, /^Wait stopped because the user sent a message\. Reply to it in text before you call wait again\./);
-		assert.equal(h.calls[0].signal.aborted, false);
-		assert.match((await start()).content[0].text, /^Wait stopped because the user sent a message/, "a message queued before the call also ends it");
-		h.handlers.get("message_start")({ message: { role: "user" } }, h.ctx);
-		const next = start();
-		h.clock.advance(5000);
-		assert.equal(await isPending(next), true, "a delivered message no longer interrupts");
-		h.calls[0].resolve();
-		assert.equal((await next).structuredContent.task.status, "succeeded");
-		assert.equal(h.clock.timers.size, 0);
-	} finally { await h.close(); }
-});
-
-test("aborting wait keeps the task running; shutdown ends a pending wait", async () => {
-	const h = harness("print", false);
-	try {
-		const task = await waiting(h);
-		const abort = new AbortController();
-		const wait = h.tool.execute("wait", { action: "wait", id: task.id }, abort.signal, undefined, h.ctx);
-		await flush();
-		abort.abort();
-		const aborted = await wait;
-		assert.equal(aborted.isError, true);
-		assert.match(aborted.content[0].text, /Wait aborted; the task keeps running/);
-		assert.equal(h.calls[0].signal.aborted, false);
-		assert.equal(h.clock.timers.size, 1);
-		assert.equal((await h.tool.execute("empty-id", { action: "wait", id: "" }, undefined, undefined, h.ctx)).isError, true);
-		const pending = h.tool.execute("wait", { action: "wait", id: task.id }, undefined, undefined, h.ctx);
-		await flush();
-		const shutdown = h.handlers.get("session_shutdown")({}, h.ctx);
-		h.calls[0].reject(new Error("aborted"));
-		await Promise.all([shutdown, pending]);
-		assert.equal(h.clock.timers.size, 0);
-	} finally { await h.close(); }
-});
-
 test("repeated output reads of a running task return only new output", async () => {
 	const h = harness("print", false);
 	try {
-		const task = await waiting(h);
+		const task = await startTask(h);
 		const read = () => h.tool.execute("read", { action: "output", id: task.id }, undefined, undefined, h.ctx);
 		h.calls[0].onData(Buffer.from("scenario A ok\n"));
 		assert.equal((await read()).structuredContent.output, "scenario A ok\n");
@@ -963,7 +884,7 @@ test("repeated output reads of a running task return only new output", async () 
 	} finally { await h.close(); }
 });
 
-test("wait and cancel default to the sole running task; unknown or ambiguous IDs return the task list without unhandled rejections", async () => {
+test("cancel defaults to the sole running task; unknown or ambiguous IDs return the task list without unhandled rejections", async () => {
 	const h = harness("print", false);
 	const unhandled = [];
 	const onUnhandled = (reason) => unhandled.push(reason);
@@ -972,63 +893,45 @@ test("wait and cancel default to the sole running task; unknown or ambiguous IDs
 		await h.handlers.get("session_start")({}, h.ctx);
 		h.setIdle(false);
 
-		const noneWait = await h.tool.execute("none-wait", { action: "wait" }, undefined, undefined, h.ctx);
-		assert.equal(noneWait.isError, true);
-		assert.match(noneWait.content[0].text, /No running background task to wait/);
-		assert.match(noneWait.content[0].text, /No background tasks in this session\./);
-		assert.equal(noneWait.structuredContent.total, 0);
-
 		const noneCancel = await h.tool.execute("none-cancel", { action: "cancel" }, undefined, undefined, h.ctx);
 		assert.equal(noneCancel.isError, true);
 		assert.match(noneCancel.content[0].text, /No running background task to cancel/);
+		assert.match(noneCancel.content[0].text, /No background tasks in this session\./);
+		assert.equal(noneCancel.structuredContent.total, 0);
 
-		// Parallel start + guessed unknown ID wait (exact crash regression) must not trigger unhandledRejection.
 		const [started, guessed] = await Promise.all([
-			h.tool.execute("start-1", { action: "start", command: "first", description: "first job" }, undefined, undefined, h.ctx),
-			h.tool.execute("wait-bad", { action: "wait", id: "bg-1" }, undefined, undefined, h.ctx),
+			h.startBg("start-1", { command: "first", description: "first job" }, undefined, undefined, h.ctx),
+			h.tool.execute("cancel-bad", { action: "cancel", id: "bg-1" }, undefined, undefined, h.ctx),
 		]);
 		await flush();
-		assert.equal(unhandled.length, 0, "unknown ID wait must never leak an unhandled rejection");
+		assert.equal(unhandled.length, 0, "unknown ID cancel must never leak an unhandled rejection");
 		const first = started.structuredContent.task;
 		assert.equal(guessed.isError, true);
 		assert.match(guessed.content[0].text, /Unknown background task ID in this session: bg-1/);
 		assert.ok(guessed.content[0].text.includes(first.id), "error includes the current task list");
 		assert.deepEqual(guessed.structuredContent.tasks.map((task) => task.id), [first.id]);
 
-		for (const action of ["output", "cancel"]) {
-			const bad = await h.tool.execute(`bad-${action}`, { action, id: "bg-missing" }, undefined, undefined, h.ctx);
-			assert.equal(bad.isError, true);
-			assert.match(bad.content[0].text, /Unknown background task ID in this session: bg-missing/);
-			assert.ok(bad.content[0].text.includes(first.id));
-		}
+		const badOutput = await h.tool.execute("bad-output", { action: "output", id: "bg-missing" }, undefined, undefined, h.ctx);
+		assert.equal(badOutput.isError, true);
+		assert.match(badOutput.content[0].text, /Unknown background task ID in this session: bg-missing/);
+		assert.ok(badOutput.content[0].text.includes(first.id));
 
-		// Sole running task: wait without id waits for it.
-		const defaultWait = h.tool.execute("default-wait", { action: "wait" }, undefined, undefined, h.ctx);
-		h.calls[0].onData(Buffer.from("sole output\n"));
 		h.calls[0].resolve();
-		const waited = await defaultWait;
-		assert.equal(waited.isError, false);
-		assert.equal(waited.structuredContent.task.id, first.id);
-		assert.equal(waited.structuredContent.output, "sole output\n");
+		await flush();
 
-		// Zero running tasks when history exists: wait/cancel without id fail with the finished task in the list.
-		const noRunning = await h.tool.execute("no-running", { action: "wait" }, undefined, undefined, h.ctx);
+		const noRunning = await h.tool.execute("no-running", { action: "cancel" }, undefined, undefined, h.ctx);
 		assert.equal(noRunning.isError, true);
-		assert.match(noRunning.content[0].text, /No running background task to wait/);
+		assert.match(noRunning.content[0].text, /No running background task to cancel/);
 		assert.ok(noRunning.content[0].text.includes(first.id));
 
-		// Two running tasks: wait/cancel without id fail and return both IDs.
-		const second = (await h.tool.execute("start-2", { action: "start", command: "second" }, undefined, undefined, h.ctx)).structuredContent.task;
-		const third = (await h.tool.execute("start-3", { action: "start", command: "third" }, undefined, undefined, h.ctx)).structuredContent.task;
-		for (const action of ["wait", "cancel"]) {
-			const ambiguous = await h.tool.execute(`ambiguous-${action}`, { action }, undefined, undefined, h.ctx);
-			assert.equal(ambiguous.isError, true);
-			assert.match(ambiguous.content[0].text, new RegExp(`${action} requires id when multiple background tasks are running`));
-			assert.ok(ambiguous.content[0].text.includes(second.id) && ambiguous.content[0].text.includes(third.id));
-			assert.equal(ambiguous.structuredContent.running, 2);
-		}
+		const second = (await h.startBg("start-2", { command: "second" }, undefined, undefined, h.ctx)).structuredContent.task;
+		const third = (await h.startBg("start-3", { command: "third" }, undefined, undefined, h.ctx)).structuredContent.task;
+		const ambiguous = await h.tool.execute("ambiguous-cancel", { action: "cancel" }, undefined, undefined, h.ctx);
+		assert.equal(ambiguous.isError, true);
+		assert.match(ambiguous.content[0].text, /cancel requires id when multiple background tasks are running/);
+		assert.ok(ambiguous.content[0].text.includes(second.id) && ambiguous.content[0].text.includes(third.id));
+		assert.equal(ambiguous.structuredContent.running, 2);
 
-		// Finish one so only one running task remains; cancel without id cancels that sole running task.
 		h.calls[1].resolve();
 		await flush();
 		const cancelling = h.tool.execute("default-cancel", { action: "cancel" }, undefined, undefined, h.ctx);
@@ -1042,4 +945,251 @@ test("wait and cancel default to the sole running task; unknown or ambiguous IDs
 		process.off("unhandledRejection", onUnhandled);
 		await h.close();
 	}
+});
+
+test("foreground bash preserves native sync result, explicit hard timeout, 600s cap, and Esc abort", async () => {
+	const h = harness("tui", true);
+	try {
+		await h.handlers.get("session_start")({}, h.ctx);
+		const syncPromise = h.bash.execute("fg-sync", { command: "echo hi" }, undefined, undefined, h.ctx);
+		await flush();
+		h.calls[0].onData(Buffer.from("hi\n"));
+		h.calls[0].resolve(0);
+		const syncRes = await syncPromise;
+		assert.equal(syncRes.isError, undefined);
+		assert.equal(syncRes.structuredContent.exit_code, 0);
+		assert.equal(syncRes.structuredContent.output, "hi\n");
+		assert.equal(syncRes.structuredContent.truncated, false);
+		assert.equal(typeof syncRes.structuredContent.wall_time_seconds, "number");
+		assert.equal(h.clock.timers.size, 0);
+
+		// Explicit timeout > 600s is rejected.
+		await assert.rejects(() => h.bash.execute("fg-too-long", { command: "sleep 700", timeout: 601 }, undefined, undefined, h.ctx), /cannot exceed 600 seconds/);
+
+		// Explicit timeout (e.g. 150s) does NOT auto-background at 120s and hard-kills at 150s.
+		const timedPromise = h.bash.execute("fg-timeout", { command: "probe", timeout: 150 }, undefined, undefined, h.ctx);
+		await flush();
+		h.clock.advance(120_000);
+		assert.equal(await isPending(timedPromise), true, "explicit timeout must not auto-background at 120s");
+		assert.equal(h.calls[1].signal.aborted, false);
+		h.clock.advance(30_000);
+		assert.equal(h.calls[1].signal.aborted, true, "explicit timeout kills process at deadline");
+		h.calls[1].reject(new Error("aborted"));
+		await assert.rejects(() => timedPromise, /Command timed out after 150 seconds/);
+
+		// Parent signal abort (Esc) kills foreground process.
+		const esc = new AbortController();
+		const abortPromise = h.bash.execute("fg-abort", { command: "slow" }, esc.signal, undefined, h.ctx);
+		await flush();
+		esc.abort();
+		assert.equal(h.calls[2].signal.aborted, true);
+		h.calls[2].reject(new Error("aborted"));
+		await assert.rejects(() => abortPromise, /Command aborted/);
+	} finally { await h.close(); }
+});
+
+for (const mode of ["tui", "rpc"]) {
+	test(`${mode}: foreground bash without explicit timeout auto-backgrounds at 120s losslessly`, async () => {
+		const h = harness(mode, true);
+		try {
+			await h.handlers.get("session_start")({}, h.ctx);
+			h.setIdle(false);
+			const parentSignal = new AbortController();
+			const run = h.bash.execute("fg-auto", { command: "npm test", description: "Run full test suite" }, parentSignal.signal, undefined, h.ctx);
+			await flush();
+			h.calls[0].onData(Buffer.from("part 1\n"));
+			h.clock.advance(119_999);
+			assert.equal(await isPending(run), true);
+			h.clock.advance(1);
+			const promoted = await run;
+			assert.equal(promoted.isError, false);
+			assert.equal(promoted.structuredContent.backgrounded_reason, "auto_timeout");
+			const task = promoted.structuredContent.task;
+			assert.equal(task.status, "running");
+			assert.match(promoted.content[0].text, /Moved to background \(still running after 2m\)/);
+			assert.match(promoted.content[0].text, /part 1/);
+			assert.ok(!promoted.content[0].text.includes(task.log_path), "promoted text must not expose log_path");
+
+			// Aborting parent turn after promotion must NOT kill the promoted process.
+			parentSignal.abort();
+			assert.equal(h.calls[0].signal.aborted, false);
+			h.calls[0].onData(Buffer.from("part 2\n"));
+			h.calls[0].resolve(0);
+			await flush();
+			assert.equal(readFileSync(task.log_path, "utf8"), "part 1\npart 2\n");
+			const boundary = h.handlers.get("turn_end")({ entries: [], outcome: "completed" }, h.ctx);
+			assert.equal(boundary.entries[0].details.tasks[0].id, task.id);
+		} finally { await h.close(); }
+	});
+}
+
+for (const mode of ["print", "json"]) {
+	test(`${mode}: non-interactive mode never auto-backgrounds on 120s or steer`, async () => {
+		const h = harness(mode, false);
+		try {
+			await h.handlers.get("session_start")({}, h.ctx);
+			const run = h.bash.execute("fg-print", { command: "long" }, undefined, undefined, h.ctx);
+			await flush();
+			h.clock.advance(180_000);
+			h.handlers.get("input")({ streamingBehavior: "steer" }, h.ctx);
+			h.setQueued(true);
+			h.clock.advance(10_000);
+			assert.equal(await isPending(run), true, `${mode} must keep foreground bash synchronous`);
+			h.calls[0].resolve(0);
+			const result = await run;
+			assert.equal(result.structuredContent.exit_code, 0);
+			assert.equal(result.structuredContent.background_task_id, undefined);
+		} finally { await h.close(); }
+	});
+}
+
+test("when all 4 background slots are full, 120s auto-background keeps command in foreground and notifies UI", async () => {
+	const h = harness("tui", true);
+	try {
+		await h.handlers.get("session_start")({}, h.ctx);
+		for (let i = 0; i < 4; i++) await h.startBg(`bg-${i}`, { command: `job-${i}` });
+		const fg = h.bash.execute("fg-full", { command: "fg-job" }, undefined, undefined, h.ctx);
+		await flush();
+		h.clock.advance(120_000);
+		assert.equal(await isPending(fg), true, "process must continue in foreground when slots are full");
+		assert.equal(h.calls[4].signal.aborted, false);
+		assert.ok(h.notices.some((n) => n.level === "warning" && n.message.includes("4/4")));
+		h.calls[4].onData(Buffer.from("finished foreground\n"));
+		h.calls[4].resolve(0);
+		const res = await fg;
+		assert.equal(res.structuredContent.exit_code, 0);
+		assert.equal(res.structuredContent.output, "finished foreground\n");
+	} finally { await h.close(); }
+});
+
+test("Alt+G promotes single and parallel foreground runs, disarms explicit timeout, and handles idle/full states", async () => {
+	const h = harness("tui", true);
+	try {
+		await h.handlers.get("session_start")({}, h.ctx);
+		// No active foreground run: Alt+G is a no-op with no notice.
+		await h.backgroundForeground();
+		assert.equal(h.notices.length, 0);
+
+		// Two parallel foreground runs (one with explicit 10s timeout) both promote on Alt+G.
+		const fg1 = h.bash.execute("fg-1", { command: "cmd1", timeout: 10 }, undefined, undefined, h.ctx);
+		const fg2 = h.bash.execute("fg-2", { command: "cmd2" }, undefined, undefined, h.ctx);
+		await flush();
+		h.calls[0].onData(Buffer.from("one\n"));
+		h.calls[1].onData(Buffer.from("two\n"));
+		await h.backgroundForeground();
+		const [r1, r2] = await Promise.all([fg1, fg2]);
+		assert.equal(r1.structuredContent.backgrounded_reason, "manual");
+		assert.equal(r2.structuredContent.backgrounded_reason, "manual");
+		// Advancing past the original 10s foreground timeout must NOT kill cmd1.
+		h.clock.advance(15_000);
+		assert.equal(h.calls[0].signal.aborted, false);
+		assert.equal(h.calls[1].signal.aborted, false);
+
+		// Fill remaining 2 slots, then test Alt+G when full.
+		await h.startBg("bg-3", { command: "cmd3" });
+		await h.startBg("bg-4", { command: "cmd4" });
+		const fg5 = h.bash.execute("fg-5", { command: "cmd5" }, undefined, undefined, h.ctx);
+		await flush();
+		await h.backgroundForeground();
+		assert.equal(await isPending(fg5), true);
+		assert.ok(h.notices.some((n) => n.message.includes("4/4")));
+		h.calls[4].resolve(0);
+		await fg5;
+	} finally { await h.close(); }
+});
+
+test("steer auto-backgrounds after 5s with delayed re-check; follow-ups and consumed input do not", async () => {
+	const h = harness("tui", true);
+	try {
+		await h.handlers.get("session_start")({}, h.ctx);
+		const fg = h.bash.execute("fg-steer", { command: "long-cmd" }, undefined, undefined, h.ctx);
+		await flush();
+
+		// Follow-up never promotes.
+		h.handlers.get("input")({ streamingBehavior: "followUp" }, h.ctx);
+		h.setQueued(true);
+		h.clock.advance(6000);
+		assert.equal(await isPending(fg), true, "followUp must not promote foreground bash");
+		h.setQueued(false);
+
+		// Extension-consumed steer (never enters Pi queue) never promotes.
+		h.handlers.get("input")({ streamingBehavior: "steer" }, h.ctx);
+		h.clock.advance(3000);
+		assert.equal(await isPending(fg), true, "handled steer without queued message must not promote");
+
+		// Real queued steer after 5s promotes once queued.
+		h.handlers.get("input")({ streamingBehavior: "steer" }, h.ctx);
+		assert.equal(await isPending(fg), true);
+		h.setQueued(true);
+		h.clock.advance(50);
+		const promoted = await fg;
+		assert.equal(promoted.structuredContent.backgrounded_reason, "user_steer");
+		assert.equal(h.calls[0].signal.aborted, false);
+
+		// Delivered user message resets steering; next foreground run starting early gets delayed 5s check.
+		h.handlers.get("message_start")({ message: { role: "user" } }, h.ctx);
+		h.setQueued(false);
+
+		const fgEarly = h.bash.execute("fg-early", { command: "early-steer" }, undefined, undefined, h.ctx);
+		await flush();
+		h.clock.advance(1000);
+		h.handlers.get("input")({ streamingBehavior: "steer" }, h.ctx);
+		h.setQueued(true);
+		h.clock.advance(50); // t=1050ms (< 5000ms): must wait until 5000ms
+		assert.equal(await isPending(fgEarly), true);
+		h.clock.advance(3949); // t=4999ms
+		assert.equal(await isPending(fgEarly), true);
+		h.clock.advance(1); // t=5000ms -> promotes!
+		const promotedEarly = await fgEarly;
+		assert.equal(promotedEarly.structuredContent.backgrounded_reason, "user_steer");
+	} finally { await h.close(); }
+});
+
+test("nested/codemode bash calls reject run_in_background and never promote on 120s, Alt+G, or steer", async () => {
+	const h = harness("tui", true);
+	try {
+		await h.handlers.get("session_start")({}, h.ctx);
+		h.handlers.get("tool_call")({ toolName: "bash", toolCallId: "cm-1/1", parentToolCallId: "cm-1" }, h.ctx);
+		await assert.rejects(
+			() => h.bash.execute("cm-1/1", { command: "echo nope", run_in_background: true }, undefined, undefined, h.ctx),
+			/not supported from nested\/codemode/,
+		);
+
+		h.handlers.get("tool_call")({ toolName: "bash", toolCallId: "cm-1/2", parentToolCallId: "cm-1" }, h.ctx);
+		const nestedRun = h.bash.execute("cm-1/2", { command: "slow-nested" }, undefined, undefined, h.ctx);
+		await flush();
+		h.clock.advance(150_000);
+		await h.backgroundForeground();
+		h.handlers.get("input")({ streamingBehavior: "steer" }, h.ctx);
+		h.setQueued(true);
+		h.clock.advance(10_000);
+		assert.equal(await isPending(nestedRun), true, "nested/codemode bash must stay strictly synchronous");
+		h.calls[0].onData(Buffer.from("nested ok\n"));
+		h.calls[0].resolve(0);
+		const res = await nestedRun;
+		assert.equal(res.structuredContent.exit_code, 0);
+		assert.equal(res.structuredContent.output, "nested ok\n");
+	} finally { await h.close(); }
+});
+
+test("large foreground output (>256 KiB) spills to disk and drains losslessly on promotion without orphan spill dirs", async () => {
+	const h = harness("tui", true);
+	try {
+		await h.handlers.get("session_start")({}, h.ctx);
+		const fg = h.bash.execute("fg-large", { command: "generate-big" }, undefined, undefined, h.ctx);
+		await flush();
+		const chunk = Buffer.from("A".repeat(64 * 1024));
+		for (let i = 0; i < 6; i++) h.calls[0].onData(chunk); // 384 KiB -> triggers spill to disk
+		assert.equal(readdirSync(h.root).some((name) => name.startsWith("pi-bg-spool-")), true, "spool file created above 256 KiB");
+		await h.backgroundForeground();
+		const promoted = await fg;
+		const task = promoted.structuredContent.task;
+		assert.equal(readdirSync(h.root).some((name) => name.startsWith("pi-bg-spool-")), false, "spool directory cleaned up on promotion");
+		h.calls[0].onData(Buffer.from("TAIL_MARKER\n"));
+		h.calls[0].resolve(0);
+		await flush();
+		const full = readFileSync(task.log_path, "utf8");
+		assert.equal(full.length, 6 * 64 * 1024 + "TAIL_MARKER\n".length);
+		assert.ok(full.endsWith("TAIL_MARKER\n"));
+	} finally { await h.close(); }
 });

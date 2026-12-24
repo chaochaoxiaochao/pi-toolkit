@@ -34,22 +34,22 @@ test("native model receives persistent wait guidance and a concise start reminde
 			env: { ...process.env, PI_CODING_AGENT_DIR: directory, PI_OFFLINE: "1", BG_SMOKE_EVENTS: events }, stdio: ["ignore", "pipe", "pipe"] });
 		assert.match(output, /Main agent is ready/);
 		const records = readFileSync(events, "utf8").trim().split("\n").map((line) => JSON.parse(line));
-		const started = records.find((entry) => entry.event === "tool_end" && entry.name === "background_task");
+		const started = records.find((entry) => entry.event === "tool_end" && entry.name === "bash");
 		assert.equal(started.isError, false);
-		const notice = "Completion will resume you automatically. Continue independent work if any remains; otherwise use wait if the next step needs this result soon, or end the turn now.";
+		const notice = "Completion will resume you automatically — do not poll its output or sleep while waiting. Continue independent work if any remains; otherwise end the turn now.";
 		assert.equal(started.result.structuredContent.guidance, undefined);
 		assert.equal(records.some((entry) => entry.event === "tool_end" && entry.name === "codemode"), false);
 		const requests = records.filter((entry) => entry.event === "request");
 		assert.deepEqual(requests[0].tools, ["bash", "codemode", "background_task"]);
-		assert.match(requests[0].backgroundCommandDescription, /Stdout\/stderr are saved to a unique per-task log; its path is reported on completion\./);
-		assert.match(requests[0].backgroundDescription, /automatic completion notifications/);
-		assert.match(requests[0].backgroundDescription, /finite commands expected to exceed 30 seconds/);
-		assert.match(requests[0].backgroundDescription, /long one-shot waits; use bash for quick commands/);
-		assert.match(requests[0].backgroundDescription, /session-scoped and do not survive reload or exit/);
+		assert.match(requests[0].bashRunInBackgroundDescription, /Stdout\/stderr are saved to a unique per-task log; its path is reported on completion\./);
+		assert.match(requests[0].bashDescription, /over 2 minutes/);
+		assert.match(requests[0].bashDescription, /one-shot condition waits/);
+		assert.match(requests[0].bashDescription, /session-scoped and do not survive reload or exit/);
+		assert.match(requests[0].backgroundDescription, /completion notifies you automatically/);
+		assert.match(requests[0].backgroundDescription, /session-scoped/);
 		assert.ok(!requests[0].backgroundDescription.includes(notice));
 		assert.ok(!requests[0].backgroundDescription.includes("Codemode:"));
 		assert.ok(requests[1].text.includes(notice), "the next model request sees the task-specific reminder");
-		assert.doesNotMatch(requests[1].text, /Do not call Bash sleep|list\/output solely to wait/);
 		assert.ok(!started.result.content[0].text.includes(started.result.structuredContent.task.log_path));
 	} finally { rmSync(directory, { recursive: true, force: true }); }
 });
@@ -77,11 +77,11 @@ test("default system prompt lists background_task and adds its tool-scoped wait 
 		});
 		session = created.session;
 		assert.deepEqual(created.extensionsResult.errors, []);
-		assert.match(session.systemPrompt, /<tools>[\s\S]*- bash: Execute bash commands[\s\S]*- background_task: Run long-running shell commands or one-shot waits without blocking[\s\S]*<\/tools>/);
+		assert.match(session.systemPrompt, /<tools>[\s\S]*- bash: Execute bash commands \(foreground or background\)[\s\S]*- background_task: Inspect or cancel background shell tasks \(list, output, cancel\)[\s\S]*<\/tools>/);
 		const rules = session.systemPrompt.match(/<rules>([\s\S]*?)<\/rules>/);
 		assert.ok(rules, "default system prompt should contain a rules section");
-		assert.match(rules[1], /After starting background_task, continue only work independent of its result\./);
-		assert.match(rules[1], /Use background_task list or output only when needed for a current decision, never to poll for completion\./);
+		assert.match(rules[1], /After starting or backgrounding a command, continue only work independent of its result/);
+		assert.match(rules[1], /Use background_task list or output only when the user asks or a current decision genuinely requires inspecting status or output/);
 	} finally {
 		session?.dispose();
 		rmSync(directory, { recursive: true, force: true });
@@ -96,7 +96,7 @@ test("native Codemode cannot discover or call the model-only background tool", (
 			"--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files", "--no-session", "--offline",
 			"-e", "builtin:codemode", "-e", fileURLToPath(new URL("../extensions/background-tasks.ts", import.meta.url)),
 			"-e", fileURLToPath(new URL("fixtures/provider.ts", import.meta.url)),
-			"--tools", "codemode,background_task", "--model", "bg-fixture/deterministic", "-p", "SMOKE_EXPOSURE",
+			"--tools", "bash,codemode,background_task", "--model", "bg-fixture/deterministic", "-p", "SMOKE_EXPOSURE",
 		], { cwd: directory, encoding: "utf8", timeout: 30000,
 			env: { ...process.env, PI_CODING_AGENT_DIR: directory, PI_OFFLINE: "1", BG_SMOKE_EVENTS: events }, stdio: ["ignore", "pipe", "pipe"] });
 		assert.match(output, /Main agent is ready/);
@@ -107,7 +107,8 @@ test("native Codemode cannot discover or call the model-only background tool", (
 		assert.match(text, /"discovered":false/);
 		assert.match(text, /"available":false/);
 		assert.match(text, /BACKGROUND_CALL_BLOCKED/);
-		assert.doesNotMatch(text, /UNEXPECTED_SUCCESS/);
+		assert.match(text, /BASH_BG_BLOCKED/);
+		assert.doesNotMatch(text, /UNEXPECTED_SUCCESS|UNEXPECTED_BASH_BG/);
 		assert.equal(records.some((entry) => entry.event === "tool_end" && entry.name === "background_task"), false);
 		assert.equal(existsSync(join(directory, "should-not-exist")), false);
 		assert.ok(records.find((entry) => entry.event === "request").tools.includes("background_task"));
@@ -125,7 +126,7 @@ for (const mode of ["codemode", "direct"]) {
 					"--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files", "--no-session", "--offline",
 					"-e", "builtin:codemode", "-e", process.env.BG_TEST_EXTENSION ?? fileURLToPath(new URL("../extensions/background-tasks.ts", import.meta.url)),
 					"-e", fileURLToPath(new URL("fixtures/notifications.ts", import.meta.url)),
-					"--tools", "codemode,background_task,synchronous_subagent_fixture", "--model", "bg-notifications/deterministic", "--mode", "json", "-p", "Run the synchronous subagent scenario",
+					"--tools", "bash,codemode,background_task,synchronous_subagent_fixture", "--model", "bg-notifications/deterministic", "--mode", "json", "-p", "Run the synchronous subagent scenario",
 				], { cwd: directory, encoding: "utf8", timeout: 30000, env: { ...process.env, PI_CODING_AGENT_DIR: directory, PI_OFFLINE: "1", BG_NOTIFICATION_EVENTS: events, BG_NOTIFICATION_READS: String(reads), BG_NOTIFICATION_MODE: mode }, stdio: ["ignore", "pipe", "pipe"] });
 				assert.doesNotMatch(output, /Failed to load|Error loading|Fixture shell jobs did not finish/);
 				const records = readFileSync(events, "utf8").trim().split("\n").map((line) => JSON.parse(line));

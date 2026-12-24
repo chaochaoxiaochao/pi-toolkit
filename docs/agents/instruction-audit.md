@@ -4,7 +4,7 @@ Audit proposals rejected for this repository. The `instruction-audit` skill read
 
 | Topic | Decision and reason |
 |---|---|
-| Background Tasks wait guideline and start notice | Keep. They fix an observed failure where the model polled or ended the turn early. They name `wait` because models without it guessed the action or fell back to Bash `sleep`. |
+| Background Tasks anti-polling guideline and start notice | Keep. They fix an observed failure where the model polled `list`/`output` or fell back to Bash `sleep` after starting or backgrounding a task (`wait` was retired after aligning with Claude Code's unified `bash` + 120s auto-background model). |
 | TAPD read-back after writes | Keep. Writes go through an external CLI; the read-back is the only confirmation. |
 | Worktree ask rule in global instructions | Keep. User preference. |
 | BTW summary context | Keep the inherited conversation context; do not give the summary a separate minimal prompt. |

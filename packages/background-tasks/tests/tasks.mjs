@@ -5,23 +5,25 @@ import { dirname, join } from "node:path";
 import { BackgroundTasks } from "../src/background-tasks.ts";
 import { fixture, flush } from "./helpers.mjs";
 
-test("start returns while execution is pending; two tasks own independent slots", async () => {
+test("start returns while execution is pending; four tasks own independent slots", async () => {
 	const f = fixture();
 	try {
 		const first = f.tasks.start({ command: "sleep 60; printf done" }, f.root);
 		const second = f.tasks.start({ command: "other", timeout: 60 }, f.root);
+		const third = f.tasks.start({ command: "third", timeout: 60 }, f.root);
+		const fourth = f.tasks.start({ command: "fourth", timeout: 60 }, f.root);
 		assert.equal(first.status, "running");
 		assert.equal(first.timeout, 1800);
-		assert.notEqual(first.id, second.id);
-		assert.equal(f.calls.length, 2);
-		assert.throws(() => f.tasks.start({ command: "third" }, f.root), /two|2.*running/i);
+		assert.equal(new Set([first.id, second.id, third.id, fourth.id]).size, 4);
+		assert.equal(f.calls.length, 4);
+		assert.throws(() => f.tasks.start({ command: "fifth" }, f.root), /four|4.*running/i);
 		f.calls[0].onData(Buffer.from("hello\n"));
 		assert.equal(f.tasks.output(first.id).output, "hello\n");
 		f.calls[0].resolve();
 		await flush();
 		assert.equal(f.tasks.get(first.id).status, "succeeded");
 		assert.equal(f.completed.length, 1);
-		assert.equal(f.tasks.list().running, 1);
+		assert.equal(f.tasks.list().running, 3);
 		assert.equal(f.tasks.get(first.id).capture_complete, true);
 		assert.equal(readFileSync(first.log_path, "utf8"), "hello\n");
 	} finally { await f.close(); }
@@ -32,10 +34,12 @@ test("timeout records its cause, aborts without a model, and retains the slot un
 	try {
 		const a = f.tasks.start({ command: "loop", timeout: 1 }, f.root);
 		f.tasks.start({ command: "second" }, f.root);
+		f.tasks.start({ command: "third" }, f.root);
+		f.tasks.start({ command: "fourth" }, f.root);
 		f.clock.advance(1000);
 		assert.equal(f.calls[0].signal.aborted, true);
 		assert.equal(f.tasks.get(a.id).status, "running");
-		assert.throws(() => f.tasks.start({ command: "third" }, f.root), /two|2.*running/i);
+		assert.throws(() => f.tasks.start({ command: "fifth" }, f.root), /four|4.*running/i);
 		const cancel = f.tasks.cancel(a.id);
 		f.calls[0].reject(new Error("aborted"));
 		await cancel;
@@ -43,6 +47,66 @@ test("timeout records its cause, aborts without a model, and retains the slot un
 		assert.equal(f.completed.length, 1);
 		await f.tasks.cancel(a.id);
 		assert.equal(f.completed.length, 1);
+	} finally { await f.close(); }
+});
+
+test("adopt preserves startedAt, drains buffered bytes losslessly, streams live data and handles cancel", async () => {
+	const f = fixture();
+	try {
+		const startedAt = f.clock.now();
+		f.clock.advance(120_000);
+		let liveSink;
+		let abortReason;
+		const completion = Promise.withResolvers();
+		const adopted = f.tasks.adopt({
+			command: "npm test",
+			description: "Run test suite",
+			cwd: f.root,
+			startedAt,
+			drainInitialData: (sink) => {
+				sink(Buffer.from("before-1\n"));
+				sink(Buffer.from("before-2\n"));
+			},
+			attachData: (sink) => { liveSink = sink; },
+			abort: (reason) => { abortReason = reason; },
+			completion: completion.promise,
+		});
+		assert.equal(adopted.status, "running");
+		assert.equal(adopted.started_at, startedAt);
+		assert.equal(adopted.elapsed_seconds, 120);
+		assert.equal(adopted.bytes, Buffer.byteLength("before-1\nbefore-2\n"));
+		liveSink(Buffer.from("after-1\n"));
+		assert.equal(f.tasks.output(adopted.id).output, "before-1\nbefore-2\nafter-1\n");
+		const cancelling = f.tasks.cancel(adopted.id);
+		assert.match(abortReason, /Cancelled/);
+		completion.reject(new Error("aborted"));
+		const cancelled = await cancelling;
+		assert.equal(cancelled.status, "cancelled");
+		assert.equal(readFileSync(adopted.log_path, "utf8"), "before-1\nbefore-2\nafter-1\n");
+	} finally { await f.close(); }
+});
+
+test("adopt aborts the underlying execution when drained foreground output exceeds the task budget", async () => {
+	const f = fixture({ limits: { taskBytes: 8, sessionBytes: 100 } });
+	try {
+		let aborted = false;
+		const completion = Promise.withResolvers();
+		const adopted = f.tasks.adopt({
+			command: "noisy",
+			cwd: f.root,
+			startedAt: f.clock.now(),
+			drainInitialData: (sink) => sink(Buffer.from("1234567890")),
+			attachData: () => {},
+			abort: () => { aborted = true; },
+			completion: completion.promise,
+		});
+		assert.equal(aborted, true);
+		completion.reject(new Error("aborted"));
+		await flush();
+		const result = f.tasks.output(adopted.id);
+		assert.equal(result.status, "output_limit");
+		assert.equal(result.output, "12345678");
+		assert.equal(result.capture_complete, false);
 	} finally { await f.close(); }
 });
 

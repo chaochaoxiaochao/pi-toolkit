@@ -101,7 +101,7 @@ try {
 	};
 	await emit("session_start");
 	assert.deepEqual([...tools.keys()].filter((name) => name === "background_task" || name.startsWith("herdr_subagents")).sort(), ["background_task", "herdr_subagents", "herdr_subagents_control"]);
-	await tools.get("background_task").execute("shell", { action: "start", command: "true" }, undefined, undefined, ctx);
+	await tools.get("bash").execute("shell", { command: "true", run_in_background: true }, undefined, undefined, ctx);
 	await tools.get("herdr_subagents").execute("herdr", {
 		background: true,
 		tasks: [{ name: "review", prompt: "review", agent: "explorer" }],
@@ -120,7 +120,7 @@ try {
 	assert.equal(broker.sessions.size, 0);
 	holdShell = true;
 	await emit("session_start");
-	await tools.get("background_task").execute("shutdown-shell", { action: "start", command: "pending" }, undefined, undefined, ctx);
+	await tools.get("bash").execute("shutdown-shell", { command: "pending", run_in_background: true }, undefined, undefined, ctx);
 	await emit("session_shutdown");
 	assert.equal(messages.length, 0, "active-job shutdown must not deliver a completion turn");
 	assert.equal(broker.sessions.size, 0);

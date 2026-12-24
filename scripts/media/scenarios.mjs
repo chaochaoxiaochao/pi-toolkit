@@ -254,12 +254,12 @@ async function recordBackgroundTasks() {
         if (toolResults === 0) {
           await emitToolCalls(stream, [
             {
-              id: "tc-bg-1", name: "background_task",
-              arguments: { action: "start", description: "Build workspace packages", command: "python3 demo-job.py build", timeout: 120 },
+              id: "tc-bg-1", name: "bash",
+              arguments: { run_in_background: true, description: "Build workspace packages", command: "python3 demo-job.py build", timeout: 120 },
             },
             {
-              id: "tc-bg-2", name: "background_task",
-              arguments: { action: "start", description: "Run integration checks", command: "python3 demo-job.py build", timeout: 120 },
+              id: "tc-bg-2", name: "bash",
+              arguments: { run_in_background: true, description: "Run integration checks", command: "python3 demo-job.py build", timeout: 120 },
             },
           ]);
           return;

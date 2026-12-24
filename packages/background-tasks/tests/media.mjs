@@ -43,12 +43,12 @@ test("offline media provider issues exactly two direct background starts, then r
 	const events = [];
 	for await (const event of provider.streamSimple(model, { messages: [user] })) events.push(event);
 	const calls = events.filter((event) => event.type === "toolcall_end").map((event) => event.toolCall);
-	assert.deepEqual(calls.map((call) => [call.name, call.arguments.command, call.arguments.description]), [
-		["background_task", "set -e\nexport BG_DEMO=1\nexport CI=1\npython3 demo-job.py build", "Build progress"],
-		["background_task", "set -e\nexport BG_DEMO=1\nexport CI=1\npython3 demo-job.py tests", "Test suite"],
+	assert.deepEqual(calls.map((call) => [call.name, call.arguments.run_in_background, call.arguments.command, call.arguments.description]), [
+		["bash", true, "set -e\nexport BG_DEMO=1\nexport CI=1\npython3 demo-job.py build", "Build progress"],
+		["bash", true, "set -e\nexport BG_DEMO=1\nexport CI=1\npython3 demo-job.py tests", "Test suite"],
 	]);
 	const next = [];
-	for await (const event of provider.streamSimple(model, { messages: [user, { role: "toolResult", toolCallId: calls[1].id, toolName: "background_task", content: [{ type: "text", text: "Started" }] }] })) next.push(event);
+	for await (const event of provider.streamSimple(model, { messages: [user, { role: "toolResult", toolCallId: calls[1].id, toolName: "bash", content: [{ type: "text", text: "Started" }] }] })) next.push(event);
 	assert.equal(next.filter((event) => event.type === "toolcall_end").length, 0);
 	assert.match(next.find((event) => event.type === "text_end").content, /Click the shell count/);
 });
@@ -64,7 +64,8 @@ for (const [prompt, kind] of [
 		for await (const event of provider.streamSimple({ api: "bg-fixture", provider: "bg-fixture", id: "deterministic" }, { messages: [{ role: "user", content: prompt }] })) events.push(event);
 		const calls = events.filter((event) => event.type === "toolcall_end").map((event) => event.toolCall);
 		assert.equal(calls.length, 1);
-		assert.equal(calls[0].name, "background_task");
+		assert.equal(calls[0].name, "bash");
+		assert.equal(calls[0].arguments.run_in_background, true);
 		assert.equal(calls[0].arguments.command, `set -e\nexport BG_DEMO=1\nexport CI=1\npython3 demo-job.py ${kind}`);
 	});
 }

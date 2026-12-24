@@ -33,7 +33,7 @@ env.pop('PI_HERDR_SUBAGENTS_CHILD', None)
 args = ['--no-extensions', '--no-skills', '--no-prompt-templates', '--no-themes', '--no-context-files', '--no-session', '--offline',
         '-e', 'builtin:codemode', '-e', str(PKG / 'extensions/background-tasks.ts'),
         '-e', str(ROOT / 'packages/scheduler/extensions/scheduler.ts'), '-e', str(PKG / 'tests/fixtures/provider.ts'),
-        '--tools', 'codemode,background_task,schedule', '--model', 'bg-fixture/deterministic', '--tui-mode', os.environ.get('BG_SMOKE_TUI_MODE', 'fullscreen')]
+        '--tools', 'bash,codemode,background_task,schedule', '--model', 'bg-fixture/deterministic', '--tui-mode', os.environ.get('BG_SMOKE_TUI_MODE', 'fullscreen')]
 size = os.get_terminal_size(sys.stdout.fileno()) if render else os.terminal_size((140, 42))
 terminal_settings = termios.tcgetattr(sys.stdin.fileno()) if render else None
 if render:
@@ -91,8 +91,8 @@ def tools(name='background_task'):
 
 
 def finished(status):
-    return [e for e in events() if e.get('event') == 'custom' and e.get('type') == 'background-task-finished'
-            and e.get('details', {}).get('task', {}).get('status') == status]
+    return [t for e in events() if e.get('event') == 'custom' and e.get('type') == 'background-task-finished'
+            for t in e.get('details', {}).get('tasks', []) if t.get('status') == status]
 
 
 def shot(name):
@@ -115,9 +115,9 @@ def alive(pid):
 
 
 def start_long():
-    before = len(tools())
+    before = len(tools('bash'))
     send('SMOKE_LONG')
-    wait(lambda: len(tools()) > before and (work / 'child.pid').exists(), 'lifecycle task')
+    wait(lambda: len(tools('bash')) > before and (work / 'child.pid').exists(), 'lifecycle task')
     return [int((work / file).read_text()) for file in ['shell.pid', 'child.pid']]
 
 
@@ -130,13 +130,15 @@ try:
     send('SMOKE_EXPOSURE')
     wait(lambda: bool(tools('codemode')), 'Codemode exposure check')
     assert 'BACKGROUND_CALL_BLOCKED' in str(tools('codemode')[-1]['result'])
+    assert 'BASH_BG_BLOCKED' in str(tools('codemode')[-1]['result'])
     assert not (work / 'should-not-exist').exists()
     wait(lambda: any(e.get('event') == 'settled' for e in events()), 'exposure turn completion')
     settled_count = len([e for e in events() if e.get('event') == 'settled'])
+    before_start = len(tools('bash'))
     send('SMOKE_START')
-    wait(lambda: len(tools()) >= 3, 'model startup batch')
-    starts = tools()[:3]
-    assert not starts[0]['isError'] and not starts[1]['isError'] and starts[2]['isError'], starts
+    wait(lambda: len(tools('bash')) >= before_start + 5, 'model startup batch')
+    starts = tools('bash')[before_start:before_start + 5]
+    assert all(not s['isError'] for s in starts[:4]) and starts[4]['isError'], starts
     first = starts[0]['result']['structuredContent']['task']
     second = starts[1]['result']['structuredContent']['task']
     assert first['status'] == second['status'] == 'running'
@@ -151,17 +153,31 @@ try:
     child.send('\x1b')
     pump(0.2)
     send('SMOKE_CANCEL')
-    wait(lambda: bool(finished('cancelled')), 'cancel notification')
+    wait(lambda: len(finished('cancelled')) == 3, 'cancel notifications')
     wait(lambda: bool(finished('succeeded')), 'successful background notification')
     shot('completed')
     send('SMOKE_OUTPUT')
     wait(lambda: any(e.get('result', {}).get('structuredContent', {}).get('output') == 'BUILD SUCCESSFUL\n' for e in tools()), 'explicit output query')
     wait(lambda: 'BACKGROUND_NOTIFICATION_RECEIVED' in raw, 'main agent automatic response')
     pump(0.5)
-    notifications = [e for e in events() if e.get('event') == 'custom' and e.get('type') == 'background-task-finished']
-    assert len(notifications) == 2, 'Duplicate persisted busy/idle notifications'
+    notified_ids = [t['id'] for e in events() if e.get('event') == 'custom' and e.get('type') == 'background-task-finished'
+                    for t in e.get('details', {}).get('tasks', [])]
+    assert len(notified_ids) == 4 and len(set(notified_ids)) == 4, f'Duplicate or missing notifications: {notified_ids}'
     pump(5.3)
     shot('history')
+
+    before_promote = len(tools('bash'))
+    send('SMOKE_PROMOTE')
+    wait(lambda: (work / 'promote.pid').exists(), 'foreground bash started for Alt+G')
+    promote_pid = int((work / 'promote.pid').read_text().strip())
+    child.send('\x1bg')
+    wait(lambda: len(tools('bash')) > before_promote, 'Alt+G foreground-to-background promotion')
+    promoted = tools('bash')[-1]['result']['structuredContent']
+    assert promoted.get('backgrounded_reason') == 'manual', promoted
+    assert alive(promote_pid), 'Alt+G must not kill the promoted foreground shell'
+    (work / 'promote.release').write_text('go')
+    wait(lambda: any(t['id'] == promoted['background_task_id'] for t in finished('succeeded')), 'promoted task completion')
+    assert Path(promoted['task']['log_path']).read_text() == 'PROMOTE_BEFORE\nPROMOTE_AFTER\n'
 
     pids = start_long()
     loaded_count = len([e for e in events() if e.get('event') == 'loaded'])
@@ -184,14 +200,14 @@ try:
     assert not child.isalive(), 'Pi did not exit cleanly'
     assert all(not alive(pid) for pid in pids), 'Quit leaked a shell or child process'
     records = events()
-    logs = [e['result']['structuredContent']['task']['log_path'] for e in tools()
+    logs = [e['result']['structuredContent']['task']['log_path'] for e in tools('bash')
             if e.get('result', {}).get('structuredContent', {}).get('task')]
     assert all(not Path(path).exists() for path in logs), 'Session logs were not removed'
     (OUT / 'events.jsonl').write_text('\n'.join(json.dumps(e) for e in records) + '\n')
     (OUT / 'result.json').write_text(json.dumps({'passed': True, 'screenshots': screens,
-        'checks': ['two jobs', 'third rejected', 'Codemode background calls blocked', 'model returns while jobs live', 'Scheduler coexistence', 'Alt+J list/details',
-                   'cancel notification', 'success notification', 'main agent notification', 'no duplicate persisted notifications',
-                   '5-second terminal row', 'reload cleanup', 'new-session cleanup', 'quit cleanup']}, indent=2))
+        'checks': ['four jobs', 'fifth rejected', 'Codemode background calls blocked', 'model returns while jobs live', 'Scheduler coexistence', 'Alt+J list/details',
+                   'cancel notifications', 'success notification', 'main agent notification', 'no duplicate persisted notifications',
+                   '5-second terminal row', 'Alt+G PTY foreground promotion', 'reload cleanup', 'new-session cleanup', 'quit cleanup']}, indent=2))
 except Exception:
     (OUT / 'error.txt').write_text(traceback.format_exc())
     raise

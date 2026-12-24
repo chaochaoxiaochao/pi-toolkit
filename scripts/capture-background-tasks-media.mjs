@@ -30,7 +30,7 @@ async function until(check, label, timeout = 20_000) {
   throw new Error(`Timed out waiting for ${label}`);
 }
 const events = () => existsSync(join(work, "events.jsonl")) ? readFileSync(join(work, "events.jsonl"), "utf8").trim().split("\n").filter(Boolean).map(JSON.parse) : [];
-const starts = () => events().filter((e) => e.event === "tool_end" && e.result?.structuredContent?.action === "start").map((e) => e.result.structuredContent.task);
+const starts = () => events().filter((e) => e.event === "tool_end" && e.name === "bash" && e.result?.structuredContent?.background_task_id).map((e) => e.result.structuredContent.task);
 const free = netServer();
 await new Promise((done) => free.listen(0, "127.0.0.1", done));
 const debugPort = free.address().port;
@@ -71,7 +71,7 @@ try {
       "-e", join(root, "packages/background-tasks/extensions/background-tasks.ts"),
       ...(withEditor ? ["-e", join(root, "packages/codex-edit/extensions/codex-edit.ts")] : []),
       "-e", join(root, "packages/background-tasks/tests/fixtures/provider.ts"),
-      "--tools", withEditor ? "background_task,edit" : "background_task", "--model", "bg-fixture/deterministic", "--tui-mode", "fullscreen"];
+      "--tools", withEditor ? "bash,background_task,edit" : "bash,background_task", "--model", "bg-fixture/deterministic", "--tui-mode", "fullscreen"];
     terminal = spawn("python3", [join(root, "packages/background-tasks/tests/fixtures/terminal.py"), ...args], {
       cwd: work, env: { ...process.env, PI_CODING_AGENT_DIR: join(work, "agent"), PI_OFFLINE: "1", BG_SMOKE_EVENTS: join(work, "events.jsonl"), TERM: "xterm-256color", COLORTERM: "truecolor" },
       stdio: ["pipe", "pipe", "inherit"],

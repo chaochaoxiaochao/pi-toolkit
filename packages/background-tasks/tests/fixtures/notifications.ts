@@ -31,10 +31,11 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 	pi.on("tool_execution_end", (event) => {
-		if (event.toolName !== "background_task") return;
 		const data = event.result.structuredContent as any;
-		if (data?.task) tasks.set(data.task.id, data.task);
-		if (data?.action === "output" && data.task.status !== "running") consumed.push(data.task.id);
+		if ((event.toolName === "bash" && data?.background_task_id && data.task) || (event.toolName === "background_task" && data?.task)) {
+			tasks.set(data.task.id, data.task);
+		}
+		if (event.toolName === "background_task" && data?.action === "output" && data.task?.status !== "running") consumed.push(data.task.id);
 	});
 	pi.on("context", () => {
 		if (finished) {
@@ -59,8 +60,8 @@ export default function (pi: ExtensionAPI) {
 					// another pair, waits again, and reads selected outputs before its boundary.
 					const wave = requests - 1;
 					if (requests === 2) message.content.push({ type: "toolCall", id: "wait-first-wave", name: "synchronous_subagent_fixture", arguments: { wave: 0 } });
-					for (let i = 0; i < 2; i++) message.content.push({ type: "toolCall", id: `start-${wave}-${i}`, name: "background_task", arguments: {
-						action: "start", command: `while [ ! -f release-${wave} ]; do sleep 0.01; done; printf 'RESULT wave ${wave} job ${i}\\n'; touch exited-${wave}-${i}; exit 7`, description: `wave ${wave} job ${i}`, timeout: 10,
+					for (let i = 0; i < 2; i++) message.content.push({ type: "toolCall", id: `start-${wave}-${i}`, name: "bash", arguments: {
+						run_in_background: true, command: `while [ ! -f release-${wave} ]; do sleep 0.01; done; printf 'RESULT wave ${wave} job ${i}\\n'; touch exited-${wave}-${i}; exit 7`, description: `wave ${wave} job ${i}`, timeout: 10,
 					} });
 					if (requests === 2) {
 						if (process.env.BG_NOTIFICATION_MODE === "codemode") message.content.push({ type: "toolCall", id: "wait-second-wave", name: "codemode", arguments: { code: "text(await tools.synchronous_subagent_fixture({ wave: 1 }));" } });

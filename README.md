@@ -58,7 +58,7 @@ The full toolkit includes all seven packages below. If you prefer a smaller setu
 | Package & guide | What it does | Standalone install |
 |---|---|---|
 | [Goal](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/README.md) | Set criteria with `/goal <task>`. Standard checks use fresh copies and get independent review. The next interview clears the completion badge; `/goal status` still shows the result and log paths. `/goal resume` continues a paused or stopped run. | `pi install npm:@maxiaochao/pi-goal` |
-| [Background Tasks](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/background-tasks/README.md) | Run a build or test in the background. Open the job list with `Alt+J`. | `pi install npm:@maxiaochao/pi-background-tasks` |
+| [Background Tasks](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/background-tasks/README.md) | Unified `bash` with `run_in_background`, seamless 120s/`Alt+G`/steer promotion, up to 4 concurrent shells, and `Alt+J` inspector. | `pi install npm:@maxiaochao/pi-background-tasks` |
 | [Herdr Subagents](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/README.md) | Run agents in visible serial or parallel panes. Requires Herdr. Use `/herdr-subagents`. | `pi install npm:@maxiaochao/pi-herdr-subagents` |
 | [Worktree](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/worktree/README.md) | Use `/worktree start <name>` to switch branches in an isolated Git worktree. Includes the CLI and skill. | `pi install npm:@maxiaochao/pi-worktree` |
 | [Scheduler](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/scheduler/README.md) | Schedule recurring prompts for this session with `/schedule`. | `pi install npm:@maxiaochao/pi-scheduler` |
@@ -103,7 +103,7 @@ Enter these commands in Pi after installing the corresponding features. The last
 /herdr-subagents agents                    # List available Personas in Herdr
 ```
 
-- **Background shells:** click `1 shell` in the bottom footer or press `Alt+J` to inspect output and stop jobs (`x` to cancel).
+- **Background shells:** press `Alt+G` to move a running foreground `bash` command to the background without killing it; click `1 shell` in the bottom footer or press `Alt+J` to inspect output and stop jobs (`x` to cancel).
 - **Codex editing:** switch to a Codex model (`gpt-5.6-*`) and watch the bottom-left footer change from `editor: edit` to `editor: apply_patch`.
 
 ## Guides

@@ -23,34 +23,45 @@ export default function (pi: ExtensionAPI) {
 				const tools = getCurrentTools(context.messages);
 				record({ event: "request", lastRole: last?.role, text: text.slice(0, 2000), tools: tools.map((tool) => tool.name),
 					backgroundDescription: tools.find((tool) => tool.name === "background_task")?.description,
-					backgroundCommandDescription: tools.find((tool) => tool.name === "background_task")?.parameters?.properties?.command?.description });
+					bashDescription: tools.find((tool) => tool.name === "bash")?.description,
+					bashRunInBackgroundDescription: tools.find((tool) => tool.name === "bash")?.parameters?.properties?.run_in_background?.description });
 				const calls: { name: string; arguments: any }[] = [];
-				const call = (args: any) => calls.push({ name: "background_task", arguments: args });
+				const startBg = (args: any) => calls.push({ name: "bash", arguments: { ...args, run_in_background: true } });
+				const manageBg = (args: any) => calls.push({ name: "background_task", arguments: args });
 				if (last?.role !== "toolResult") {
 					if (text.includes("Start two background demo jobs")) {
-						call({ action: "start", command: "set -e\nexport BG_DEMO=1\nexport CI=1\npython3 demo-job.py build", description: "Build progress", timeout: 120 });
-						call({ action: "start", command: "set -e\nexport BG_DEMO=1\nexport CI=1\npython3 demo-job.py tests", description: "Test suite", timeout: 120 });
+						startBg({ command: "set -e\nexport BG_DEMO=1\nexport CI=1\npython3 demo-job.py build", description: "Build progress", timeout: 120 });
+						startBg({ command: "set -e\nexport BG_DEMO=1\nexport CI=1\npython3 demo-job.py tests", description: "Test suite", timeout: 120 });
 					} else if (text.includes("Start one background demo job")) {
-						call({ action: "start", command: "set -e\nexport BG_DEMO=1\nexport CI=1\npython3 demo-job.py build", description: "Build progress", timeout: 120 });
+						startBg({ command: "set -e\nexport BG_DEMO=1\nexport CI=1\npython3 demo-job.py build", description: "Build progress", timeout: 120 });
 					} else if (text.includes("Start the second background demo job")) {
-						call({ action: "start", command: "set -e\nexport BG_DEMO=1\nexport CI=1\npython3 demo-job.py tests", description: "Test suite", timeout: 120 });
+						startBg({ command: "set -e\nexport BG_DEMO=1\nexport CI=1\npython3 demo-job.py tests", description: "Test suite", timeout: 120 });
 					} else if (text.includes("SMOKE_START")) {
-						call({ action: "start", command: "sleep 9; printf 'BUILD SUCCESSFUL\\n'", description: "Release build", timeout: 30 });
-						call({ action: "start", command: "sleep 300", description: "Cancel this task", timeout: 300 });
-						call({ action: "start", command: "printf third" });
+						startBg({ command: "sleep 9; printf 'BUILD SUCCESSFUL\\n'", description: "Release build", timeout: 30 });
+						startBg({ command: "sleep 300", description: "Cancel this task", timeout: 300 });
+						startBg({ command: "sleep 300", description: "Slot three", timeout: 300 });
+						startBg({ command: "sleep 300", description: "Slot four", timeout: 300 });
+						startBg({ command: "printf fifth", description: "Slot five" });
 					} else if (text.includes("SMOKE_CANCEL")) {
-						call({ action: "cancel", id: tasks.get("Cancel this task").id });
+						for (const label of ["Cancel this task", "Slot three", "Slot four"]) {
+							const item = tasks.get(label);
+							if (item) manageBg({ action: "cancel", id: item.id });
+						}
 					} else if (text.includes("SMOKE_OUTPUT")) {
-						call({ action: "output", id: tasks.get("Release build").id });
+						manageBg({ action: "output", id: tasks.get("Release build").id });
 					} else if (text.includes("SMOKE_LONG")) {
-						call({ action: "start", command: "echo $$ > shell.pid; sleep 300 & echo $! > child.pid; wait", description: "Lifecycle cleanup check", timeout: 300 });
+						startBg({ command: "echo $$ > shell.pid; sleep 300 & echo $! > child.pid; wait", description: "Lifecycle cleanup check", timeout: 300 });
+					} else if (text.includes("SMOKE_PROMOTE")) {
+						calls.push({ name: "bash", arguments: { command: "printf 'PROMOTE_BEFORE\\n'; echo $$ > promote.pid; while [ ! -f promote.release ]; do sleep 0.05; done; printf 'PROMOTE_AFTER\\n'", description: "Manual Alt+G promote" } });
 					} else if (text.includes("SMOKE_GUIDANCE")) {
-						call({ action: "start", command: "sleep 300", description: "Guidance check", timeout: 300 });
+						startBg({ command: "sleep 300", description: "Guidance check", timeout: 300 });
 					} else if (text.includes("SMOKE_EXPOSURE")) {
 						calls.push({ name: "codemode", arguments: { code: `
 text({ discovered: ALL_TOOLS.some(t => t.name === "background_task"), available: "background_task" in tools });
-try { await tools.background_task({ action: "start", command: "touch should-not-exist" }); text("UNEXPECTED_SUCCESS"); }
-catch { text("BACKGROUND_CALL_BLOCKED"); }` } });
+try { await tools.background_task({ action: "list" }); text("UNEXPECTED_SUCCESS"); }
+catch { text("BACKGROUND_CALL_BLOCKED"); }
+try { await tools.bash({ command: "touch should-not-exist", run_in_background: true }); text("UNEXPECTED_BASH_BG"); }
+catch { text("BASH_BG_BLOCKED"); }` } });
 					}
 				}
 				const message: any = { role: "assistant", api: model.api, provider: model.provider, model: model.id, timestamp: Date.now(), content: [], stopReason: calls.length ? "toolUse" : "stop",
@@ -85,7 +96,7 @@ catch { text("BACKGROUND_CALL_BLOCKED"); }` } });
 	pi.on("agent_settled", () => record({ event: "settled" }));
 	pi.on("tool_execution_end", (event) => {
 		const data = event.result.structuredContent as any;
-		if (event.toolName === "background_task" && data?.action === "start" && data.task) tasks.set(data.task.description, data.task);
+		if (event.toolName === "bash" && data?.background_task_id && data.task) tasks.set(data.task.description, data.task);
 		record({ event: "tool_end", name: event.toolName, isError: event.isError, result: event.result });
 	});
 	pi.on("context", (_event, ctx) => {

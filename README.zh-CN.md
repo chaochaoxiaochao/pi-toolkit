@@ -58,7 +58,7 @@ pi install npm:@maxiaochao/pi-toolkit
 | 功能与文档 | 用途与入口 | 单独安装命令 |
 |---|---|---|
 | [Goal](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/README.zh-CN.md) | 用 `/goal <任务>` 明确验收标准。标准检查使用全新副本并交给独立评审。新目标访谈会清除页脚的完成标记；仍可用 `/goal status` 查看结果和日志路径。暂停或停止后可用 `/goal resume` 继续。 | `pi install npm:@maxiaochao/pi-goal` |
-| [Background Tasks](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/background-tasks/README.zh-CN.md) | 让构建或测试在后台运行，按 `Alt+J` 查看输出或停止任务。 | `pi install npm:@maxiaochao/pi-background-tasks` |
+| [Background Tasks](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/background-tasks/README.zh-CN.md) | 统一 `bash` 入口（`run_in_background` + 120s/`Alt+G`/插话无损转后台），最多 4 并发，按 `Alt+J` 查看输出或停止任务。 | `pi install npm:@maxiaochao/pi-background-tasks` |
 | [Herdr Subagents](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/README.zh-CN.md) | 在 Herdr 分屏中串行或并行运行子 Agent。需安装 Herdr，入口为 `/herdr-subagents`。 | `pi install npm:@maxiaochao/pi-herdr-subagents` |
 | [Worktree](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/worktree/README.zh-CN.md) | 用 `/worktree start <名称>` 切到独立 Git 工作树，保留会话上下文。含 CLI 和技能。 | `pi install npm:@maxiaochao/pi-worktree` |
 | [Scheduler](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/scheduler/README.zh-CN.md) | 用 `/schedule` 在当前会话中定时重复提醒，退出后清除。 | `pi install npm:@maxiaochao/pi-scheduler` |
@@ -103,7 +103,7 @@ pi update npm:@maxiaochao/pi-goal
 /herdr-subagents agents                    # 查看 Herdr 中可用的 Persona
 ```
 
-- **后台 Shell：** 点击最底栏 `1 shell` 计数或按 `Alt+J` 打开面板查看实时输出与日志（按 `x` 终止任务）。
+- **后台 Shell：** 长命令运行中按 `Alt+G` 无损转入后台；点击最底栏 `1 shell` 计数或按 `Alt+J` 打开面板查看实时输出与日志（按 `x` 终止任务）。
 - **Codex 编辑路由：** 切换到 Codex 模型（`gpt-5.6-*`）时，左下角状态自动由 `editor: edit` 切为 `editor: apply_patch`。
 
 ## 详细文档

@@ -47,8 +47,8 @@ for (const timing of ["before interrupt", "after interrupt", "after active compa
 						} else if (requests.length <= warmupRequests) {
 							message.stopReason = "stop";
 							message.content.push({ type: "text", text: "WARMUP_ACK" });
-						} else if (requests.length === warmupRequests + 1) message.content.push({ type: "toolCall", id: "start-job", name: "background_task", arguments: {
-							action: "start", command: "while [ ! -f release ]; do sleep 0.01; done; printf 'late shell result\\n'; printf done > exited; exit 7", description: "Interrupted shell fixture", timeout: 10,
+						} else if (requests.length === warmupRequests + 1) message.content.push({ type: "toolCall", id: "start-job", name: "bash", arguments: {
+							run_in_background: true, command: "while [ ! -f release ]; do sleep 0.01; done; printf 'late shell result\\n'; printf done > exited; exit 7", description: "Interrupted shell fixture", timeout: 10,
 						} });
 						else if (requests.length === warmupRequests + 2) message.content.push({ type: "toolCall", id: "hold-turn", name: "interrupt_fixture", arguments: {} });
 						else if (requests.length === warmupRequests + 3) message.content.push({ type: "toolCall", id: "read-result", name: "background_task", arguments: { action: "output", id: task.id } });
@@ -81,14 +81,14 @@ for (const timing of ["before interrupt", "after interrupt", "after active compa
 				}],
 			});
 			await resourceLoader.reload();
-			const created = await createAgentSession({ cwd: directory, agentDir: directory, modelRuntime, model: modelRuntime.getModel("bg-interrupt", "deterministic"), thinkingLevel: "off", resourceLoader, settingsManager, sessionManager: SessionManager.inMemory(directory), tools: ["background_task", "interrupt_fixture"] });
+			const created = await createAgentSession({ cwd: directory, agentDir: directory, modelRuntime, model: modelRuntime.getModel("bg-interrupt", "deterministic"), thinkingLevel: "off", resourceLoader, settingsManager, sessionManager: SessionManager.inMemory(directory), tools: ["bash", "background_task", "interrupt_fixture"] });
 			session = created.session;
 			assert.deepEqual(created.extensionsResult.errors, []);
 			session.extensionRunner.onError((error) => errors.push(error));
 			session.subscribe((event) => {
-				if (event.type !== "tool_execution_end" || event.toolName !== "background_task") return;
-				if (event.result.structuredContent.action === "start") task = event.result.structuredContent.task;
-				else if (event.result.structuredContent.action === "output") output = event.result.structuredContent;
+				if (event.type !== "tool_execution_end") return;
+				if (event.toolName === "bash" && event.result.structuredContent?.task) task = event.result.structuredContent.task;
+				else if (event.toolName === "background_task" && event.result.structuredContent?.action === "output") output = event.result.structuredContent;
 			});
 			await session.bindExtensions({});
 			// Native compaction needs an earlier completed turn; do not depend

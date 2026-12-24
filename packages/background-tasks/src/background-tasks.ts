@@ -39,6 +39,19 @@ export interface TaskSnapshot {
 	exit_code?: number;
 	reason?: string;
 }
+export const MAX_RUNNING_TASKS = 4;
+export interface AdoptedExecution {
+	command: string;
+	description?: string;
+	cwd: string;
+	startedAt: number;
+	timeout?: number;
+	captureLost?: boolean;
+	drainInitialData: (sink: (data: Buffer) => void) => void;
+	attachData: (sink: (data: Buffer) => void) => void;
+	abort: (reason: string) => void;
+	completion: Promise<{ exitCode: number | null }>;
+}
 export interface StartParams {
 	command: string;
 	description?: string;
@@ -124,32 +137,87 @@ export class BackgroundTasks {
 		try {
 			if (!statSync(cwd).isDirectory()) throw new Error("not a directory");
 		} catch (error) { throw new Error(`Invalid working directory: ${errorText(error)}`); }
-		if (this.running() >= 2) throw new Error("At most two background tasks may be running; cancel one or wait for completion");
+		if (this.running() >= MAX_RUNNING_TASKS) throw new Error(`At most ${MAX_RUNNING_TASKS} background tasks may be running; cancel one or wait for completion`);
 		if (this.bytes >= this.sessionBytes) throw new Error("Session log budget exhausted; start a new session to reset it");
+		return this.acceptTask({
+			command: params.command,
+			description: params.description,
+			cwd,
+			startedAt: this.clock.now(),
+			timeout,
+			execute: (task, context) => this.run(task, params.command, context),
+		});
+	}
+
+	/** Whether a new background task can be accepted right now without throwing on slot/budget limits. */
+	canAccept(): boolean {
+		return !this.closed && this.running() < MAX_RUNNING_TASKS && this.bytes < this.sessionBytes;
+	}
+
+	/**
+	 * Adopt an already-running foreground shell process seamlessly without killing it or losing output.
+	 * Initial buffered bytes are drained synchronously and live output is attached before returning.
+	 */
+	adopt(execution: AdoptedExecution): TaskSnapshot {
+		if (this.closed) throw new Error("Background tasks session is closed");
+		if (typeof execution.command !== "string" || !execution.command.trim()) throw new Error("adopt requires a non-empty command");
+		const elapsedSeconds = Math.max(0, Math.ceil((this.clock.now() - execution.startedAt) / 1000));
+		const defaultTimeout = Math.min(7200, Math.max(1800, elapsedSeconds + 600));
+		const timeout = execution.timeout === undefined ? defaultTimeout : execution.timeout;
+		if (!Number.isInteger(timeout) || timeout < 1 || timeout > 7200) throw new Error("timeout must be an integer from 1 to 7200 seconds (default 1800)");
+		if (execution.description !== undefined && typeof execution.description !== "string") throw new Error("description must be a string");
+		if (this.running() >= MAX_RUNNING_TASKS) throw new Error(`At most ${MAX_RUNNING_TASKS} background tasks may be running; cancel one or wait for completion`);
+		if (this.bytes >= this.sessionBytes) throw new Error("Session log budget exhausted; start a new session to reset it");
+		return this.acceptTask({
+			command: execution.command,
+			description: execution.description,
+			cwd: execution.cwd,
+			startedAt: execution.startedAt,
+			timeout,
+			captureLost: execution.captureLost,
+			onAccepted: (task) => {
+				execution.drainInitialData((data) => this.append(task, data));
+				execution.attachData((data) => this.append(task, data));
+			},
+			execute: (task, context) => this.runAdopted(task, execution, context),
+		});
+	}
+
+	private acceptTask(options: {
+		command: string;
+		description?: string;
+		cwd: string;
+		startedAt: number;
+		timeout: number;
+		captureLost?: boolean;
+		onAccepted?: (task: Task) => void;
+		execute: (task: Task, context: JobRunContext<unknown>) => Promise<JobRunResult<TaskSnapshot>>;
+	}): TaskSnapshot {
 		this.directory ??= mkdtempSync(join(this.logRoot, "pi-background-tasks-"));
 		let id: string;
 		do { id = `bg-${randomUUID().replace(/-/g, "").slice(0, 12)}`; } while (this.tasks.has(id));
 		const log = new TaskLog(join(this.directory, `${id}.log`), this.logWrite);
+		const now = this.clock.now();
 		const task: Task = {
-			command: params.command,
+			command: options.command,
 			data: {
-				id, status: "running", description: summary(params.description || params.command.split("\n", 1)[0]), cwd,
-				started_at: this.clock.now(), timeout, elapsed_seconds: 0, log_path: log.path,
+				id, status: "running", description: summary(options.description || options.command.split("\n", 1)[0]), cwd: options.cwd,
+				started_at: options.startedAt, timeout: options.timeout, elapsed_seconds: Math.max(0, (now - options.startedAt) / 1000), log_path: log.path,
 				bytes: 0, capture_complete: false,
 			},
-			log, done: Promise.resolve(), captureLost: false, lastOutputAt: this.clock.now(),
+			log, done: Promise.resolve(), captureLost: Boolean(options.captureLost), lastOutputAt: now,
 		};
 		// This path is synchronous: reserve the slot before any execution can await.
 		this.tasks.set(id, task);
-		task.timer = this.clock.setTimeout(() => this.stop(task, "timed_out", `Runtime limit of ${timeout} seconds reached`), timeout * 1000);
-		const accepted = this.snapshot(task);
+		const remainingMs = Math.max(1, options.startedAt + options.timeout * 1000 - now);
+		task.timer = this.clock.setTimeout(() => this.stop(task, "timed_out", `Runtime limit of ${options.timeout} seconds reached`), remainingMs);
 		let handle: JobHandle<TaskSnapshot>;
 		try {
 			handle = this.runtime.start<TaskSnapshot>({
 				id,
 				kind: "shell",
 				label: task.data.description || "shell task",
-				run: (context) => this.run(task, params.command, context),
+				run: (context) => options.execute(task, context),
 				completion: (job) => {
 					if (this.closed) return undefined;
 					if (!job.result) throw new Error(`Shell job '${job.id}' settled without a result`);
@@ -168,6 +236,8 @@ export class BackgroundTasks {
 			throw error;
 		}
 		task.done = handle.settled.then(() => undefined);
+		options.onAccepted?.(task);
+		const accepted = this.snapshot(task);
 		this.changed();
 		return accepted;
 	}
@@ -232,11 +302,26 @@ export class BackgroundTasks {
 	}
 
 	private async run(task: Task, command: string, context: JobRunContext<unknown>): Promise<JobRunResult<TaskSnapshot>> {
+		return this.settleTask(task, context, () => this.operations.exec(command, task.data.cwd, {
+			signal: context.signal,
+			onData: (data) => this.append(task, data),
+		}));
+	}
+
+	private async runAdopted(task: Task, execution: AdoptedExecution, context: JobRunContext<unknown>): Promise<JobRunResult<TaskSnapshot>> {
+		const onAbort = () => execution.abort(errorText(context.signal.reason ?? "Cancelled"));
+		if (context.signal.aborted) onAbort();
+		else context.signal.addEventListener("abort", onAbort, { once: true });
 		try {
-			const { exitCode } = await this.operations.exec(command, task.data.cwd, {
-				signal: context.signal,
-				onData: (data) => this.append(task, data),
-			});
+			return await this.settleTask(task, context, () => execution.completion);
+		} finally {
+			context.signal.removeEventListener("abort", onAbort);
+		}
+	}
+
+	private async settleTask(task: Task, context: JobRunContext<unknown>, runExec: () => Promise<{ exitCode: number | null }>): Promise<JobRunResult<TaskSnapshot>> {
+		try {
+			const { exitCode } = await runExec();
 			if (exitCode !== null) task.data.exit_code = exitCode;
 			if (!task.stop && exitCode !== 0) this.markStopped(task, "failed", `Command exited with ${exitCode === null ? "no exit code" : `code ${exitCode}`}`);
 		} catch (error) {

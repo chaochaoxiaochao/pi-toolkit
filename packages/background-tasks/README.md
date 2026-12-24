@@ -7,9 +7,9 @@
 [![Bundled](https://img.shields.io/badge/pi--toolkit-included-purple)](https://github.com/chaochaoxiaochao/pi-toolkit#standalone-packages)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/background-tasks/package.json)
 
-Run non-blocking local shells inside Pi with a clickable footer counter, `Alt+J` inspector, live output tail, process-tree cleanup, and idle prompt-cache warming.
+Run non-blocking local shells inside Pi with unified `bash` (`run_in_background` + seamless 120s/`Alt+G`/steer promotion), a clickable footer counter, `Alt+J` inspector, live output tail, process-tree cleanup, and idle prompt-cache warming.
 
-**Why:** Match Claude Code CLI's background shell experience end to end—from footer TUI inspection (count, list, details, one-key stop) to execution semantics (native Bash output parity, bounded logs, and clean process-tree teardown).
+**Why:** Match Claude Code CLI's background shell experience end to end—from single-entry `bash` execution and lossless foreground-to-background handoff to footer TUI inspection (count, list, details, one-key stop), bounded logs, and clean process-tree teardown.
 
 ![Real Pi shell details with aligned Status, Runtime, and Command](docs/screenshot.png)
 
@@ -36,7 +36,7 @@ pi update npm:@maxiaochao/pi-background-tasks
 
 ## Quick start
 
-Ask Pi: “Run `npm test` as a background task. Tell me the exit code when it finishes.” Press `Alt+J` to inspect it.
+Ask Pi: “Run `npm test` in the background and tell me the exit code when it finishes.” Press `Alt+G` to move a running foreground `bash` command to the background, or `Alt+J` to inspect active and completed shells.
 
 [Usage & troubleshooting](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/background-tasks/docs/usage.md)
 
