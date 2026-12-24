@@ -1,3 +1,7 @@
+## 2026-12-24 - v0.20.0
+
+- background-tasks v0.7.0: align bash with Claude Code background shell model, add lossless foreground promotion, remove start/wait, and raise concurrency to 4
+
 ## 2026-12-23 - v0.19.10
 
 - background-tasks v0.6.3: default wait/cancel to sole running task, return task list on unknown/ambiguous ID, and fix unhandled rejection on unknown wait ID

@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2026-12-24 - v0.7.0
 
+- align bash with Claude Code background shell model, add lossless foreground promotion, remove start/wait, and raise concurrency to 4
 - Align with Claude Code's shell/background model: wrap native `bash` with `run_in_background` and `description`, add lossless foreground-to-background promotion (120s auto-background, `Alt+G` shortcut, 5s `steer` promotion), remove `background_task` `start`/`wait`, raise concurrency limit from 2 to 4, and keep Codemode/print/read-only sessions strictly native and synchronous.
 
 ## 2026-12-23 - v0.6.3
