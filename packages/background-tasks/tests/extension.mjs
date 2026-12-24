@@ -550,6 +550,7 @@ test("registration wraps bash natively, streamlines background_task, and starts 
 		}
 		assert.deepEqual(h.bash.outputSchema, nativeBash.outputSchema, "bash outputSchema must stay identical to native bashOutputSchema");
 		assert.equal(h.bash.defaultActive, false, "bash override must not force-enable bash in read-only sessions");
+		assert.equal(h.bash.executionMode, "sequential", "bash must serialize same-turn batches to avoid write/edit + bash races");
 		assert.ok("run_in_background" in h.bash.parameters.properties);
 		assert.ok("description" in h.bash.parameters.properties);
 		assert.match(h.bash.parameters.properties.run_in_background.description, /Stdout\/stderr are saved to a unique per-task log; its path is reported on completion\./);

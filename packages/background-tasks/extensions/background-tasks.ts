@@ -600,6 +600,7 @@ export default function (pi: ExtensionAPI, dependencies: {
 		name: "bash",
 		label: "bash",
 		defaultActive: false,
+		executionMode: "sequential",
 		description: `Execute a bash command in the current working directory. Returns stdout and stderr (truncated to last 2000 lines or 50KB; full output saved to a temp file when truncated). Run short commands or commands whose result you need immediately in the foreground (explicit timeout up to ${FOREGROUND_MAX_TIMEOUT_SECONDS}s; in interactive sessions, commands without an explicit timeout move to the background automatically after 120s). Set run_in_background: true only for commands expected to take over 2 minutes, one-shot condition waits (such as an until loop), or when you have independent work to do meanwhile (no trailing & needed; up to ${MAX_RUNNING_TASKS} concurrent background tasks; default timeout 1800s, max 7200s). Background tasks and logs are session-scoped and do not survive reload or exit.`,
 		promptSnippet: "Execute bash commands (foreground or background)",
 		promptGuidelines: bashGuidelines,

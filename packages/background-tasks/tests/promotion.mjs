@@ -425,6 +425,72 @@ text(JSON.stringify({ exit_code: syncRes.exit_code, output: syncRes.output, hasW
 	}
 });
 
+test("real Pi runs same-turn write + bash strictly in order without racing", { timeout: 20000 }, async () => {
+	const directory = mkdtempSync(join(tmpdir(), "pi-bg-sequential-"));
+	const order = [], bashResults = [], errors = [];
+	let session;
+	try {
+		let turn = 0;
+		const modelRuntime = await makeModelRuntime(directory, "bg-sequential", (model) => {
+			turn++;
+			const stream = createAssistantMessageEventStream();
+			queueMicrotask(() => {
+				const message = turn === 1
+					? makeMessage(model, "toolUse", [
+						{ type: "toolCall", id: "write-script", name: "write", arguments: { path: "td.sh", content: "#!/bin/sh\necho WRITTEN_OK\n" } },
+						{ type: "toolCall", id: "run-script", name: "bash", arguments: { command: "sh td.sh" } },
+					])
+					: makeMessage(model, "stop", [{ type: "text", text: "SEQUENTIAL_OK" }]);
+				stream.push({ type: "start", partial: message });
+				stream.push({ type: "done", reason: message.stopReason, message });
+			});
+			return stream;
+		});
+		const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false }, cacheWarming: "off" });
+		const resourceLoader = new DefaultResourceLoader({
+			cwd: directory, agentDir: directory, settingsManager,
+			noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
+			extensionFactories: [register],
+		});
+		await resourceLoader.reload();
+		const created = await createAgentSession({
+			cwd: directory, agentDir: directory, modelRuntime,
+			model: modelRuntime.getModel("bg-sequential", "deterministic"),
+			thinkingLevel: "off", resourceLoader, settingsManager,
+			sessionManager: SessionManager.inMemory(directory),
+		});
+		session = created.session;
+		assert.deepEqual(created.extensionsResult.errors, []);
+		session.extensionRunner.onError((error) => errors.push(error));
+		session.subscribe((event) => {
+			if (event.type === "tool_execution_start" || event.type === "tool_execution_end") {
+				order.push(`${event.type}:${event.toolName}`);
+			}
+			if (event.type === "tool_execution_end" && event.toolName === "bash") bashResults.push(event.result);
+		});
+		await session.bindExtensions({ mode: "tui" });
+
+		await session.prompt("Write td.sh and run it in the same turn.");
+		assert.deepEqual(order, [
+			"tool_execution_start:write",
+			"tool_execution_end:write",
+			"tool_execution_start:bash",
+			"tool_execution_end:bash",
+		], "bash must wait for write to finish before starting");
+		assert.equal(bashResults.length, 1);
+		assert.equal(bashResults[0].structuredContent.exit_code, 0);
+		assert.equal(bashResults[0].structuredContent.output, "WRITTEN_OK\n");
+		assert.deepEqual(errors, []);
+	} finally {
+		if (session) {
+			await session.abort();
+			await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+			session.dispose();
+		}
+		rmSync(directory, { recursive: true, force: true });
+	}
+});
+
 test("overriding bash with defaultActive: false does not re-enable bash in read-only sessions", { timeout: 20000 }, async () => {
 	const directory = mkdtempSync(join(tmpdir(), "pi-bg-readonly-"));
 	let session;
