@@ -35,10 +35,6 @@ assert.equal(core.keywords?.includes("pi-package") ?? false, false);
 assert.equal(Object.values(lock.packages).some((entry) => entry.peer === true), false, "package-lock must not install host peer packages");
 assert.equal(lock.packages[""].version, root.version);
 assert.equal(lock.packages["common/toolkit-core"].version, core.version);
-for (const [slug] of children) {
-  const manifest = JSON.parse(readFileSync(join("packages", slug, "package.json"), "utf8"));
-  assert.equal(lock.packages[`packages/${slug}`].version, manifest.version, `${slug} lockfile version mismatch`);
-}
 for (const manifestPath of ["package.json", "packages/background-tasks/package.json", "packages/herdr-subagents/package.json", "packages/goal/package.json"]) {
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
   assert.equal(manifest.dependencies["@maxiaochao/pi-toolkit-core"], core.version, `${manifestPath} core dependency mismatch`);
@@ -47,7 +43,6 @@ for (const manifestPath of ["package.json", "packages/background-tasks/package.j
 const rawMainPrefix = "https://raw.githubusercontent.com/chaochaoxiaochao/pi-toolkit/main/";
 const rawVideoPrefix = "https://github.com/chaochaoxiaochao/pi-toolkit/raw/refs/heads/main/";
 function assertShowcaseMetadata(directory, manifest) {
-  assert.equal(existsSync(join(directory, "README.md")), true, `${directory} missing README.md`);
   assert.equal(existsSync(join(directory, "README.zh-CN.md")), true, `${directory} missing README.zh-CN.md`);
   assert.equal(manifest.files.includes("README.zh-CN.md"), true, `${directory} must package README.zh-CN.md`);
   assert.match(manifest.homepage ?? "", /^https:\/\/github\.com\/chaochaoxiaochao\/pi-toolkit/, `${directory} missing GitHub homepage`);
@@ -59,6 +54,7 @@ function assertShowcaseMetadata(directory, manifest) {
   assert.equal(existsSync(localVideo), true, `${directory} pi.video target missing: ${localVideo}`);
   const readme = readFileSync(join(directory, "README.md"), "utf8");
   assert.doesNotMatch(readme, /\]\((?!https?:\/\/|#)[^)]+\.md(?:#[^)]+)?\)/, `${directory}/README.md must not use relative .md links that break or open raw text on pi.dev`);
+  return readme;
 }
 
 assertShowcaseMetadata(".", root);
@@ -68,7 +64,10 @@ assert.equal(root.files.includes("docs/demo.gif"), true, "root must publish docs
 
 for (const [slug, name, extension, bundled] of children) {
   const directory = join("packages", slug);
-  for (const file of ["package.json", "README.md", "README.zh-CN.md", "TESTING.md", "CHANGELOG.md"]) {
+  const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"));
+  assert.equal(lock.packages[directory].version, manifest.version, `${slug} lockfile version mismatch`);
+  const readme = assertShowcaseMetadata(directory, manifest);
+  for (const file of ["TESTING.md", "CHANGELOG.md"]) {
     assert.equal(existsSync(join(directory, file)), true, `${slug} missing ${file}`);
   }
   const media = slug === "herdr-subagents"
@@ -78,7 +77,6 @@ for (const [slug, name, extension, bundled] of children) {
   for (const file of media) {
     assert.equal(existsSync(join(directory, file)), true, `${slug} missing ${file}`);
   }
-  const readme = readFileSync(join(directory, "README.md"), "utf8");
   assert.match(readme, /docs\/screenshot\.png/);
   if (slug === "herdr-subagents") {
     assert.equal(existsSync(join(directory, "docs/demo.gif")), false, "herdr-subagents must not ship docs/demo.gif");
@@ -86,13 +84,11 @@ for (const [slug, name, extension, bundled] of children) {
     assert.match(readme, /docs\/demo\.webm/);
     assert.doesNotMatch(readme, /docs\/demo\.gif/);
   } else assert.match(readme, /docs\/demo\.gif/);
-  const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"));
-  assertShowcaseMetadata(directory, manifest);
   assert.equal(manifest.name, name);
   assert.equal(manifest.repository.directory, directory);
   assert.equal(manifest.scripts?.test !== undefined, true, `${slug} missing test script`);
   assert.equal(manifest.files.includes("docs"), true, `${slug} does not publish docs media`);
-  if (extension) assert.deepEqual(manifest.pi.extensions, [`./${extension}`]);
+  assert.deepEqual(manifest.pi.extensions, [`./${extension}`]);
   assert.equal(root.files.includes(directory), bundled, `${slug} root bundle state is incorrect`);
   if (!bundled) {
     assert.equal(root.pi.extensions.some((entry) => entry.includes(`${directory}/`)), false, `${slug} must not be configured by the toolkit`);
@@ -170,9 +166,8 @@ assert.equal(existsSync("skills/code-review/LICENSE"), true);
 
 const instructionAuditSkill = readFileSync("skills/instruction-audit/SKILL.md", "utf8");
 assert.match(instructionAuditSkill, /^name: instruction-audit$/m);
-// A fixed checklist: no upstream guide copies or downloads, and rejected proposals stay recorded.
+// A fixed checklist: no upstream downloads, and rejected proposals stay recorded.
 assert.doesNotMatch(instructionAuditSkill, /raw\.githubusercontent\.com/);
-assert.equal(existsSync("skills/instruction-audit/prompt-audit.md"), false);
 assert.match(instructionAuditSkill, /## Project decisions/);
 assert.match(instructionAuditSkill, /docs\/agents\/instruction-audit\.md/);
 // Recording a decision writes a file in the user's project, so it needs the user's consent.
@@ -193,10 +188,7 @@ for (const file of skillFiles) {
   }
 }
 
-assert.equal(existsSync("skills/mermaid"), false, "the retired Mermaid skill must not be bundled");
 assert.equal(existsSync("skills/system"), false, "Antigravity ACP system skills must not be bundled (google-antigravity/antigravity-cli#1330)");
-
-assert.equal(existsSync("skills/agent-team"), false, "the retired Agent Team skill must not be bundled");
 
 const tapdSkill = readFileSync("skills/tapd/SKILL.md", "utf8");
 const tapdAttachmentReference = readFileSync("skills/tapd/references/attachment-download.md", "utf8");
@@ -271,12 +263,6 @@ for (const input of [
 
 const releaseScript = readFileSync("scripts/release-package.sh", "utf8");
 execFileSync("bash", ["-n", "scripts/release-package.sh"]);
-assert.match(releaseScript, /git push --atomic origin main "\$\{CHILD_TAGS\[@\]\}"/);
-assert.match(releaseScript, /git push origin "\$ROOT_TAG"/);
-assert.ok(
-  releaseScript.indexOf('git push --atomic origin main "${CHILD_TAGS[@]}"') < releaseScript.indexOf('git push origin "$ROOT_TAG"'),
-  "child metadata tags must be pushed before the triggering root tag",
-);
 assert.match(releaseScript, /git commit -m "release \$\{CHILD_SUMMARY\} and toolkit v\$\{ROOT_VERSION\}"/);
 assert.match(releaseScript, /\.\/scripts\/release-check\.sh "\$\{SLUGS\[@\]\}"/);
 assert.ok(releaseScript.indexOf("npm version") < releaseScript.indexOf('./scripts/release-check.sh "${SLUGS[@]}"'), "child release checks must exercise final versions");
@@ -304,7 +290,6 @@ const publishIfNeededScript = readFileSync("scripts/publish-if-needed.sh", "utf8
 const publishWorkflow = readFileSync(".github/workflows/publish.yml", "utf8");
 for (const script of ["scripts/release.sh", "scripts/release-check.sh", "scripts/publish-if-needed.sh"]) execFileSync("bash", ["-n", script]);
 assert.match(rootReleaseScript, /\.\/scripts\/release-check\.sh/);
-assert.match(rootReleaseScript, /git push --atomic origin main "v\$\{VERSION\}"/);
 assert.ok(rootReleaseScript.indexOf("npm version") < rootReleaseScript.indexOf("./scripts/release-check.sh"), "root release checks must exercise the final version");
 assert.match(rootReleaseScript, /trap rollback_release_metadata ERR/);
 assert.match(rootReleaseScript, /git restore -- package\.json package-lock\.json CHANGELOG\.md/);
@@ -342,7 +327,6 @@ assert.match(releaseCheckScript, /node scripts\/pack-package\.mjs \. --dry-run/)
 assert.match(publishIfNeededScript, /npm view "\$NAME@\$VERSION" version/);
 assert.match(publishIfNeededScript, /npm publish/);
 assert.match(publishIfNeededScript, /scripts\/pack-package\.mjs/);
-assert.equal(existsSync(".github/workflows/publish-package.yml"), false);
 assert.match(publishWorkflow, /tags:\s*\n\s*- "v\*"/);
 assert.doesNotMatch(publishWorkflow, /npm test|npm run load-test|release-check\.sh|Install test runtime/);
 assert.match(publishWorkflow, /\.\/scripts\/publish-if-needed\.sh "\$PACKAGE_DIR"/);

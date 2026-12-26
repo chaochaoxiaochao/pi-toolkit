@@ -45,7 +45,7 @@ try {
 			const install = join(temporary, `install-${target.name}`);
 			const cache = join(temporary, `cache-${target.name}`);
 			mkdirSync(install);
-			execFileSync("npm", ["init", "-y"], { cwd: install, stdio: "ignore" });
+			writeFileSync(join(install, "package.json"), "{}\n");
 			execFileSync("npm", [
 				"install", "--ignore-scripts", "--offline", "--legacy-peer-deps", join(destination, packed.filename),
 			], { cwd: install, stdio: "ignore", env: { ...process.env, npm_config_cache: cache } });

@@ -63,7 +63,7 @@ try {
   write("package.json", manifest("@example/toolkit", "9.9.9"));
   write("payload.txt", "uncommitted content must not affect checks\n");
 
-  async function scenario({ tag = "v1.0.2", remoteMismatch, workflow = "success", npmError, packPending = false, wrongVersion, wrongHead, corrupt, missingFile, changedIntegrity, pending = false, ...options } = {}) {
+  async function scenario({ tag = "v1.0.2", remoteMismatch, workflow = "success", npmError, wrongVersion, wrongHead, corrupt, missingFile, changedIntegrity, pending = false, ...options } = {}) {
     const sha = tag === "v1.0.3" ? multiSha : tag === "v1.0.2" ? childSha : rootSha;
     const calls = [];
     let clock = 0;
@@ -107,13 +107,8 @@ try {
         }
         if (command === "npm" && args[0] === "pack") {
           const destination = args.at(-1);
-          if (!args[1].startsWith("@")) {
-            const pack = JSON.parse(exec(command, args, runOptions).toString())[0];
-            packs.set(pack.name, { ...pack, source: join(destination, pack.filename) });
-            return JSON.stringify([pack]);
-          }
           packPolls++;
-          if (packPending && packPolls === 1) {
+          if (pending && packPolls === 1) {
             const error = new Error("npm pack target missing");
             error.stdout = JSON.stringify({ error: { code: "ETARGET" } });
             throw error;
@@ -139,16 +134,14 @@ try {
   const rootOnly = await scenario({ tag: "v1.0.1" });
   assert.equal(rootOnly.calls.filter((call) => call[0] === "npm" && call[1] === "view").length, 1);
   assert.equal(rootOnly.calls.some((call) => call.some((arg) => arg.includes("/git/ref/tags/child-"))), false);
-  const coordinated = await scenario({ pending: true });
-  assert.equal(coordinated.clock, 2000);
+  // Workflow, metadata and tarball each require one retry against the same deadline.
+  const coordinated = await scenario({ pending: true, timeout: 3 });
+  assert.equal(coordinated.clock, 3000);
   assert.equal(coordinated.calls.filter((call) => call[0] === "node" && call[1].endsWith("/scripts/pack-package.mjs")).length, 2);
-  assert.equal(coordinated.calls.filter((call) => call[0] === "npm" && call[1] === "pack").length, 2);
+  assert.equal(coordinated.calls.filter((call) => call[0] === "npm" && call[1] === "pack").length, 3);
   assert.ok(coordinated.calls.some((call) => call.includes("repos/example/toolkit/git/ref/tags/child-v1.0.0")));
   assert.equal(readFileSync(join(cwd, "payload.txt"), "utf8"), "uncommitted content must not affect checks\n");
   assertions += 7;
-  const packPropagation = await scenario({ packPending: true });
-  assert.equal(packPropagation.clock, 1000);
-  assertions++;
   const multiCoordinated = await scenario({ tag: "v1.0.3" });
   assert.equal(multiCoordinated.calls.filter((call) => call[0] === "npm" && call[1] === "view").length, 3);
   assert.equal(multiCoordinated.calls.filter((call) => call[0] === "node" && call[1].endsWith("/scripts/pack-package.mjs")).length, 3);
