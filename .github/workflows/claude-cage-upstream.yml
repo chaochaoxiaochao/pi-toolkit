@@ -87,11 +87,17 @@ jobs:
         run: |
           set -o pipefail
           {
+            # The installed guest uses a private HOME. Overlap its fetch and
+            # installation with the host checks, but require both to pass.
+            npm --prefix packages/claude-cage run test:upstream &
+            upstream=$!
+            status=0
             node tests/package-layout.mjs &&
             npm --prefix packages/claude-cage test &&
-            npm --prefix packages/claude-cage run test:upstream &&
             npm --prefix packages/claude-cage run load-test &&
-            node scripts/pack-package.mjs ./packages/claude-cage --dry-run
+            node scripts/pack-package.mjs ./packages/claude-cage --dry-run || status=$?
+            wait "$upstream" || status=$?
+            exit "$status"
           } 2>&1 | tee "$RUNNER_TEMP/checks.log"
       - name: Merge the passing revision
         if: steps.detect.outputs.changed == 'true' && steps.checks.outcome == 'success'

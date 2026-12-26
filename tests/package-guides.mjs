@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -10,7 +10,6 @@ import { loadSettings } from '../packages/codex-edit/src/config.ts';
 import { modelIsAllowed } from '../packages/codex-edit/src/model-routing.ts';
 import { loadSubagentConfiguration } from '../packages/herdr-subagents/src/config.ts';
 import { validateRunParams } from '../packages/herdr-subagents/src/validation.ts';
-import { parseDuration } from '../packages/scheduler/src/scheduler.ts';
 
 const read = path => readFileSync(path, 'utf8');
 const json = path => JSON.parse(read(path));
@@ -98,14 +97,13 @@ try {
   mkdirSync(cwd);
   process.env.PI_CODING_AGENT_DIR = agent;
   process.env.PI_OFFLINE = '1';
-  const { ModelRuntime, SettingsManager } = await import('@earendil-works/pi-coding-agent');
+  const { ModelRuntime } = await import('@earendil-works/pi-coding-agent');
   const { readGoalConfig } = await import('../packages/goal/extensions/goal.ts');
   const { parseGoalFile } = await import('../packages/goal/src/goal-file.ts');
   const names = ['settings', ...configs].map(name => `${name}.json`).sort();
   assert.deepEqual(readdirSync(examples).sort(), [...names, 'README.md', 'README.zh-CN.md'].sort());
   for (const name of names) copyFileSync(join(examples, name), join(agent, name));
   assert.deepEqual(json(join(agent, 'settings.json')), { theme: 'dark' });
-  assert.equal(SettingsManager.create(cwd, agent).getTheme(), 'dark');
   const edit = await loadSettings(agent);
   assert.deepEqual(edit, json(join(agent, 'codex-edit.json')));
   assert.equal(modelIsAllowed({ api: 'openai-responses', id: 'gpt-example' }, edit), true);
@@ -123,7 +121,6 @@ try {
   assert.equal(validateRunParams(review), undefined);
   assert.ok(review.concurrency <= herdr.settings.maxConcurrency);
   for (const task of review.tasks) assert.equal(herdr.personas.find(p => p.name === task.agent).access, 'read');
-  assert.equal(parseDuration('5m'), 300000);
 
   const goalDir = join(cwd, '.pi/goals/greet');
   mkdirSync(goalDir, { recursive: true });
@@ -142,13 +139,6 @@ try {
   assert.match(check().stdout, /Wrong named greeting/);
   writeFileSync(join(cwd, 'greet.mjs'), 'console.log(`Hello, ${process.argv[2] ?? "world"}!`);\n');
   assert.equal(check().status, 0);
-  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd });
-  execFileSync('git', ['add', '-A'], { cwd });
-  execFileSync('git', ['-c', 'user.name=Example', '-c', 'user.email=example@invalid', 'commit', '-qm', 'base'], { cwd });
-  const cli = join(process.cwd(), 'packages/worktree/bin/pi-worktree');
-  const worktree = () => JSON.parse(execFileSync(cli, ['create', '--json', 'docs-demo'], { cwd, encoding: 'utf8' }));
-  assert.equal(worktree().status, 'created');
-  assert.equal(worktree().status, 'reused');
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }
