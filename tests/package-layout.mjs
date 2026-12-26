@@ -19,6 +19,17 @@ const children = [
   ["worktree", "@maxiaochao/pi-worktree", "extensions/worktree.ts", true],
 ];
 
+assert.equal(root.scripts.test, "bash scripts/test.sh");
+const suites = execFileSync("bash", ["-c", `
+  npm() { echo "npm $*"; }
+  node() { echo "node $*"; }
+  source scripts/test.sh
+`], { encoding: "utf8" });
+assert.deepEqual(suites.trim().split("\n").sort(), [
+  "node tests/agy-rules.mjs", "npm run test:root",
+  ...children.map(([slug]) => `npm --prefix packages/${slug} test`),
+].sort());
+
 assert.deepEqual(root.workspaces, ["packages/*", "common/*"]);
 const agentsGuide = readFileSync("AGENTS.md", "utf8");
 for (const [, name] of children) {
@@ -119,7 +130,7 @@ for (const family of ["openai", "anthropic", "google"]) {
 }
 assert.equal(existsSync("extensions/user-message-box/index.ts"), true);
 assert.equal(existsSync("extensions/user-message-box/tests/user-message-box.mjs"), true);
-for (const script of ["test", "test:root", "load-test", "load-test:root"]) {
+for (const script of ["test:root", "load-test", "load-test:root"]) {
   assert.match(root.scripts[script], /extensions\/openai-cache-12h/);
   assert.match(root.scripts[script], /extensions\/provider-instructions/);
 }
@@ -313,7 +324,7 @@ for (const [script, expectedPushes] of [
   }
 }
 assert.equal(root.scripts["release:check"], "node scripts/post-release-check.mjs");
-for (const name of ["test", "test:root"]) assert.match(root.scripts[name], /node tests\/post-release-check\.mjs/);
+assert.match(root.scripts["test:root"], /node tests\/post-release-check\.mjs/);
 assert.match(rootReleaseScript, /release checks changed unexpected file/);
 assert.match(releaseCheckScript, /npm run test:root/);
 assert.match(releaseCheckScript, /npm run load-test:root/);
