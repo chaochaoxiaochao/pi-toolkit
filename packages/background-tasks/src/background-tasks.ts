@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { BashOperations } from "@earendil-works/pi-coding-agent";
 import {
 	SessionJobRuntime,
@@ -41,13 +42,23 @@ export interface TaskSnapshot {
 }
 export const MAX_RUNNING_TASKS = 4;
 
-export function backgroundTimeoutCap(value: string | undefined): number {
-	// Node schedules delays larger than a signed 32-bit millisecond value after just 1 ms.
-	const seconds = Number(value);
-	return Number.isInteger(seconds) && seconds >= 7200 && seconds <= Math.floor(0x7fffffff / 1000) ? seconds : 7200;
+const DEFAULT_TIMEOUT_CAP = 7200;
+
+export function readTimeoutCap(agentDir: string): number {
+	try {
+		const settings = JSON.parse(readFileSync(join(agentDir, "background-tasks.json"), "utf8"));
+		const seconds = settings?.maxTimeout;
+		// Node schedules delays larger than a signed 32-bit millisecond value after just 1 ms.
+		if (Number.isInteger(seconds) && seconds >= DEFAULT_TIMEOUT_CAP && seconds <= Math.floor(0x7fffffff / 1000)) {
+			return seconds;
+		}
+	} catch {
+		// Missing or malformed optional settings should not disable the Bash tool.
+	}
+	return DEFAULT_TIMEOUT_CAP;
 }
 
-export const MAX_BACKGROUND_TIMEOUT_SECONDS = backgroundTimeoutCap(process.env.PI_BACKGROUND_MAX_TIMEOUT_SECONDS);
+export const MAX_BACKGROUND_TIMEOUT_SECONDS = readTimeoutCap(getAgentDir());
 
 function validateTimeout(timeout: number): number {
 	if (!Number.isInteger(timeout) || timeout < 1 || timeout > MAX_BACKGROUND_TIMEOUT_SECONDS) {

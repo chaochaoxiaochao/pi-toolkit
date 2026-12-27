@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Allow users to raise the background timeout cap with `PI_BACKGROUND_MAX_TIMEOUT_SECONDS` (#38).
+- Allow users to raise the background timeout cap with `maxTimeout` in `background-tasks.json` (#38).
 
 ## 2026-12-24 - v0.7.1
 

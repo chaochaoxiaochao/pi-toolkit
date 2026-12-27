@@ -1,17 +1,30 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
 
-// This test file runs in its own process. Configure the cap before loading the extension.
-process.env.PI_BACKGROUND_MAX_TIMEOUT_SECONDS = "14400";
-const { backgroundTimeoutCap } = await import("../src/background-tasks.ts");
+// Isolate the agent directory before loading the extension in this test process.
+const agentDir = mkdtempSync(join(tmpdir(), "pi-bg-settings-"));
+after(() => rmSync(agentDir, { recursive: true, force: true }));
+process.env.PI_CODING_AGENT_DIR = agentDir;
+writeFileSync(join(agentDir, "background-tasks.json"), JSON.stringify({ maxTimeout: 14400 }));
+const { readTimeoutCap } = await import("../src/background-tasks.ts");
 const { default: register } = await import("../extensions/background-tasks.ts");
 const { fixture } = await import("./helpers.mjs");
 
-test("invalid caps and overflowing Node timers fall back to two hours", () => {
-	for (const value of [undefined, "", "0", "7199", "7200.5", "4h", "Infinity", "2147484"]) {
-		assert.equal(backgroundTimeoutCap(value), 7200);
+test("missing, malformed and unsafe settings fall back to two hours", () => {
+	const dir = mkdtempSync(join(agentDir, "cases-"));
+	const file = join(dir, "background-tasks.json");
+	assert.equal(readTimeoutCap(dir), 7200);
+	writeFileSync(file, "{");
+	assert.equal(readTimeoutCap(dir), 7200);
+	for (const maxTimeout of [undefined, null, 0, 7199, 7200.5, "14400", 2147484]) {
+		writeFileSync(file, JSON.stringify({ maxTimeout }));
+		assert.equal(readTimeoutCap(dir), 7200);
 	}
-	assert.equal(backgroundTimeoutCap("2147483"), 2147483);
+	writeFileSync(file, JSON.stringify({ maxTimeout: 2147483 }));
+	assert.equal(readTimeoutCap(dir), 2147483);
 });
 
 test("bash advertises and enforces the configured cap without changing the default", async () => {

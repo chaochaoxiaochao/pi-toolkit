@@ -40,6 +40,14 @@ Click **`1 shell` / `N shells`** on the bottom footer status row or press **`Alt
 
 ## Troubleshooting
 
-To allow a four-hour benchmark, start Pi with `PI_BACKGROUND_MAX_TIMEOUT_SECONDS=14400 pi`, then request `timeout: 14400` with `run_in_background: true`. The variable only raises the cap. The default stays at 1800 seconds. Values must be whole seconds from 7200 to 2147483 (the Node.js timer limit); invalid values fall back to 7200. Foreground limits and session cleanup are unchanged.
+To allow a four-hour benchmark, create `~/.pi/agent/background-tasks.json` in your Pi agent directory:
 
-There is no separate settings file or `/bg` command. Set `timeout` on individual `bash` calls. If all four background slots are busy, let a task finish or cancel one; auto-backgrounding keeps the foreground command running instead of killing it. Save any needed diagnostics before changing sessions; do not publish logs as-is.
+```json
+{
+  "maxTimeout": 14400
+}
+```
+
+Restart Pi, then request `timeout: 14400` with `run_in_background: true`. This setting only raises the cap. The default stays at 1800 seconds. Values must be whole seconds from 7200 to 2147483 (the Node.js timer limit); invalid values fall back to 7200. Foreground limits and session cleanup are unchanged.
+
+There is no `/bg` command. Set `timeout` on individual `bash` calls. If all four background slots are busy, let a task finish or cancel one; auto-backgrounding keeps the foreground command running instead of killing it. Save any needed diagnostics before changing sessions; do not publish logs as-is.
