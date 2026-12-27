@@ -40,6 +40,21 @@ export interface TaskSnapshot {
 	reason?: string;
 }
 export const MAX_RUNNING_TASKS = 4;
+
+export function backgroundTimeoutCap(value: string | undefined): number {
+	// Node schedules delays larger than a signed 32-bit millisecond value after just 1 ms.
+	const seconds = Number(value);
+	return Number.isInteger(seconds) && seconds >= 7200 && seconds <= Math.floor(0x7fffffff / 1000) ? seconds : 7200;
+}
+
+export const MAX_BACKGROUND_TIMEOUT_SECONDS = backgroundTimeoutCap(process.env.PI_BACKGROUND_MAX_TIMEOUT_SECONDS);
+
+function validateTimeout(timeout: number): number {
+	if (!Number.isInteger(timeout) || timeout < 1 || timeout > MAX_BACKGROUND_TIMEOUT_SECONDS) {
+		throw new Error(`timeout must be an integer from 1 to ${MAX_BACKGROUND_TIMEOUT_SECONDS} seconds (default 1800)`);
+	}
+	return timeout;
+}
 export interface AdoptedExecution {
 	command: string;
 	description?: string;
@@ -129,8 +144,7 @@ export class BackgroundTasks {
 	start(params: StartParams, sessionCwd: string): TaskSnapshot {
 		if (this.closed) throw new Error("Background tasks session is closed");
 		if (typeof params.command !== "string" || !params.command.trim()) throw new Error("start requires a non-empty command");
-		const timeout = params.timeout === undefined ? 1800 : params.timeout;
-		if (!Number.isInteger(timeout) || timeout < 1 || timeout > 7200) throw new Error("timeout must be an integer from 1 to 7200 seconds (default 1800)");
+		const timeout = validateTimeout(params.timeout === undefined ? 1800 : params.timeout);
 		if (params.description !== undefined && typeof params.description !== "string") throw new Error("description must be a string");
 		if (params.cwd !== undefined && (typeof params.cwd !== "string" || !params.cwd.trim())) throw new Error("cwd must be a non-empty directory path");
 		const cwd = resolve(sessionCwd, params.cwd ?? ".");
@@ -162,9 +176,8 @@ export class BackgroundTasks {
 		if (this.closed) throw new Error("Background tasks session is closed");
 		if (typeof execution.command !== "string" || !execution.command.trim()) throw new Error("adopt requires a non-empty command");
 		const elapsedSeconds = Math.max(0, Math.ceil((this.clock.now() - execution.startedAt) / 1000));
-		const defaultTimeout = Math.min(7200, Math.max(1800, elapsedSeconds + 600));
-		const timeout = execution.timeout === undefined ? defaultTimeout : execution.timeout;
-		if (!Number.isInteger(timeout) || timeout < 1 || timeout > 7200) throw new Error("timeout must be an integer from 1 to 7200 seconds (default 1800)");
+		const defaultTimeout = Math.min(MAX_BACKGROUND_TIMEOUT_SECONDS, Math.max(1800, elapsedSeconds + 600));
+		const timeout = validateTimeout(execution.timeout === undefined ? defaultTimeout : execution.timeout);
 		if (execution.description !== undefined && typeof execution.description !== "string") throw new Error("description must be a string");
 		if (this.running() >= MAX_RUNNING_TASKS) throw new Error(`At most ${MAX_RUNNING_TASKS} background tasks may be running; cancel one or wait for completion`);
 		if (this.bytes >= this.sessionBytes) throw new Error("Session log budget exhausted; start a new session to reset it");

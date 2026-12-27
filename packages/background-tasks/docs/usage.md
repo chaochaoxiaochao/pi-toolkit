@@ -10,7 +10,7 @@ In a project with a test script, ask Pi to run tests in the background while rea
 
 - **`bash`** wraps Pi's native `bash` tool as a single shell execution entry:
   - Foreground commands run synchronously (explicit `timeout` up to **600s**). In interactive sessions (`tui` / `rpc`), commands without an explicit `timeout` automatically move to the background after **120s** without killing the process.
-  - Set `run_in_background: true` for commands expected to take over ~2 minutes, one-shot condition waits (such as an `until` loop), or when independent work remains (no trailing `&`; default timeout **1800s**, range `1`–`7200`).
+  - Set `run_in_background: true` for commands expected to take over ~2 minutes, one-shot condition waits (such as an `until` loop), or when independent work remains (no trailing `&`; default timeout **1800s**, default range `1`–`7200`).
   - Pressing **`Alt+G`** or sending a **`steer`** message (after 5s of foreground runtime) seamlessly moves running foreground `bash` commands to the background without dropping output bytes. Non-interactive (`print`/`json`) and nested Codemode calls stay strictly synchronous.
 - **`background_task`** is `model-only` (hidden from Codemode) and manages up to **4** concurrent background tasks:
 
@@ -39,5 +39,7 @@ Click **`1 shell` / `N shells`** on the bottom footer status row or press **`Alt
 - **Limits & cleanup:** Up to **4** concurrent background tasks; `output` returns the last **100 lines / 8 KiB**; disk logs cap at **32 MiB/task** and **256 MiB/session** (`0700`/`0600` temp files). Exit, `/new`, `/resume`, `/fork`, and `/reload` kill process groups and delete temp logs.
 
 ## Troubleshooting
+
+To allow a four-hour benchmark, start Pi with `PI_BACKGROUND_MAX_TIMEOUT_SECONDS=14400 pi`, then request `timeout: 14400` with `run_in_background: true`. The variable only raises the cap. The default stays at 1800 seconds. Values must be whole seconds from 7200 to 2147483 (the Node.js timer limit); invalid values fall back to 7200. Foreground limits and session cleanup are unchanged.
 
 There is no separate settings file or `/bg` command. Set `timeout` on individual `bash` calls. If all four background slots are busy, let a task finish or cancel one; auto-backgrounding keeps the foreground command running instead of killing it. Save any needed diagnostics before changing sessions; do not publish logs as-is.
