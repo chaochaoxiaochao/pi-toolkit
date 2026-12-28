@@ -1,3 +1,7 @@
+## 2026-12-28 - v0.23.0
+
+- Add shift-left, codebase-design, prune-tests, and tool-latency-audit skills, fold slop checks into prune-redundant-logic, and group skills by role
+
 ## 2026-12-28 - v0.22.0
 
 - background-tasks v0.9.0: Allow remapping or disabling shortcuts in background-tasks.json (#40)
