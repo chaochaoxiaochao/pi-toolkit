@@ -176,6 +176,11 @@ const shiftLeftSkill = readFileSync("skills/shift-left/SKILL.md", "utf8");
 assert.match(shiftLeftSkill, /^name: shift-left$/m);
 assert.match(shiftLeftSkill, /^disable-model-invocation: true$/m);
 
+const toolLatencyAuditSkill = readFileSync("skills/tool-latency-audit/SKILL.md", "utf8");
+assert.match(toolLatencyAuditSkill, /^name: tool-latency-audit$/m);
+assert.match(toolLatencyAuditSkill, /^disable-model-invocation: true$/m);
+assert.equal(existsSync("skills/tool-latency-audit/scripts/tool-latency.mjs"), true);
+
 const codeReviewSkill = readFileSync("skills/code-review/SKILL.md", "utf8");
 assert.match(codeReviewSkill, /^name: code-review$/m);
 assert.match(codeReviewSkill, /## Correctness/);

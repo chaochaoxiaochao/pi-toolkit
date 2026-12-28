@@ -148,6 +148,7 @@ Skills marked `(manual)` use `disable-model-invocation: true` and run only when 
 | Skill | Purpose |
 |---|---|
 | [`instruction-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/instruction-audit/SKILL.md) | Audit agent instructions and harness code for stale facts, contradictions, and unenforced rules |
+| [`tool-latency-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/tool-latency-audit/SKILL.md) `(manual)` | Measure time spent waiting on slow tool calls in Pi session history and rank 10x speedups by impact and risk |
 
 ## Development
 

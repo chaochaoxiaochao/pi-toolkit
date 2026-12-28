@@ -148,6 +148,7 @@ pi update npm:@maxiaochao/pi-goal
 | 技能 | 用途 |
 |---|---|
 | [`instruction-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/instruction-audit/SKILL.md) | 审计 Agent 指令与运行时逻辑中的过时事实、矛盾规则及未自动化约束 |
+| [`tool-latency-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/tool-latency-audit/SKILL.md) `（手动）` | 统计 Pi 历史会话中慢工具调用耗时，定位 10 倍提速点并按收益与风险排序 |
 
 ## 开发与许可
 
