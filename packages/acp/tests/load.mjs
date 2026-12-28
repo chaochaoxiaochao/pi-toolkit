@@ -100,6 +100,10 @@ try {
   assert.equal(blocked.stopReason, 'error');
   assert.match(blocked.errorMessage, /AGY switch incomplete/);
   writeFileSync(generation, 'a'.repeat(32));
+  const timedOut = reply(turnEvents('timeout'));
+  assert.equal(timedOut.stopReason, 'error');
+  assert.match(timedOut.errorMessage, /no progress from ACP.*Automatic replay disabled/);
+  assert.equal(timedOut.diagnostics?.[0]?.error?.message, 'ACP timed out without progress');
   // A steer sent during a long AGY turn ends it after the running tool and continues the same ACP session.
   async function steerSession() {
     const pi = spawn(process.env.PI_TEST_BINARY || 'pi', ['-ne', '--no-session', '--no-mcp', '-e', resolve('extensions/acp.ts'), '--model', 'agy/fixture', '--mode', 'rpc'],

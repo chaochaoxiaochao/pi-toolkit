@@ -243,6 +243,37 @@ test('an idle session stays open between turns', { timeout: 9000 }, async t => {
   assert.equal((await session.prompt(turn('inspect'))).stopReason, 'end_turn');
 });
 
+test('a running tool keeps the 60-minute timeout even after trailing text updates', { timeout: 9000 }, async t => {
+  const session = connect(launch, process.cwd());
+  t.after(session.close);
+  await session.open();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let textSeen;
+  const sawText = new Promise(resolve => { textSeen = resolve; });
+  const running = session.prompt({ ...turn('bg-text'), update: async event => {
+    if (event.sessionUpdate === 'agent_message_chunk') textSeen();
+  } });
+  await sawText;
+  t.mock.timers.tick(15 * 60 * 1000);
+  assert.equal(session.closed, false);
+  t.mock.timers.tick(50 * 60 * 1000);
+  await assert.rejects(running, /ACP timed out without progress/);
+});
+
+test('an open ask_question dialog pauses the idle timeout until answered', { timeout: 9000 }, async t => {
+  const session = connect(launch, process.cwd());
+  t.after(session.close);
+  await session.open();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const result = await session.prompt({ ...turn('ask'), question: async () => {
+    t.mock.timers.tick(2 * 3600 * 1000);
+    assert.equal(session.closed, false);
+    return 'Answers to the pending ask_question tool (selected by the user):\n1. Drink?\nAnswer: Coffee';
+  } });
+  assert.equal(result.stopReason, 'end_turn');
+  assert.equal(session.closed, false);
+});
+
 test('continue one Pi turn after an AGY ask_question selection', async t => {
   const session = connect(launch, process.cwd());
   t.after(session.close);

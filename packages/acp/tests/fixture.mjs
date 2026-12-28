@@ -57,9 +57,9 @@ for await (const line of createInterface({ input: process.stdin })) {
     case 'session/prompt': {
       const prompt = params.prompt.at(-1).text;
       const text = text => update({ sessionUpdate: 'agent_message_chunk', messageId: prompt === 'inspect' ? 'step-1' : 'step-3', content: { type: 'text', text } });
-      if (prompt === 'disconnect') {
+      if (prompt === 'disconnect' || prompt === 'timeout') {
         text('Work started.');
-        send({ id, error: { code: -32603, message: 'ACP connection closed' } });
+        send({ id, error: { code: -32603, message: prompt === 'timeout' ? 'ACP timed out without progress' : 'ACP connection closed' } });
         break;
       }
       if (pending) {
@@ -101,8 +101,9 @@ for await (const line of createInterface({ input: process.stdin })) {
         reply({ stopReason: 'end_turn' });
         break;
       }
-      if (prompt === 'hold' || prompt === 'truncate') {
+      if (prompt === 'hold' || prompt === 'truncate' || prompt === 'bg-text') {
         update({ sessionUpdate: 'tool_call', toolCallId: 'search', kind: 'search', title: 'Searching fixture', status: 'in_progress' });
+        if (prompt === 'bg-text') text('Waiting in background.');
         if (prompt === 'truncate') reply({ stopReason: 'max_tokens' });
         else pending = stopReason => reply({ stopReason });
         break;

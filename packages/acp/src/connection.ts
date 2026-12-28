@@ -51,6 +51,7 @@ export function connect(launch: Launch, cwd: string) {
   let callbacks = Promise.resolve();
   let followup: string | undefined;
   let suppressQuestionText = false;
+  let awaitingQuestion = false;
   const handledQuestions = new Set<string>();
   const running = new Set<string>();
   // AGY ends the earlier RPC when the next prompt arrives, not when the earlier tool finishes.
@@ -84,11 +85,10 @@ export function connect(launch: Launch, cwd: string) {
     .onNotification(methods.client.session.update, async ({ params }) => {
       const turn = handoff ? await handoff.promise : active;
       if (!turn || turn.signal?.aborted || params.sessionId !== id) return;
-      deadline(params.update.sessionUpdate.startsWith('tool_call') ? 3600000 : 600000);
       let toolsFinished = false;
       if (params.update.sessionUpdate === 'tool_call' || params.update.sessionUpdate === 'tool_call_update') {
         const { toolCallId, status } = params.update;
-        if (status === 'completed' || status === 'failed') {
+        if (status === 'completed' || status === 'failed' || status === 'cancelled') {
           running.delete(toolCallId);
           toolsFinished = !running.size;
         } else if (status || params.update.sessionUpdate === 'tool_call') running.add(toolCallId);
@@ -101,13 +101,23 @@ export function connect(launch: Launch, cwd: string) {
         const pending = params.update as Extract<SessionUpdate, { sessionUpdate: 'tool_call' | 'tool_call_update' }>;
         handledQuestions.add(toolId);
         suppressQuestionText = true;
+        awaitingQuestion = true;
+        clearTimeout(timer);
         callbacks = callbacks.then(async () => {
-          await turn.update(pending);
-          const signal = AbortSignal.any([stopped.signal, ...(turn.signal ? [turn.signal] : [])]);
-          followup = await question(questions, signal);
-          if (followup) await turn.update({ ...pending, rawOutput: followup });
+          try {
+            await turn.update(pending);
+            const signal = AbortSignal.any([stopped.signal, ...(turn.signal ? [turn.signal] : [])]);
+            followup = await question(questions, signal);
+            if (followup) await turn.update({ ...pending, rawOutput: followup });
+          } finally {
+            awaitingQuestion = false;
+            if (!stopped.signal.aborted && active && !turn.signal?.aborted) {
+              deadline(running.size > 0 ? 3600000 : 600000);
+            }
+          }
         }).catch(close);
       } else {
+        if (!awaitingQuestion) deadline(running.size > 0 ? 3600000 : 600000);
         callbacks = callbacks.then(() => {
           // Wait for the dialog before deciding whether to hide the textual question.
           if (followup && params.update.sessionUpdate === 'agent_message_chunk') return;
@@ -212,6 +222,7 @@ export function connect(launch: Launch, cwd: string) {
       if (!id || active) throw new Error('ACP session is not ready');
       handledQuestions.clear();
       suppressQuestionText = false;
+      awaitingQuestion = false;
       switching = false;
       const sessionId = id;
       stderr = '';
@@ -265,6 +276,7 @@ export function connect(launch: Launch, cwd: string) {
         throw diagnostic(error);
       } finally {
         active = undefined;
+        awaitingQuestion = false;
         yieldTurn = undefined;
         cancelForSwitch = undefined;
         turn.signal?.removeEventListener('abort', cancel);

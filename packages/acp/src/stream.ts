@@ -92,8 +92,10 @@ export function output(model: Model<Api>, options: StreamOptions) {
       message.errorMessage = error instanceof Error ? error.message : String(error);
       // Pi classifies failures by their text. AGY may already have edited files before a disconnect.
       if (message.stopReason === 'error' && (isRetryableAssistantError(message) || isContextOverflow(message, model.contextWindow))) {
-        message.diagnostics = [{ type: 'acp.failure', timestamp: Date.now(), error: { message: message.errorMessage } }];
-        message.errorMessage = 'AGY did not complete the request. Automatic replay disabled; check for partial changes before retrying.';
+        const raw = message.errorMessage;
+        message.diagnostics = [{ type: 'acp.failure', timestamp: Date.now(), error: { message: raw } }];
+        const cause = /timed out without progress/i.test(raw) ? ' (no progress from ACP)' : '';
+        message.errorMessage = `AGY did not complete the request${cause}. Automatic replay disabled; check for partial changes before retrying.`;
       }
       stream.push({ type: 'error', reason: message.stopReason, error: message });
       stream.end();
