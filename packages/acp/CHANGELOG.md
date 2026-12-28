@@ -1,3 +1,7 @@
+## 2026-12-28 - v0.1.9
+
+- Keep ACP tools alive across text updates, pause watchdog during ask_question, show running tasks in Pi TUI, and drop the 60m tool cap interactively
+
 ## 2026-12-23 - v0.1.8
 
 - fix edge-case bugs and prune redundant logic
