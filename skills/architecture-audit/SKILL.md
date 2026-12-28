@@ -1,6 +1,7 @@
 ---
 name: architecture-audit
-description: "Audit a codebase feature by feature for tight coupling, SSOT violations, and maintainability debt, and output a read-only issue list with code evidence. Use for 架构视角排查, 耦合严重, 违反 SSOT, 可维护性差, 逐功能排查, architecture audit."
+description: "Audit a codebase feature by feature for tight coupling, SSOT violations, and maintainability debt, and output a read-only issue list with code evidence."
+disable-model-invocation: true
 ---
 
 # architecture-audit

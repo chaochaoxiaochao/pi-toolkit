@@ -126,13 +126,15 @@ pi update npm:@maxiaochao/pi-goal
 | [`tapd`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/tapd/SKILL.md) | 查询与操作 TAPD 需求、缺陷与附件 |
 | [`pi-worktree`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/worktree/skills/pi-worktree/SKILL.md) | 创建、进入和清理 Git 工作树（单装 Worktree 也包含此技能） |
 
-### 代码审查与清理
+### 代码设计、审查与清理
 
 | 技能 | 用途 |
 |---|---|
+| [`codebase-design`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/codebase-design/SKILL.md) `（手动）` | 设计深模块、确定 Seam 边界、合并加深浅层封装，或用 Design It Twice 并行比选接口方案 |
 | [`code-review`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/code-review/SKILL.md) | 按正确性 / 规范 / 需求三维度审查 diff |
-| [`architecture-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/architecture-audit/SKILL.md) | 按功能只读排查耦合、SSOT 违反与可维护性债务 |
+| [`architecture-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/architecture-audit/SKILL.md) `（手动）` | 按功能只读排查耦合、SSOT 违反与可维护性债务 |
 | [`prune-redundant-logic`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/prune-redundant-logic/SKILL.md) | 基于已验证不变式清理冗余检查、空壳包装器、无用兼容层、重复辅助函数与永不失败的假测试 |
+| [`prune-tests`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/prune-tests/SKILL.md) `（手动）` | 审计并清理慢速、易抖动或低价值单元测试，基于 10 次复现基线、近 30 天失败证据、并行分诊与 CI 耗时优化交付前后对比 |
 | [`anti-slop-comments`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/anti-slop-comments/SKILL.md) | 执行 [`antislop-code`](https://github.com/miqdadbadjuber/anti-slop/blob/main/skills/antislop-code/SKILL.md) 注释规范 |
 
 ### 仓库基建与护栏
@@ -147,7 +149,7 @@ pi update npm:@maxiaochao/pi-goal
 
 | 技能 | 用途 |
 |---|---|
-| [`instruction-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/instruction-audit/SKILL.md) | 审计 Agent 指令与运行时逻辑中的过时事实、矛盾规则及未自动化约束 |
+| [`instruction-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/instruction-audit/SKILL.md) `（手动）` | 审计 Agent 指令与运行时逻辑中的过时事实、矛盾规则及未自动化约束 |
 | [`tool-latency-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/tool-latency-audit/SKILL.md) `（手动）` | 统计 Pi 历史会话中慢工具调用耗时，定位 10 倍提速点并按收益与风险排序 |
 
 ## 开发与许可

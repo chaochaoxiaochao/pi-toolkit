@@ -1,6 +1,7 @@
 ---
 name: instruction-audit
-description: "Audit agent instructions and harness code for stale, contradictory, or unenforced rules: AGENTS.md, skills, Persona prompts, tool descriptions, side-session prompts, and agent loops. Produces a findings report and a proposed diff, and turns enforceable rules into schemas or tests. Use for prompt audit, harness audit, 指令审查, 提示词瘦身."
+description: "Audit agent instructions and harness code for stale, contradictory, or unenforced rules, producing a findings report and proposed diff."
+disable-model-invocation: true
 ---
 
 # instruction-audit

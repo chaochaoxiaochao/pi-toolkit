@@ -126,13 +126,15 @@ Skills marked `(manual)` use `disable-model-invocation: true` and run only when 
 | [`tapd`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/tapd/SKILL.md) | Inspect and operate on TAPD work items |
 | [`pi-worktree`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/worktree/skills/pi-worktree/SKILL.md) | Create, enter and clean up Git worktrees (also included with standalone Worktree) |
 
-### Code review & health
+### Code design, review & health
 
 | Skill | Purpose |
 |---|---|
+| [`codebase-design`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/codebase-design/SKILL.md) `(manual)` | Design deep modules, decide seam placement, deepen shallow clusters, or compare interfaces with Design It Twice |
 | [`code-review`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/code-review/SKILL.md) | Correctness / Standards / Spec diff review |
-| [`architecture-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/architecture-audit/SKILL.md) | Feature-by-feature read-only audit for coupling, SSOT violations, and maintainability debt |
+| [`architecture-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/architecture-audit/SKILL.md) `(manual)` | Feature-by-feature read-only audit for coupling, SSOT violations, and maintainability debt |
 | [`prune-redundant-logic`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/prune-redundant-logic/SKILL.md) | Remove redundant checks, pass-through wrappers, unused legacy shims, duplicate helpers, and tautological tests using verified guarantors |
+| [`prune-tests`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/prune-tests/SKILL.md) `(manual)` | Audit and purge slow, flaky, or low-value unit tests with 10x flake baselines, 30-day failure evidence, parallel triage, and CI wall-time fixes |
 | [`anti-slop-comments`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/anti-slop-comments/SKILL.md) | Enforce [`antislop-code`](https://github.com/miqdadbadjuber/anti-slop/blob/main/skills/antislop-code/SKILL.md) comment hygiene |
 
 ### Repo setup & guardrails
@@ -147,7 +149,7 @@ Skills marked `(manual)` use `disable-model-invocation: true` and run only when 
 
 | Skill | Purpose |
 |---|---|
-| [`instruction-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/instruction-audit/SKILL.md) | Audit agent instructions and harness code for stale facts, contradictions, and unenforced rules |
+| [`instruction-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/instruction-audit/SKILL.md) `(manual)` | Audit agent instructions and harness code for stale facts, contradictions, and unenforced rules |
 | [`tool-latency-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/tool-latency-audit/SKILL.md) `(manual)` | Measure time spent waiting on slow tool calls in Pi session history and rank 10x speedups by impact and risk |
 
 ## Development
