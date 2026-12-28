@@ -170,6 +170,10 @@ for (const reference of ["references/verify.md", "references/full-setup.md"]) {
   assert.equal(existsSync(`skills/setup-repo/${reference}`), true);
 }
 
+const shiftLeftSkill = readFileSync("skills/shift-left/SKILL.md", "utf8");
+assert.match(shiftLeftSkill, /^name: shift-left$/m);
+assert.match(shiftLeftSkill, /^disable-model-invocation: true$/m);
+
 const codeReviewSkill = readFileSync("skills/code-review/SKILL.md", "utf8");
 assert.match(codeReviewSkill, /^name: code-review$/m);
 assert.match(codeReviewSkill, /## Correctness/);
