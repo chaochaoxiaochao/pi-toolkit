@@ -108,11 +108,14 @@ def capture(directory, resume):
             assert 'Interrupted' in truncated, truncated
             pi.send('hold\r')
             until('Searching fixture', 2)
+            holding = until('ACP running: Searching fixture')
+            assert 'ACP: 1 running' in holding, holding
             pi.sendcontrol('t')
             live = until('Thinking blocks:')
             assert 'Interrupted' not in live.rsplit('Searching fixture', 1)[1], live
             pi.send('\x1b')
-            until('Interrupted', 2)
+            aborted = until('Interrupted', 2)
+            assert 'ACP: 1 running' not in aborted, aborted
             pi.send('/fork\r')
             until('Select a user message')
             pi.send('\r')

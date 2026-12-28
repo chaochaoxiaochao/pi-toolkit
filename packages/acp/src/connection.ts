@@ -18,7 +18,9 @@ function supportsStepFork(agent?: { name: string; version: string } | null) {
 export type Turn = {
   history: Message[]; start: number; model: string; signal?: AbortSignal;
   family?: string; effort?: string;
+  toolTimeoutMs?: number | null;
   update: (event: SessionUpdate) => Promise<void>;
+  onRunningChange?: (running: string[]) => void;
   permission: (request: RequestPermissionRequest, signal: AbortSignal) => Promise<string | undefined>;
   question?: (questions: AgyQuestion[], signal: AbortSignal) => Promise<string | undefined>;
   shouldSteer?: () => boolean;
@@ -53,7 +55,7 @@ export function connect(launch: Launch, cwd: string) {
   let suppressQuestionText = false;
   let awaitingQuestion = false;
   const handledQuestions = new Set<string>();
-  const running = new Set<string>();
+  const running = new Map<string, string>();
   // AGY ends the earlier RPC when the next prompt arrives, not when the earlier tool finishes.
   // Keep the native stream alive while Pi drains its queue and constructs the next provider request.
   let handoff: PromiseWithResolvers<Turn | undefined> | undefined;
@@ -64,6 +66,19 @@ export function connect(launch: Launch, cwd: string) {
     clearTimeout(timer);
     timer = setTimeout(() => close(new Error('ACP timed out without progress')), ms);
     timer.unref();
+  }
+  function arm(turn?: Turn) {
+    if (awaitingQuestion) { clearTimeout(timer); return; }
+    if (running.size > 0) {
+      const ms = turn?.toolTimeoutMs === undefined ? 3600000 : turn.toolTimeoutMs;
+      if (ms === null) clearTimeout(timer);
+      else deadline(ms);
+    } else {
+      deadline(600000);
+    }
+  }
+  function notifyRunning(turn?: Turn) {
+    turn?.onRunningChange?.(awaitingQuestion ? [] : [...running.values()]);
   }
   function close(reason = new Error('ACP connection closed')) {
     if (stopped.signal.aborted) return;
@@ -86,12 +101,20 @@ export function connect(launch: Launch, cwd: string) {
       const turn = handoff ? await handoff.promise : active;
       if (!turn || turn.signal?.aborted || params.sessionId !== id) return;
       let toolsFinished = false;
+      let runningChanged = false;
       if (params.update.sessionUpdate === 'tool_call' || params.update.sessionUpdate === 'tool_call_update') {
         const { toolCallId, status } = params.update;
         if (status === 'completed' || status === 'failed' || status === 'cancelled') {
-          running.delete(toolCallId);
+          runningChanged = running.delete(toolCallId);
           toolsFinished = !running.size;
-        } else if (status || params.update.sessionUpdate === 'tool_call') running.add(toolCallId);
+        } else if (status || params.update.sessionUpdate === 'tool_call') {
+          const input = params.update.rawInput as Record<string, unknown> | undefined;
+          const command = input?.CommandLine ?? input?.command ?? input?.Command;
+          const raw = params.update.title || (typeof command === 'string' ? command : '') || running.get(toolCallId) || 'Tool';
+          const label = raw.replace(/\s+/g, ' ').trim() || 'Tool';
+          runningChanged = running.get(toolCallId) !== label;
+          running.set(toolCallId, label);
+        }
       }
       const questions = askQuestions(params.update);
       const question = turn.question;
@@ -103,6 +126,7 @@ export function connect(launch: Launch, cwd: string) {
         suppressQuestionText = true;
         awaitingQuestion = true;
         clearTimeout(timer);
+        notifyRunning(turn);
         callbacks = callbacks.then(async () => {
           try {
             await turn.update(pending);
@@ -111,13 +135,13 @@ export function connect(launch: Launch, cwd: string) {
             if (followup) await turn.update({ ...pending, rawOutput: followup });
           } finally {
             awaitingQuestion = false;
-            if (!stopped.signal.aborted && active && !turn.signal?.aborted) {
-              deadline(running.size > 0 ? 3600000 : 600000);
-            }
+            notifyRunning(turn);
+            if (!stopped.signal.aborted && active && !turn.signal?.aborted) arm(turn);
           }
         }).catch(close);
       } else {
-        if (!awaitingQuestion) deadline(running.size > 0 ? 3600000 : 600000);
+        if (runningChanged) notifyRunning(turn);
+        arm(turn);
         callbacks = callbacks.then(() => {
           // Wait for the dialog before deciding whether to hide the textual question.
           if (followup && params.update.sessionUpdate === 'agent_message_chunk') return;
@@ -277,6 +301,8 @@ export function connect(launch: Launch, cwd: string) {
       } finally {
         active = undefined;
         awaitingQuestion = false;
+        running.clear();
+        turn.onRunningChange?.([]);
         yieldTurn = undefined;
         cancelForSwitch = undefined;
         turn.signal?.removeEventListener('abort', cancel);

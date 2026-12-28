@@ -250,14 +250,52 @@ test('a running tool keeps the 60-minute timeout even after trailing text update
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let textSeen;
   const sawText = new Promise(resolve => { textSeen = resolve; });
-  const running = session.prompt({ ...turn('bg-text'), update: async event => {
-    if (event.sessionUpdate === 'agent_message_chunk') textSeen();
-  } });
+  const activity = [];
+  const running = session.prompt({ ...turn('bg-text'),
+    onRunningChange: labels => activity.push(labels),
+    update: async event => {
+      if (event.sessionUpdate === 'agent_message_chunk') textSeen();
+    },
+  });
   await sawText;
+  assert.deepEqual(activity, [['Searching fixture']]);
   t.mock.timers.tick(15 * 60 * 1000);
   assert.equal(session.closed, false);
   t.mock.timers.tick(50 * 60 * 1000);
   await assert.rejects(running, /ACP timed out without progress/);
+  assert.deepEqual(activity.at(-1), []);
+});
+
+test('interactive toolTimeoutMs=null disables tool timeout while keeping model idle timeout', { timeout: 9000 }, async t => {
+  const session = connect(launch, process.cwd());
+  t.after(session.close);
+  await session.open();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let textSeen;
+  const sawText = new Promise(resolve => { textSeen = resolve; });
+  const controller = new AbortController();
+  const running = session.prompt({ ...turn('bg-text'), toolTimeoutMs: null, signal: controller.signal,
+    update: async event => {
+      if (event.sessionUpdate === 'agent_message_chunk') textSeen();
+    },
+  });
+  await sawText;
+  t.mock.timers.tick(24 * 3600 * 1000);
+  assert.equal(session.closed, false);
+  controller.abort();
+  await assert.rejects(running);
+
+  const idleSession = connect(launch, process.cwd());
+  t.after(idleSession.close);
+  await idleSession.open();
+  let waitSeen;
+  const sawWait = new Promise(resolve => { waitSeen = resolve; });
+  const waiting = idleSession.prompt({ ...turn('wait'), toolTimeoutMs: null,
+    update: async () => waitSeen(),
+  });
+  await sawWait;
+  t.mock.timers.tick(11 * 60 * 1000);
+  await assert.rejects(waiting, /ACP timed out without progress/);
 });
 
 test('an open ask_question dialog pauses the idle timeout until answered', { timeout: 9000 }, async t => {

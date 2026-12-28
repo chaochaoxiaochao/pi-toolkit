@@ -179,9 +179,23 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
       }
       busy = true;
       const host = ctx;
+      const delegated = process.env.PI_HERDR_SUBAGENTS_CHILD === '1';
+      const interactive = host.hasUI && host.mode === 'tui' && !delegated;
+      const statusKey = `acp:${provider}`;
+      const setActivity = (labels: string[]) => {
+        if (!interactive) return;
+        if (!labels.length) {
+          host.ui.setWorkingMessage();
+          host.ui.setStatus(statusKey, undefined);
+          return;
+        }
+        const first = labels[0].length > 48 ? labels[0].slice(0, 47) + '…' : labels[0];
+        const prefix = labels.length === 1 ? 'ACP running' : `ACP running (${labels.length})`;
+        host.ui.setWorkingMessage(`${prefix}: ${first}`);
+        host.ui.setStatus(statusKey, `ACP: ${labels.length} running`);
+      };
       try {
         const history = context.messages.filter(m => m.role !== 'system');
-        const delegated = process.env.PI_HERDR_SUBAGENTS_CHILD === '1';
         const { saved, save, invalidate, forkPoint } = state(host, delegated);
         const generation = provider === 'agy' ? accountGeneration() : undefined;
         let start = saved?.generation === generation ? unseen(history, saved) : 0;
@@ -202,6 +216,8 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
         writer.start();
         let messageId: string | undefined;
         const result = await connection.prompt({ history, start, ...wire, signal: options.signal,
+          toolTimeoutMs: interactive ? null : undefined,
+          onRunningChange: setActivity,
           async update(event) {
             if ((event.sessionUpdate === 'agent_message_chunk' || event.sessionUpdate === 'agent_thought_chunk') && event.messageId) {
               messageId = event.messageId;
@@ -243,6 +259,7 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
         reset();
         throw error;
       } finally {
+        setActivity([]);
         // A switch moves Pi to a new session and cwd; the next AGY process starts there.
         if (child || switching) reset();
         busy = false; steering = false; switching = false;
