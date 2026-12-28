@@ -147,7 +147,7 @@ assert.equal(existsSync("skills/anti-slop-comments/LICENSE"), true);
 
 const architectureAuditSkill = readFileSync("skills/architecture-audit/SKILL.md", "utf8");
 assert.match(architectureAuditSkill, /^name: architecture-audit$/m);
-assert.doesNotMatch(architectureAuditSkill, /^disable-model-invocation:/m);
+assert.match(architectureAuditSkill, /^disable-model-invocation: true$/m);
 assert.match(architectureAuditSkill, /### Coupling/);
 assert.match(architectureAuditSkill, /### SSOT/);
 assert.match(architectureAuditSkill, /### Maintainability/);
@@ -155,6 +155,14 @@ assert.match(architectureAuditSkill, /### Maintainability/);
 const pruneRedundantLogicSkill = readFileSync("skills/prune-redundant-logic/SKILL.md", "utf8");
 assert.match(pruneRedundantLogicSkill, /^name: prune-redundant-logic$/m);
 assert.doesNotMatch(pruneRedundantLogicSkill, /^disable-model-invocation:/m);
+
+const pruneTestsSkill = readFileSync("skills/prune-tests/SKILL.md", "utf8");
+assert.match(pruneTestsSkill, /^name: prune-tests$/m);
+assert.match(pruneTestsSkill, /^disable-model-invocation: true$/m);
+assert.match(pruneTestsSkill, /## 1\. Measure the baseline/);
+assert.match(pruneTestsSkill, /## 2\. Hunt 30-day failures and pin _good tests_/);
+assert.match(pruneTestsSkill, /## 3\. Triage remaining tests in parallel/);
+assert.match(pruneTestsSkill, /## 4\. Prune, eliminate flakes, and fix CI bottlenecks/);
 
 const reactGuardrailsSkill = readFileSync("skills/react-guardrails/SKILL.md", "utf8");
 assert.match(reactGuardrailsSkill, /^name: react-guardrails$/m);
@@ -175,8 +183,19 @@ assert.match(codeReviewSkill, /^name: code-review$/m);
 assert.match(codeReviewSkill, /## Correctness/);
 assert.equal(existsSync("skills/code-review/LICENSE"), true);
 
+const codebaseDesignSkill = readFileSync("skills/codebase-design/SKILL.md", "utf8");
+assert.match(codebaseDesignSkill, /^name: codebase-design$/m);
+assert.match(codebaseDesignSkill, /^disable-model-invocation: true$/m);
+assert.doesNotMatch(codebaseDesignSkill, /Call the Skill tool|another skill needs/i);
+assert.equal(existsSync("skills/codebase-design/LICENSE"), true);
+for (const reference of ["references/deepening.md", "references/design-it-twice.md"]) {
+  assert.ok(codebaseDesignSkill.includes(`(${reference})`));
+  assert.equal(existsSync(`skills/codebase-design/${reference}`), true);
+}
+
 const instructionAuditSkill = readFileSync("skills/instruction-audit/SKILL.md", "utf8");
 assert.match(instructionAuditSkill, /^name: instruction-audit$/m);
+assert.match(instructionAuditSkill, /^disable-model-invocation: true$/m);
 // A fixed checklist: no upstream downloads, and rejected proposals stay recorded.
 assert.doesNotMatch(instructionAuditSkill, /raw\.githubusercontent\.com/);
 assert.match(instructionAuditSkill, /## Project decisions/);

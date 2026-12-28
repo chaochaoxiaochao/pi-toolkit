@@ -119,8 +119,10 @@ pi update npm:@maxiaochao/pi-goal
 | [`anti-slop-comments`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/anti-slop-comments/SKILL.md) | 执行 [`antislop-code`](https://github.com/miqdadbadjuber/anti-slop/blob/main/skills/antislop-code/SKILL.md) 注释规范 |
 | [`architecture-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/architecture-audit/SKILL.md) | 按功能只读排查耦合、SSOT 违反与可维护性债务 |
 | [`code-review`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/code-review/SKILL.md) | 按正确性 / 规范 / 需求三维度审查 diff |
+| [`codebase-design`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/codebase-design/SKILL.md) | 设计深模块、确定 Seam 边界、合并加深浅层封装，或用 Design It Twice 并行比选接口方案 |
 | [`instruction-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/instruction-audit/SKILL.md) | 审计 Agent 指令中的过时事实与矛盾规则 |
 | [`prune-redundant-logic`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/prune-redundant-logic/SKILL.md) | 合并重复逻辑，删除无用代码，用不变式消除冗余防御 |
+| [`prune-tests`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/prune-tests/SKILL.md) | 审计并清理慢速、易抖动或低价值单元测试，基于 10 次复现基线、近 30 天失败证据、并行分诊与 CI 耗时优化交付前后对比 |
 | [`react-guardrails`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/react-guardrails/SKILL.md) | 配置确定性 React + TypeScript 护栏（ESLint 9、严格 TS、Knip）或将审查问题固化为 lint 规则 |
 | [`setup-repo`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/setup-repo/SKILL.md) | 为 Pi 长时间无人值守运行配置仓库：指令、检查、停止条件与评审；传入 `verify` 只编写 verify 技能 |
 | [`web-browser`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/web-browser/SKILL.md) | 通过 CDP 启动并自动化隔离 Chrome/Chromium 会话 |

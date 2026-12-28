@@ -6,7 +6,7 @@ It is done when the gaps the user agreed to fix are committed on a new branch, t
 
 Translate this to the project's stack. If an item disagrees with the installed Pi docs, follow the docs and say so.
 
-1. **Instructions.** `AGENTS.md` holds only what the code does not show, plus the command that runs the checks. Audit an existing file with the `instruction-audit` skill, `prompt` scope only, and bring its findings into the gap table. Its recorded project decisions also apply to this item.
+1. **Instructions.** `AGENTS.md` holds only what the code does not show, plus the command that runs the checks. Audit an existing file with the [`instruction-audit`](../../instruction-audit/SKILL.md) skill, `prompt` scope only, and bring its findings into the gap table. Its recorded project decisions also apply to this item.
    - Give each kind of document one place. Keep the project's existing layout; where it has none, use `GLOSSARY.md` for project terms, `docs/adr/` for decisions that are hard to reverse, and `docs/` for the rest. Create a file only when there is something to put in it.
    - Setup runs once, so write the upkeep rule into the project's `AGENTS.md`: one line per place that says what belongs there, when to read it, and which change must update it. For example: "Terms are in `GLOSSARY.md`; use them in code and docs, and update it in the change that adds, renames, or removes one."
 2. **Isolation.** Pi runs commands with the user's permissions and does not ask first, so suggest a container or VM for unattended runs; see Pi's `docs/containerization.md`.
