@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2026-12-28 - v0.8.0
 
+- Configure longer background runs without changing the 30-minute default timeout
 - Allow users to raise the background timeout cap with `maxTimeout` in `background-tasks.json` (#38).
 
 ## 2026-12-24 - v0.7.1

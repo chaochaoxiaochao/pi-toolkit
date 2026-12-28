@@ -1,3 +1,7 @@
+## 2026-12-28 - v0.21.0
+
+- background-tasks v0.8.0: Configure longer background runs without changing the 30-minute default timeout
+
 ## 2026-12-24 - v0.20.1
 
 - background-tasks v0.7.1: mark bash sequential to prevent write/edit + bash same-turn races
