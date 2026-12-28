@@ -125,6 +125,7 @@ Enter these commands in Pi after installing the corresponding features. The last
 | [`prune-tests`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/prune-tests/SKILL.md) | Audit and purge slow, flaky, or low-value unit tests with 10x flake baselines, 30-day failure evidence, parallel triage, and CI wall-time fixes |
 | [`react-guardrails`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/react-guardrails/SKILL.md) | Set up deterministic React + TypeScript guardrails (ESLint 9, strict TS, Knip) or ratchet review mistakes into lint rules |
 | [`setup-repo`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/setup-repo/SKILL.md) | Set up a repository for long unattended Pi runs: instructions, checks, a stop condition and review; `verify` writes only its verify skill |
+| [`shift-left`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/shift-left/SKILL.md) | Fix a caught mistake and move the check as early as possible (type, lint, contract test, or spec), proving red then green |
 | [`web-browser`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/web-browser/SKILL.md) | Automate an isolated Chrome/Chromium session over CDP |
 | [`android-ui`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/android-ui/SKILL.md) | Read an Android screen over adb as text, with tap coordinates and a screenshot fallback |
 | [`herdr`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/herdr/SKILL.md) | Control Herdr workspaces, tabs, panes, and agents |

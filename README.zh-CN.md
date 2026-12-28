@@ -125,6 +125,7 @@ pi update npm:@maxiaochao/pi-goal
 | [`prune-tests`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/prune-tests/SKILL.md) | 审计并清理慢速、易抖动或低价值单元测试，基于 10 次复现基线、近 30 天失败证据、并行分诊与 CI 耗时优化交付前后对比 |
 | [`react-guardrails`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/react-guardrails/SKILL.md) | 配置确定性 React + TypeScript 护栏（ESLint 9、严格 TS、Knip）或将审查问题固化为 lint 规则 |
 | [`setup-repo`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/setup-repo/SKILL.md) | 为 Pi 长时间无人值守运行配置仓库：指令、检查、停止条件与评审；传入 `verify` 只编写 verify 技能 |
+| [`shift-left`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/shift-left/SKILL.md) | 修复发现的问题并把检查左移到更早阶段（类型、Lint、契约测试或规格验证），先证红灯再证绿灯 |
 | [`web-browser`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/web-browser/SKILL.md) | 通过 CDP 启动并自动化隔离 Chrome/Chromium 会话 |
 | [`android-ui`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/android-ui/SKILL.md) | 通过 adb 以文字读取 Android 屏幕并给出点击坐标，必要时回退截图 |
 | [`herdr`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/herdr/SKILL.md) | 控制 Herdr 工作区、标签页、分屏与 Agent |
