@@ -1,3 +1,7 @@
+## 2026-12-28 - v0.23.1
+
+- worktree v0.5.5: Make review/cleanup skills manual, narrow pi-worktree trigger, and audit over-broad triggers
+
 ## 2026-12-28 - v0.23.0
 
 - Add shift-left, codebase-design, prune-tests, and tool-latency-audit skills, fold slop checks into prune-redundant-logic, and group skills by role
