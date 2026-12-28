@@ -114,21 +114,40 @@ Enter these commands in Pi after installing the corresponding features. The last
 
 ## Featured skills
 
+Skills marked `(manual)` use `disable-model-invocation: true` and run only when invoked explicitly with `/skill:<name>`.
+
+### Tools & environment
+
 | Skill | Purpose |
 |---|---|
-| [`anti-slop-comments`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/anti-slop-comments/SKILL.md) | Enforce [`antislop-code`](https://github.com/miqdadbadjuber/anti-slop/blob/main/skills/antislop-code/SKILL.md) comment hygiene |
-| [`architecture-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/architecture-audit/SKILL.md) | Feature-by-feature read-only audit for coupling, SSOT violations, and maintainability debt |
-| [`code-review`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/code-review/SKILL.md) | Correctness / Standards / Spec diff review |
-| [`instruction-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/instruction-audit/SKILL.md) | Audit agent instructions for stale facts and contradictions |
-| [`prune-redundant-logic`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/prune-redundant-logic/SKILL.md) | Consolidate duplicate logic, remove dead code, and use invariants to eliminate redundant checks |
-| [`react-guardrails`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/react-guardrails/SKILL.md) | Set up deterministic React + TypeScript guardrails (ESLint 9, strict TS, Knip) or ratchet review mistakes into lint rules |
-| [`setup-repo`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/setup-repo/SKILL.md) | Set up a repository for long unattended Pi runs: instructions, checks, a stop condition and review; `verify` writes only its verify skill |
-| [`shift-left`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/shift-left/SKILL.md) | Fix a caught mistake and move the check as early as possible (type, lint, contract test, or spec), proving red then green |
 | [`web-browser`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/web-browser/SKILL.md) | Automate an isolated Chrome/Chromium session over CDP |
 | [`android-ui`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/android-ui/SKILL.md) | Read an Android screen over adb as text, with tap coordinates and a screenshot fallback |
 | [`herdr`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/herdr/SKILL.md) | Control Herdr workspaces, tabs, panes, and agents |
 | [`tapd`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/tapd/SKILL.md) | Inspect and operate on TAPD work items |
 | [`pi-worktree`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/worktree/skills/pi-worktree/SKILL.md) | Create, enter and clean up Git worktrees (also included with standalone Worktree) |
+
+### Code review & health
+
+| Skill | Purpose |
+|---|---|
+| [`code-review`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/code-review/SKILL.md) | Correctness / Standards / Spec diff review |
+| [`architecture-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/architecture-audit/SKILL.md) | Feature-by-feature read-only audit for coupling, SSOT violations, and maintainability debt |
+| [`prune-redundant-logic`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/prune-redundant-logic/SKILL.md) | Remove redundant checks, pass-through wrappers, unused legacy shims, duplicate helpers, and tautological tests using verified guarantors |
+| [`anti-slop-comments`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/anti-slop-comments/SKILL.md) | Enforce [`antislop-code`](https://github.com/miqdadbadjuber/anti-slop/blob/main/skills/antislop-code/SKILL.md) comment hygiene |
+
+### Repo setup & guardrails
+
+| Skill | Purpose |
+|---|---|
+| [`setup-repo`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/setup-repo/SKILL.md) `(manual)` | Set up a repository for long unattended Pi runs: instructions, checks, a stop condition and review; `verify` writes only its verify skill |
+| [`shift-left`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/shift-left/SKILL.md) `(manual)` | Fix a caught mistake and move the check as early as possible (type, lint, contract test, or spec), proving red then green |
+| [`react-guardrails`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/react-guardrails/SKILL.md) `(manual)` | Set up deterministic React + TypeScript guardrails (ESLint 9, strict TS, Knip) or ratchet review mistakes into lint rules |
+
+### Agent & harness audit
+
+| Skill | Purpose |
+|---|---|
+| [`instruction-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/instruction-audit/SKILL.md) | Audit agent instructions and harness code for stale facts, contradictions, and unenforced rules |
 
 ## Development
 

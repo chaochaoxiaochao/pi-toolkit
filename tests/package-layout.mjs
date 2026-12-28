@@ -155,6 +155,8 @@ assert.match(architectureAuditSkill, /### Maintainability/);
 const pruneRedundantLogicSkill = readFileSync("skills/prune-redundant-logic/SKILL.md", "utf8");
 assert.match(pruneRedundantLogicSkill, /^name: prune-redundant-logic$/m);
 assert.doesNotMatch(pruneRedundantLogicSkill, /^disable-model-invocation:/m);
+assert.ok(pruneRedundantLogicSkill.includes("(references/cpp-examples.md)"));
+assert.equal(existsSync("skills/prune-redundant-logic/references/cpp-examples.md"), true);
 
 const reactGuardrailsSkill = readFileSync("skills/react-guardrails/SKILL.md", "utf8");
 assert.match(reactGuardrailsSkill, /^name: react-guardrails$/m);

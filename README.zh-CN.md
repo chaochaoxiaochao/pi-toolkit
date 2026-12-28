@@ -114,21 +114,40 @@ pi update npm:@maxiaochao/pi-goal
 
 ## 常用技能
 
+标有 `（手动）` 的技能设置了 `disable-model-invocation: true`，不占常驻上下文，仅在显式输入 `/skill:<名称>` 时触发。
+
+### 工具与外部环境
+
 | 技能 | 用途 |
 |---|---|
-| [`anti-slop-comments`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/anti-slop-comments/SKILL.md) | 执行 [`antislop-code`](https://github.com/miqdadbadjuber/anti-slop/blob/main/skills/antislop-code/SKILL.md) 注释规范 |
-| [`architecture-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/architecture-audit/SKILL.md) | 按功能只读排查耦合、SSOT 违反与可维护性债务 |
-| [`code-review`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/code-review/SKILL.md) | 按正确性 / 规范 / 需求三维度审查 diff |
-| [`instruction-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/instruction-audit/SKILL.md) | 审计 Agent 指令中的过时事实与矛盾规则 |
-| [`prune-redundant-logic`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/prune-redundant-logic/SKILL.md) | 合并重复逻辑，删除无用代码，用不变式消除冗余防御 |
-| [`react-guardrails`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/react-guardrails/SKILL.md) | 配置确定性 React + TypeScript 护栏（ESLint 9、严格 TS、Knip）或将审查问题固化为 lint 规则 |
-| [`setup-repo`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/setup-repo/SKILL.md) | 为 Pi 长时间无人值守运行配置仓库：指令、检查、停止条件与评审；传入 `verify` 只编写 verify 技能 |
-| [`shift-left`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/shift-left/SKILL.md) | 修复发现的问题并把检查左移到更早阶段（类型、Lint、契约测试或规格验证），先证红灯再证绿灯 |
 | [`web-browser`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/web-browser/SKILL.md) | 通过 CDP 启动并自动化隔离 Chrome/Chromium 会话 |
 | [`android-ui`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/android-ui/SKILL.md) | 通过 adb 以文字读取 Android 屏幕并给出点击坐标，必要时回退截图 |
 | [`herdr`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/herdr/SKILL.md) | 控制 Herdr 工作区、标签页、分屏与 Agent |
 | [`tapd`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/tapd/SKILL.md) | 查询与操作 TAPD 需求、缺陷与附件 |
 | [`pi-worktree`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/worktree/skills/pi-worktree/SKILL.md) | 创建、进入和清理 Git 工作树（单装 Worktree 也包含此技能） |
+
+### 代码审查与清理
+
+| 技能 | 用途 |
+|---|---|
+| [`code-review`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/code-review/SKILL.md) | 按正确性 / 规范 / 需求三维度审查 diff |
+| [`architecture-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/architecture-audit/SKILL.md) | 按功能只读排查耦合、SSOT 违反与可维护性债务 |
+| [`prune-redundant-logic`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/prune-redundant-logic/SKILL.md) | 基于已验证不变式清理冗余检查、空壳包装器、无用兼容层、重复辅助函数与永不失败的假测试 |
+| [`anti-slop-comments`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/anti-slop-comments/SKILL.md) | 执行 [`antislop-code`](https://github.com/miqdadbadjuber/anti-slop/blob/main/skills/antislop-code/SKILL.md) 注释规范 |
+
+### 仓库基建与护栏
+
+| 技能 | 用途 |
+|---|---|
+| [`setup-repo`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/setup-repo/SKILL.md) `（手动）` | 为 Pi 长时间无人值守运行配置仓库：指令、检查、停止条件与评审；传入 `verify` 只编写 verify 技能 |
+| [`shift-left`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/shift-left/SKILL.md) `（手动）` | 修复发现的问题并把检查左移到更早阶段（类型、Lint、契约测试或规格验证），先证红灯再证绿灯 |
+| [`react-guardrails`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/react-guardrails/SKILL.md) `（手动）` | 配置确定性 React + TypeScript 护栏（ESLint 9、严格 TS、Knip）或将审查问题固化为 lint 规则 |
+
+### Agent 审计与演进
+
+| 技能 | 用途 |
+|---|---|
+| [`instruction-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/instruction-audit/SKILL.md) | 审计 Agent 指令与运行时逻辑中的过时事实、矛盾规则及未自动化约束 |
 
 ## 开发与许可
 
