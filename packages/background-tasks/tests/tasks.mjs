@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { existsSync, readFileSync, readdirSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { BackgroundTasks } from "../src/background-tasks.ts";
+import { BackgroundTasks, MAX_BACKGROUND_TIMEOUT_SECONDS } from "../src/background-tasks.ts";
 import { fixture, flush } from "./helpers.mjs";
 
 test("start returns while execution is pending; four tasks own independent slots", async () => {
@@ -113,7 +113,7 @@ test("adopt aborts the underlying execution when drained foreground output excee
 test("invalid inputs have no execution or log side effects", async () => {
 	const f = fixture();
 	try {
-		for (const timeout of [0, -1, 1.5, 7201, Infinity, NaN, "30"]) {
+		for (const timeout of [0, -1, 1.5, MAX_BACKGROUND_TIMEOUT_SECONDS + 1, Infinity, NaN, "30"]) {
 			assert.throws(() => f.tasks.start({ command: "x", timeout }, f.root), /timeout/i);
 		}
 		assert.throws(() => f.tasks.start({ command: " " }, f.root), /command/i);

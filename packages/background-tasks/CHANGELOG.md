@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Allow users to raise the background timeout cap with `maxTimeout` in `background-tasks.json` (#38).
+
 ## 2026-12-24 - v0.7.1
 
 - mark bash sequential to prevent write/edit + bash same-turn races

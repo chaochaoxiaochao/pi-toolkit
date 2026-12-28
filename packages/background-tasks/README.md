@@ -38,6 +38,8 @@ pi update npm:@maxiaochao/pi-background-tasks
 
 Ask Pi: “Run `npm test` in the background and tell me the exit code when it finishes.” Press `Alt+G` to move a running foreground `bash` command to the background, or `Alt+J` to inspect active and completed shells.
 
+To raise the 2-hour background timeout cap, set `{"maxTimeout": 14400}` in `~/.pi/agent/background-tasks.json` (4 hours) and restart Pi. Tasks still default to 30 minutes.
+
 [Usage & troubleshooting](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/background-tasks/docs/usage.md)
 
 ## Testing

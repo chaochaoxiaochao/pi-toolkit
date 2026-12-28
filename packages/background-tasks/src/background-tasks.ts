@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { BashOperations } from "@earendil-works/pi-coding-agent";
 import {
 	SessionJobRuntime,
@@ -40,6 +41,31 @@ export interface TaskSnapshot {
 	reason?: string;
 }
 export const MAX_RUNNING_TASKS = 4;
+
+const DEFAULT_TIMEOUT_CAP = 7200;
+
+export function readTimeoutCap(agentDir: string): number {
+	try {
+		const settings = JSON.parse(readFileSync(join(agentDir, "background-tasks.json"), "utf8"));
+		const seconds = settings?.maxTimeout;
+		// Node schedules delays larger than a signed 32-bit millisecond value after just 1 ms.
+		if (Number.isInteger(seconds) && seconds >= DEFAULT_TIMEOUT_CAP && seconds <= Math.floor(0x7fffffff / 1000)) {
+			return seconds;
+		}
+	} catch {
+		// Missing or malformed optional settings should not disable the Bash tool.
+	}
+	return DEFAULT_TIMEOUT_CAP;
+}
+
+export const MAX_BACKGROUND_TIMEOUT_SECONDS = readTimeoutCap(getAgentDir());
+
+function validateTimeout(timeout: number): number {
+	if (!Number.isInteger(timeout) || timeout < 1 || timeout > MAX_BACKGROUND_TIMEOUT_SECONDS) {
+		throw new Error(`timeout must be an integer from 1 to ${MAX_BACKGROUND_TIMEOUT_SECONDS} seconds (default 1800)`);
+	}
+	return timeout;
+}
 export interface AdoptedExecution {
 	command: string;
 	description?: string;
@@ -129,8 +155,7 @@ export class BackgroundTasks {
 	start(params: StartParams, sessionCwd: string): TaskSnapshot {
 		if (this.closed) throw new Error("Background tasks session is closed");
 		if (typeof params.command !== "string" || !params.command.trim()) throw new Error("start requires a non-empty command");
-		const timeout = params.timeout === undefined ? 1800 : params.timeout;
-		if (!Number.isInteger(timeout) || timeout < 1 || timeout > 7200) throw new Error("timeout must be an integer from 1 to 7200 seconds (default 1800)");
+		const timeout = validateTimeout(params.timeout === undefined ? 1800 : params.timeout);
 		if (params.description !== undefined && typeof params.description !== "string") throw new Error("description must be a string");
 		if (params.cwd !== undefined && (typeof params.cwd !== "string" || !params.cwd.trim())) throw new Error("cwd must be a non-empty directory path");
 		const cwd = resolve(sessionCwd, params.cwd ?? ".");
@@ -162,9 +187,8 @@ export class BackgroundTasks {
 		if (this.closed) throw new Error("Background tasks session is closed");
 		if (typeof execution.command !== "string" || !execution.command.trim()) throw new Error("adopt requires a non-empty command");
 		const elapsedSeconds = Math.max(0, Math.ceil((this.clock.now() - execution.startedAt) / 1000));
-		const defaultTimeout = Math.min(7200, Math.max(1800, elapsedSeconds + 600));
-		const timeout = execution.timeout === undefined ? defaultTimeout : execution.timeout;
-		if (!Number.isInteger(timeout) || timeout < 1 || timeout > 7200) throw new Error("timeout must be an integer from 1 to 7200 seconds (default 1800)");
+		const defaultTimeout = Math.min(MAX_BACKGROUND_TIMEOUT_SECONDS, Math.max(1800, elapsedSeconds + 600));
+		const timeout = validateTimeout(execution.timeout === undefined ? defaultTimeout : execution.timeout);
 		if (execution.description !== undefined && typeof execution.description !== "string") throw new Error("description must be a string");
 		if (this.running() >= MAX_RUNNING_TASKS) throw new Error(`At most ${MAX_RUNNING_TASKS} background tasks may be running; cancel one or wait for completion`);
 		if (this.bytes >= this.sessionBytes) throw new Error("Session log budget exhausted; start a new session to reset it");
