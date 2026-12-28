@@ -142,7 +142,7 @@ assert.equal(root.bin["pi-worktree"], "packages/worktree/bin/pi-worktree");
 
 const antiSlopCommentsSkill = readFileSync("skills/anti-slop-comments/SKILL.md", "utf8");
 assert.match(antiSlopCommentsSkill, /^name: anti-slop-comments$/m);
-assert.doesNotMatch(antiSlopCommentsSkill, /^disable-model-invocation:/m);
+assert.match(antiSlopCommentsSkill, /^disable-model-invocation: true$/m);
 assert.equal(existsSync("skills/anti-slop-comments/LICENSE"), true);
 
 const architectureAuditSkill = readFileSync("skills/architecture-audit/SKILL.md", "utf8");
@@ -154,7 +154,7 @@ assert.match(architectureAuditSkill, /### Maintainability/);
 
 const pruneRedundantLogicSkill = readFileSync("skills/prune-redundant-logic/SKILL.md", "utf8");
 assert.match(pruneRedundantLogicSkill, /^name: prune-redundant-logic$/m);
-assert.doesNotMatch(pruneRedundantLogicSkill, /^disable-model-invocation:/m);
+assert.match(pruneRedundantLogicSkill, /^disable-model-invocation: true$/m);
 assert.ok(pruneRedundantLogicSkill.includes("(references/cpp-examples.md)"));
 assert.equal(existsSync("skills/prune-redundant-logic/references/cpp-examples.md"), true);
 
@@ -191,6 +191,7 @@ assert.equal(existsSync("skills/tool-latency-audit/scripts/tool-latency.mjs"), t
 
 const codeReviewSkill = readFileSync("skills/code-review/SKILL.md", "utf8");
 assert.match(codeReviewSkill, /^name: code-review$/m);
+assert.match(codeReviewSkill, /^disable-model-invocation: true$/m);
 assert.match(codeReviewSkill, /## Correctness/);
 assert.equal(existsSync("skills/code-review/LICENSE"), true);
 
@@ -207,6 +208,10 @@ for (const reference of ["references/deepening.md", "references/design-it-twice.
 const instructionAuditSkill = readFileSync("skills/instruction-audit/SKILL.md", "utf8");
 assert.match(instructionAuditSkill, /^name: instruction-audit$/m);
 assert.match(instructionAuditSkill, /^disable-model-invocation: true$/m);
+assert.match(instructionAuditSkill, /Over-broad skill triggers/);
+const piWorktreeSkill = readFileSync("packages/worktree/skills/pi-worktree/SKILL.md", "utf8");
+assert.match(piWorktreeSkill, /^name: pi-worktree$/m);
+assert.match(piWorktreeSkill, /Skip this skill when calling the self-describing enter_worktree tool/);
 // A fixed checklist: no upstream downloads, and rejected proposals stay recorded.
 assert.doesNotMatch(instructionAuditSkill, /raw\.githubusercontent\.com/);
 assert.match(instructionAuditSkill, /## Project decisions/);

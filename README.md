@@ -131,11 +131,11 @@ Skills marked `(manual)` use `disable-model-invocation: true` and run only when 
 | Skill | Purpose |
 |---|---|
 | [`codebase-design`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/codebase-design/SKILL.md) `(manual)` | Design deep modules, decide seam placement, deepen shallow clusters, or compare interfaces with Design It Twice |
-| [`code-review`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/code-review/SKILL.md) | Correctness / Standards / Spec diff review |
+| [`code-review`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/code-review/SKILL.md) `(manual)` | Correctness / Standards / Spec diff review |
 | [`architecture-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/architecture-audit/SKILL.md) `(manual)` | Feature-by-feature read-only audit for coupling, SSOT violations, and maintainability debt |
-| [`prune-redundant-logic`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/prune-redundant-logic/SKILL.md) | Remove redundant checks, pass-through wrappers, unused legacy shims, duplicate helpers, and tautological tests using verified guarantors |
+| [`prune-redundant-logic`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/prune-redundant-logic/SKILL.md) `(manual)` | Remove redundant checks, pass-through wrappers, unused legacy shims, duplicate helpers, and tautological tests using verified guarantors |
 | [`prune-tests`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/prune-tests/SKILL.md) `(manual)` | Audit and purge slow, flaky, or low-value unit tests with 10x flake baselines, 30-day failure evidence, parallel triage, and CI wall-time fixes |
-| [`anti-slop-comments`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/anti-slop-comments/SKILL.md) | Enforce [`antislop-code`](https://github.com/miqdadbadjuber/anti-slop/blob/main/skills/antislop-code/SKILL.md) comment hygiene |
+| [`anti-slop-comments`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/anti-slop-comments/SKILL.md) `(manual)` | Enforce [`antislop-code`](https://github.com/miqdadbadjuber/anti-slop/blob/main/skills/antislop-code/SKILL.md) comment hygiene |
 
 ### Repo setup & guardrails
 

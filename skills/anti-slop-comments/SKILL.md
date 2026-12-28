@@ -1,6 +1,7 @@
 ---
 name: anti-slop-comments
 description: "Code comment hygiene for AI coding agents: remove generic AI-slop comments, keep information the code cannot show, and never touch executable code."
+disable-model-invocation: true
 license: LICENSE
 ---
 # anti-slop-comments

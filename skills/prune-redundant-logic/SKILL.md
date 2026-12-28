@@ -1,6 +1,7 @@
 ---
 name: prune-redundant-logic
 description: "Delete redundant checks, impossible fallbacks, pass-through wrappers, unused legacy shims, duplicate helpers, and tests that cannot fail; each deletion names its guarantor. Use for 去重, 删除无用逻辑, 冗余检查, dead code cleanup, slop audit."
+disable-model-invocation: true
 ---
 # prune-redundant-logic
 

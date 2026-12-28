@@ -1,6 +1,7 @@
 ---
 name: code-review
 description: "Review a diff along three axes: Correctness (bugs the change adds or exposes), Standards (documented rules the change breaks), and Spec (whether the change does what its issue or spec asked). Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to \"review since X\"."
+disable-model-invocation: true
 license: LICENSE
 ---
 

@@ -131,11 +131,11 @@ pi update npm:@maxiaochao/pi-goal
 | 技能 | 用途 |
 |---|---|
 | [`codebase-design`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/codebase-design/SKILL.md) `（手动）` | 设计深模块、确定 Seam 边界、合并加深浅层封装，或用 Design It Twice 并行比选接口方案 |
-| [`code-review`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/code-review/SKILL.md) | 按正确性 / 规范 / 需求三维度审查 diff |
+| [`code-review`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/code-review/SKILL.md) `（手动）` | 按正确性 / 规范 / 需求三维度审查 diff |
 | [`architecture-audit`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/architecture-audit/SKILL.md) `（手动）` | 按功能只读排查耦合、SSOT 违反与可维护性债务 |
-| [`prune-redundant-logic`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/prune-redundant-logic/SKILL.md) | 基于已验证不变式清理冗余检查、空壳包装器、无用兼容层、重复辅助函数与永不失败的假测试 |
+| [`prune-redundant-logic`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/prune-redundant-logic/SKILL.md) `（手动）` | 基于已验证不变式清理冗余检查、空壳包装器、无用兼容层、重复辅助函数与永不失败的假测试 |
 | [`prune-tests`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/prune-tests/SKILL.md) `（手动）` | 审计并清理慢速、易抖动或低价值单元测试，基于 10 次复现基线、近 30 天失败证据、并行分诊与 CI 耗时优化交付前后对比 |
-| [`anti-slop-comments`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/anti-slop-comments/SKILL.md) | 执行 [`antislop-code`](https://github.com/miqdadbadjuber/anti-slop/blob/main/skills/antislop-code/SKILL.md) 注释规范 |
+| [`anti-slop-comments`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/skills/anti-slop-comments/SKILL.md) `（手动）` | 执行 [`antislop-code`](https://github.com/miqdadbadjuber/anti-slop/blob/main/skills/antislop-code/SKILL.md) 注释规范 |
 
 ### 仓库基建与护栏
 

@@ -1,6 +1,6 @@
 ---
 name: pi-worktree
-description: Create, enter, inspect, and clean up git worktrees through the enter_worktree tool, /worktree command, or pi-worktree CLI. Use when a task warrants isolation in its own worktree, or when the user asks to handle something the worktree way.
+description: Use the pi-worktree CLI to list, inspect, merge out of, prune, or remove git worktrees. Skip this skill when calling the self-describing enter_worktree tool directly to enter a worktree.
 ---
 
 # pi-worktree
