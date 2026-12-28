@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -13,6 +13,9 @@ import {
 	type JobRunResult,
 } from "@maxiaochao/pi-toolkit-core/session-jobs";
 import { TaskLog, type LogWrite, type OutputView } from "./output.ts";
+import { readTimeoutCap } from "./settings.ts";
+
+export { readTimeoutCap };
 
 export interface Clock {
 	now(): number;
@@ -41,22 +44,6 @@ export interface TaskSnapshot {
 	reason?: string;
 }
 export const MAX_RUNNING_TASKS = 4;
-
-const DEFAULT_TIMEOUT_CAP = 7200;
-
-export function readTimeoutCap(agentDir: string): number {
-	try {
-		const settings = JSON.parse(readFileSync(join(agentDir, "background-tasks.json"), "utf8"));
-		const seconds = settings?.maxTimeout;
-		// Node schedules delays larger than a signed 32-bit millisecond value after just 1 ms.
-		if (Number.isInteger(seconds) && seconds >= DEFAULT_TIMEOUT_CAP && seconds <= Math.floor(0x7fffffff / 1000)) {
-			return seconds;
-		}
-	} catch {
-		// Missing or malformed optional settings should not disable the Bash tool.
-	}
-	return DEFAULT_TIMEOUT_CAP;
-}
 
 export const MAX_BACKGROUND_TIMEOUT_SECONDS = readTimeoutCap(getAgentDir());
 

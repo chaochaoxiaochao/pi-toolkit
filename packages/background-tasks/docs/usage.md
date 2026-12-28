@@ -38,16 +38,23 @@ Click **`1 shell` / `N shells`** on the bottom footer status row or press **`Alt
 - **Idle cache warming:** While waiting on running tasks, Toolkit Core sends hidden refreshes at 90% of cache TTL (`toolkit-cache-refresh`, zero conversation history); stops automatically on miss or new user turn. See [cache-renewal.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/docs/cache-renewal.md).
 - **Limits & cleanup:** Up to **4** concurrent background tasks; `output` returns the last **100 lines / 8 KiB**; disk logs cap at **32 MiB/task** and **256 MiB/session** (`0700`/`0600` temp files). Exit, `/new`, `/resume`, `/fork`, and `/reload` kill process groups and delete temp logs.
 
-## Troubleshooting
+## Configuration
 
-To allow a four-hour benchmark, create `~/.pi/agent/background-tasks.json` in your Pi agent directory:
+Optional settings live in `~/.pi/agent/background-tasks.json` (under your Pi agent directory):
 
 ```json
 {
-  "maxTimeout": 14400
+  "maxTimeout": 14400,
+  "shortcuts": {
+    "togglePanel": "alt+j",
+    "moveToBackground": "alt+g"
+  }
 }
 ```
 
-Restart Pi, then request `timeout: 14400` with `run_in_background: true`. This setting only raises the cap. The default stays at 1800 seconds. Values must be whole seconds from 7200 to 2147483 (the Node.js timer limit); invalid values fall back to 7200. Foreground limits and session cleanup are unchanged.
+- **`maxTimeout`:** raises the maximum allowed `timeout` when `run_in_background: true` (default cap `7200`, valid integer seconds `7200`–`2147483`; invalid values fall back to `7200`). Restart Pi to apply; the default task timeout stays `1800` seconds.
+- **`shortcuts.togglePanel`** (default `"alt+j"`) and **`shortcuts.moveToBackground`** (default `"alt+g"`): accept any Pi `KeyId` string (e.g. `"alt+b"`, `"ctrl+shift+b"`, `"f6"`), or `null` / `false` / `""` / `[]` to disable the shortcut so it never collides with your `~/.pi/agent/keybindings.json`. Invalid values fall back to the defaults. Run `/reload` (or restart Pi) after editing. When `togglePanel` is disabled, clicking the footer shell counter still opens the panel; when `moveToBackground` is disabled, 120s auto-backgrounding and 5s `steer` promotion still work.
+
+## Troubleshooting
 
 There is no `/bg` command. Set `timeout` on individual `bash` calls. If all four background slots are busy, let a task finish or cancel one; auto-backgrounding keeps the foreground command running instead of killing it. Save any needed diagnostics before changing sessions; do not publish logs as-is.

@@ -26,7 +26,7 @@ PI_CACHE_RETENTION=long pi
 | 子包 | 文件或操作入口 |
 |---|---|
 | [ACP](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/docs/usage.zh-CN.md) | [`acp.json`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/docs/configuration.zh-CN.md) |
-| [Background Tasks](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/background-tasks/docs/usage.zh-CN.md) | `background_task` → `timeout` |
+| [Background Tasks](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/background-tasks/docs/usage.zh-CN.md) | [`background-tasks.json`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/background-tasks/docs/usage.zh-CN.md#配置) |
 | [Cache Export](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/cache-export/docs/usage.zh-CN.md) | `/cache_export [path] [--open]` |
 | [Claude Cage](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/claude-cage/docs/usage.zh-CN.md) | [`claude-cage.json`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/claude-cage/docs/configuration.zh-CN.md) |
 | [Codex Edit](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/codex-edit/docs/usage.zh-CN.md) | [`codex-edit.json`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/codex-edit/docs/configuration.zh-CN.md) |

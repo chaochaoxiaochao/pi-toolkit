@@ -33,6 +33,7 @@ import {
 	type ForegroundRunController,
 	type PromotionReason,
 } from "../src/promotable-shell.ts";
+import { formatShortcutLabel, readShortcuts } from "../src/settings.ts";
 import { BackgroundFooter, findNativeFooter, FINISHED_VISIBLE_MS, WIDGET_KEY, duration, taskStatusLabel, visibleTasks } from "../src/widget.ts";
 
 const actions = ["list", "output", "cancel"] as const;
@@ -63,12 +64,15 @@ interface BashParams {
 	description?: string;
 }
 
-const BashParameters = Type.Object({
-	command: Type.String({ description: "Shell command to execute" }),
-	timeout: Type.Optional(Type.Number({ description: `Timeout in seconds. Foreground: optional explicit hard limit (max 600s); omit to move to background automatically after 120s in interactive sessions. With run_in_background: integer 1–${MAX_BACKGROUND_TIMEOUT_SECONDS}, default 1800s.` })),
-	run_in_background: Type.Optional(Type.Boolean({ description: "Set to true to run a long command or one-shot wait in the background (no trailing & needed). Stdout/stderr are saved to a unique per-task log; its path is reported on completion. Not available inside codemode scripts." })),
-	description: Type.Optional(Type.String({ description: "Clear, concise 5-10 word description of what this command does in active voice (shown in the footer and Alt+J inspector when running in the background)." })),
-});
+function createBashParameters(panelLabel: string | null) {
+	const inspectorLabel = panelLabel ? `${panelLabel} inspector` : "background shells inspector";
+	return Type.Object({
+		command: Type.String({ description: "Shell command to execute" }),
+		timeout: Type.Optional(Type.Number({ description: `Timeout in seconds. Foreground: optional explicit hard limit (max 600s); omit to move to background automatically after 120s in interactive sessions. With run_in_background: integer 1–${MAX_BACKGROUND_TIMEOUT_SECONDS}, default 1800s.` })),
+		run_in_background: Type.Optional(Type.Boolean({ description: "Set to true to run a long command or one-shot wait in the background (no trailing & needed). Stdout/stderr are saved to a unique per-task log; its path is reported on completion. Not available inside codemode scripts." })),
+		description: Type.Optional(Type.String({ description: `Clear, concise 5-10 word description of what this command does in active voice (shown in the footer and ${inspectorLabel} when running in the background).` })),
+	});
+}
 
 const BackgroundTaskParameters = Type.Object({
 	action: StringEnum(actions, { description: "list checks status only when the user asks or a current decision needs it; output reads a bounded tail (last 100 lines or 8 KiB) and only new output on repeat reads of a running task — never use to poll for completion; cancel stops a running task." }),
@@ -161,9 +165,9 @@ function completionEntry(task: TaskSnapshot): CompletionEntry {
 	};
 }
 
-function promotionReasonText(reason: PromotionReason, autoBackgroundMs: number): string {
+function promotionReasonText(reason: PromotionReason, autoBackgroundMs: number, backgroundLabel: string | null): string {
 	if (reason === "auto_timeout") return `still running after ${duration(Math.round(autoBackgroundMs / 1000))}`;
-	if (reason === "manual") return "requested via Alt+G";
+	if (reason === "manual") return backgroundLabel ? `requested via ${backgroundLabel}` : "requested by user";
 	return "user sent a message";
 }
 
@@ -193,10 +197,15 @@ export default function (pi: ExtensionAPI, dependencies: {
 	commandPrefix?: string;
 	autoBackgroundMs?: number;
 	steerBackgroundMs?: number;
+	agentDir?: string;
 } = {}) {
 	const clock = dependencies.clock ?? systemClock;
 	const autoBackgroundMs = dependencies.autoBackgroundMs ?? DEFAULT_AUTO_BACKGROUND_MS;
 	const steerBackgroundMs = dependencies.steerBackgroundMs ?? DEFAULT_STEER_BACKGROUND_MS;
+	const shortcuts = readShortcuts(dependencies.agentDir ?? getAgentDir());
+	const panelLabel = shortcuts.togglePanel ? formatShortcutLabel(shortcuts.togglePanel) : null;
+	const backgroundLabel = shortcuts.moveToBackground ? formatShortcutLabel(shortcuts.moveToBackground) : null;
+	const bashParameters = createBashParameters(panelLabel);
 	const nativeBashTemplate = createBashToolDefinition(process.cwd());
 
 	let jobs!: ReturnType<typeof bindSessionJobRuntime>;
@@ -241,7 +250,7 @@ export default function (pi: ExtensionAPI, dependencies: {
 		mounted?.tui.requestRender();
 		try {
 			await current.ui.custom<void>((tui, theme, keybindings, done) => {
-				const component = new BackgroundPanel(tasks, clock, theme, keybindings, () => tui.requestRender(), () => done());
+				const component = new BackgroundPanel(tasks, clock, theme, keybindings, () => tui.requestRender(), () => done(), shortcuts.togglePanel);
 				interaction.close = () => { component.dispose(); done(); };
 				return component;
 			});
@@ -272,8 +281,12 @@ export default function (pi: ExtensionAPI, dependencies: {
 		}
 	};
 
-	pi.registerShortcut("alt+j", { description: "Show background shells", handler: openPanel });
-	pi.registerShortcut("alt+g", { description: "Move running bash command to background", handler: promoteForegroundByShortcut });
+	if (shortcuts.togglePanel) {
+		pi.registerShortcut(shortcuts.togglePanel, { description: "Show background shells", handler: openPanel });
+	}
+	if (shortcuts.moveToBackground) {
+		pi.registerShortcut(shortcuts.moveToBackground, { description: "Move running bash command to background", handler: promoteForegroundByShortcut });
+	}
 
 	const clearTimer = () => {
 		if (timer !== undefined) clock.clearTimeout(timer);
@@ -345,6 +358,9 @@ export default function (pi: ExtensionAPI, dependencies: {
 				if (generation === epoch) refresh();
 			},
 		});
+		if (shortcuts.conflict && ctx.hasUI) {
+			ctx.ui.notify(shortcuts.conflict, "warning");
+		}
 		if (ctx.hasUI && ctx.mode === "tui") {
 			// setFooter clears its container before invoking the factory. Capture the
 			// native component first, using a temporary, zero-line widget factory.
@@ -357,7 +373,7 @@ export default function (pi: ExtensionAPI, dependencies: {
 						footer = new BackgroundFooter(native, theme, () => data.getExtensionStatuses(),
 							() => panel !== undefined, () => { void openPanel(); }, () => {
 								if (mounted?.footer === footer) mounted = undefined;
-							});
+							}, panelLabel);
 						mounted = { footer, tui: footerTui };
 						return footer;
 					});
@@ -542,7 +558,7 @@ export default function (pi: ExtensionAPI, dependencies: {
 					if (lastFullOutputPath) {
 						try { rmSync(lastFullOutputPath, { force: true }); } catch {}
 					}
-					const reasonLabel = promotionReasonText(error.reason, autoBackgroundMs);
+					const reasonLabel = promotionReasonText(error.reason, autoBackgroundMs, backgroundLabel);
 					const lines = [`Moved to background (${reasonLabel}): ${formatTask(error.task)}`];
 					if (error.snippet) {
 						lines.push(`[Output so far]\n${error.snippet}`);
@@ -605,7 +621,7 @@ export default function (pi: ExtensionAPI, dependencies: {
 		description: `Execute a bash command in the current working directory. Returns stdout and stderr (truncated to last 2000 lines or 50KB; full output saved to a temp file when truncated). Run short commands or commands whose result you need immediately in the foreground (explicit timeout up to ${FOREGROUND_MAX_TIMEOUT_SECONDS}s; in interactive sessions, commands without an explicit timeout move to the background automatically after 120s). Set run_in_background: true only for commands expected to take over 2 minutes, one-shot condition waits (such as an until loop), or when you have independent work to do meanwhile (no trailing & needed; up to ${MAX_RUNNING_TASKS} concurrent background tasks; default timeout 1800s, max ${MAX_BACKGROUND_TIMEOUT_SECONDS}s). Background tasks and logs are session-scoped and do not survive reload or exit.`,
 		promptSnippet: "Execute bash commands (foreground or background)",
 		promptGuidelines: bashGuidelines,
-		parameters: BashParameters,
+		parameters: bashParameters,
 		outputSchema: nativeBashTemplate.outputSchema,
 		constrainedSampling: nativeBashTemplate.constrainedSampling,
 		async execute(toolCallId, params, signal, onUpdate, ctx) {
@@ -621,8 +637,8 @@ export default function (pi: ExtensionAPI, dependencies: {
 		},
 		renderResult(result, options, theme, renderCtx) {
 			const component = nativeBashTemplate.renderResult!(result as any, options, theme, renderCtx as any);
-			if (options.isPartial && context?.mode === "tui" && activeForegroundRuns.size > 0 && component instanceof Container) {
-				component.addChild(new Text(`\n${theme.fg("dim", "Alt+G to move to background")}`, 0, 0));
+			if (options.isPartial && context?.mode === "tui" && activeForegroundRuns.size > 0 && backgroundLabel && component instanceof Container) {
+				component.addChild(new Text(`\n${theme.fg("dim", `${backgroundLabel} to move to background`)}`, 0, 0));
 			}
 			return component;
 		},

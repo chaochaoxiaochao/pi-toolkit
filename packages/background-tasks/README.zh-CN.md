@@ -38,7 +38,10 @@ pi update npm:@maxiaochao/pi-background-tasks
 
 在有测试脚本的项目里告诉 Pi：“在后台运行 `npm test`，结束后告诉我退出码。”长命令运行中按 `Alt+G` 可不杀进程转入后台，按 `Alt+J` 查看进度与日志。
 
-如需提高后台超时上限，可在 `~/.pi/agent/background-tasks.json` 中写入 `{"maxTimeout": 14400}` 后重启 Pi，将上限从 2 小时提高到 4 小时。任务默认超时仍为 30 分钟。
+可选配置统一写在 `~/.pi/agent/background-tasks.json`，修改后执行 `/reload`（或重启 Pi）生效：
+
+- **提高后台超时上限**：写入 `{"maxTimeout": 14400}` 可将上限从 2 小时提高到 4 小时（默认超时仍为 30 分钟）。
+- **修改或禁用快捷键**：写入 `{"shortcuts": {"togglePanel": "alt+b", "moveToBackground": "alt+m"}}`；设为 `null` 或 `[]` 可禁用对应快捷键（底栏计数仍可点击打开面板）。
 
 [用法与排错](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/background-tasks/docs/usage.zh-CN.md)
 

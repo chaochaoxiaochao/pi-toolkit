@@ -1,6 +1,7 @@
 import { FooterComponent, type Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth, type Component, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import type { TaskSnapshot } from "./background-tasks.ts";
+import { DEFAULT_PANEL_SHORTCUT, formatShortcutLabel } from "./settings.ts";
 
 export const WIDGET_KEY = "background-tasks";
 export const FINISHED_VISIBLE_MS = 5000;
@@ -47,14 +48,24 @@ export class BackgroundFooter {
 	private readonly panelOpen: () => boolean;
 	private readonly onSelect: () => void;
 	private readonly onDispose: () => void;
+	private readonly shortcutLabel: string | null;
 	private disposed = false;
-	constructor(native: Component, theme: Theme, getStatuses: () => ReadonlyMap<string, string>, panelOpen: () => boolean, onSelect: () => void, onDispose: () => void = () => {}) {
+	constructor(
+		native: Component,
+		theme: Theme,
+		getStatuses: () => ReadonlyMap<string, string>,
+		panelOpen: () => boolean,
+		onSelect: () => void,
+		onDispose: () => void = () => {},
+		shortcutLabel: string | null = formatShortcutLabel(DEFAULT_PANEL_SHORTCUT),
+	) {
 		this.native = native;
 		this.theme = theme;
 		this.getStatuses = getStatuses;
 		this.panelOpen = panelOpen;
 		this.onSelect = onSelect;
 		this.onDispose = onDispose;
+		this.shortcutLabel = shortcutLabel;
 	}
 
 	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
@@ -81,7 +92,7 @@ export class BackgroundFooter {
 			.filter((text) => visibleWidth(text) > 0)
 			.join(separator);
 		const styledLabel = this.theme.fg("accent", label);
-		const hint = this.theme.fg("dim", " · Alt+J");
+		const hint = this.shortcutLabel ? this.theme.fg("dim", ` · ${this.shortcutLabel}`) : "";
 		let prefix = "";
 		const renderedLabel = truncateToWidth(styledLabel, width, "");
 		let suffix = renderedLabel;
@@ -89,7 +100,7 @@ export class BackgroundFooter {
 		if (visibleWidth(renderedLabel) === visibleWidth(label)) {
 			if (peers) {
 				const withoutHint = peers + separator + renderedLabel;
-				if (visibleWidth(withoutHint + hint) <= width) {
+				if (hint && visibleWidth(withoutHint + hint) <= width) {
 					prefix = peers + separator;
 					suffix = renderedLabel + hint;
 				} else if (visibleWidth(withoutHint) <= width) {
@@ -99,7 +110,7 @@ export class BackgroundFooter {
 					const truncatedPeers = truncateToWidth(peers, available, "…");
 					if (visibleWidth(truncatedPeers) > 1) prefix = truncatedPeers + separator;
 				}
-			} else if (visibleWidth(renderedLabel + hint) <= width) {
+			} else if (hint && visibleWidth(renderedLabel + hint) <= width) {
 				suffix = renderedLabel + hint;
 			}
 		}

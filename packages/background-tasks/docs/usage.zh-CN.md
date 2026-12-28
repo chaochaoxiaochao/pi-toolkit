@@ -38,16 +38,23 @@ background_task({ action: "cancel", id: "<task-id>" })  # 仅有一个运行中�
 - **等待期缓存保活：** 主会话空闲等待后台任务时，Toolkit Core 在缓存 TTL 的 90% 处触发隐藏刷新（`toolkit-cache-refresh`，不进对话历史），掉命中或用户发言即停止。详见 [cache-renewal.md](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/docs/cache-renewal.md)。
 - **输出与清理上限：** 最多 **4** 个并发后台任务；`output` 返回末尾 **100 行 / 8 KiB**；磁盘日志单任务上限 **32 MiB**、单会话 **256 MiB**（`0700`/`0600` 临时文件）。退出、`/new`、`/resume`、`/fork`、`/reload` 时清理进程组与临时日志。
 
-## 常见问题
+## 配置
 
-例如，在 Pi 的配置目录下创建 `~/.pi/agent/background-tasks.json`：
+可选配置放在 Pi 配置目录下的 `~/.pi/agent/background-tasks.json`：
 
 ```json
 {
-  "maxTimeout": 14400
+  "maxTimeout": 14400,
+  "shortcuts": {
+    "togglePanel": "alt+j",
+    "moveToBackground": "alt+g"
+  }
 }
 ```
 
-重启 Pi 后，传 `run_in_background: true` 和 `timeout: 14400`，即可让 benchmark 最多运行 4 小时。该配置只提高上限，默认超时仍为 1800 秒。取值为 7200 到 2147483（Node.js 定时器上限）之间的整数秒，无效值回退到 7200。前台超时和会话清理规则不变。
+- **`maxTimeout`**：提高 `run_in_background: true` 允许的最大 `timeout`（默认上限 `7200` 秒，支持 `7200`–`2147483` 之间的整数秒，无效值回退到 `7200`）。修改后重启 Pi 生效，任务默认超时仍为 `1800` 秒。
+- **`shortcuts.togglePanel`**（默认 `"alt+j"`）和 **`shortcuts.moveToBackground`**（默认 `"alt+g"`）：支持任意 Pi `KeyId` 字符串（如 `"alt+b"`、`"ctrl+shift+b"`、`"f6"`），设为 `null` / `false` / `""` / `[]` 可禁用对应快捷键，避免与 `~/.pi/agent/keybindings.json` 冲突。无效值回退默认值；修改后在 Pi 内执行 `/reload`（或重启）生效。禁用 `togglePanel` 后仍可点击底栏计数打开面板；禁用 `moveToBackground` 后 120 秒自动转后台与 5 秒 `steer` 转后台不受影响。
+
+## 常见问题
 
 没有 `/bg` 命令。每次调用直接在 `bash` 上指定 `timeout`。四个名额都占用时，等其中一项完成或取消它；前台命令达到 120s 时若槽位已满会留在前台继续运行而不会杀进程。切换会话前先保存需要的诊断信息，不要直接公开原始日志。

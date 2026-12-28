@@ -1,7 +1,8 @@
 import type { KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent";
-import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
+import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type KeyId, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { stripVTControlCharacters } from "node:util";
 import { errorText, summary, type BackgroundTasks, type Clock, type TaskSnapshot } from "./background-tasks.ts";
+import { DEFAULT_PANEL_SHORTCUT } from "./settings.ts";
 import { duration } from "./widget.ts";
 
 function clean(text: string): string {
@@ -19,6 +20,7 @@ export class BackgroundPanel {
 	private readonly keys: KeybindingsManager;
 	private readonly requestRender: () => void;
 	private readonly done: () => void;
+	private readonly toggleShortcut: KeyId | null;
 	private selected?: string;
 	private detail = false;
 	private timer?: unknown;
@@ -28,13 +30,22 @@ export class BackgroundPanel {
 	private rows = new Map<number, string>();
 	readonly capturesViewportInput = true;
 
-	constructor(tasks: BackgroundTasks, clock: Clock, theme: Theme, keys: KeybindingsManager, requestRender: () => void, done: () => void) {
+	constructor(
+		tasks: BackgroundTasks,
+		clock: Clock,
+		theme: Theme,
+		keys: KeybindingsManager,
+		requestRender: () => void,
+		done: () => void,
+		toggleShortcut: KeyId | null = DEFAULT_PANEL_SHORTCUT,
+	) {
 		this.tasks = tasks;
 		this.clock = clock;
 		this.theme = theme;
 		this.keys = keys;
 		this.requestRender = requestRender;
 		this.done = done;
+		this.toggleShortcut = toggleShortcut;
 		const list = tasks.list();
 		this.selected = list.tasks[0]?.id;
 		this.detail = list.running === 1 || list.tasks.length === 1;
@@ -60,7 +71,7 @@ export class BackgroundPanel {
 
 	handleInput(data: string): void {
 		if (this.closed) return;
-		if (this.keys.matches(data, "tui.select.cancel") || matchesKey(data, "alt+j")) return this.close();
+		if (this.keys.matches(data, "tui.select.cancel") || (this.toggleShortcut && matchesKey(data, this.toggleShortcut))) return this.close();
 		if (this.detail && (this.keys.matches(data, "tui.select.confirm") || matchesKey(data, "space"))) return this.close();
 		if (this.detail && matchesKey(data, "left")) {
 			this.detail = false;
