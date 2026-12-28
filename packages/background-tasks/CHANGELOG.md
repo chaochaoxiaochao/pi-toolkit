@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-28 - v0.9.0
+
+- Allow remapping or disabling shortcuts in background-tasks.json (#40)
+
 ## 2026-12-28 - v0.8.0
 
 - Configure longer background runs without changing the 30-minute default timeout

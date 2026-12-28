@@ -1,3 +1,7 @@
+## 2026-12-28 - v0.22.0
+
+- background-tasks v0.9.0: Allow remapping or disabling shortcuts in background-tasks.json (#40)
+
 ## 2026-12-28 - v0.21.1
 
 - acp v0.1.9: Keep ACP tools alive across text updates, pause watchdog during ask_question, show running tasks in Pi TUI, and drop the 60m tool cap interactively
