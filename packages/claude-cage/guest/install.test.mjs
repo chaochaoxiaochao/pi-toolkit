@@ -43,6 +43,15 @@ if [ "\${1-}" = -e ]; then printf '%s\\n' "$0"; exit 0; fi
 case "\${1-}" in *upstream.mjs) exec '${process.execPath}' "$@" ;; esac
 exit 0`);
   script(join(bin, "npm"), "mkdir -p node_modules");
+  if (process.platform === "darwin") {
+    // The Linux guest uses GNU mv -T. BSD mv would nest the source in an existing directory.
+    script(join(bin, "mv"), `
+[ "$1" = -T ] && shift
+if [ "$1" = --no-clobber ]; then shift; fi
+[ "$1" = -- ] && shift
+[ ! -e "$2" ] && [ ! -L "$2" ] || exit 1
+exec /bin/mv -n "$1" "$2"`);
+  }
   script(join(bin, "git"), `
 case "$1" in
   init) mkdir -p "$3/.git" ;;

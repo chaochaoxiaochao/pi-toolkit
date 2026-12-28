@@ -61,18 +61,18 @@ fi
 
 stage="$work/guest"
 mkdir "$stage"
-dd of="$work/guest.tar.gz" status=none
+cat > "$work/guest.tar.gz"
 for file in service.mjs protocol.mjs upstream.mjs upstream.json package.json package-lock.json; do
   tar -xzOf "$work/guest.tar.gz" -- "$file" > "$stage/$file"
   test -s "$stage/$file"
 done
 revision=$("$node_path" "$stage/upstream.mjs" revision "$stage")
-mapfile -t patches < <("$node_path" "$stage/upstream.mjs" patches "$stage")
-if [ "${#patches[@]}" -gt 0 ]; then mkdir "$stage/patches"; fi
-for patch in "${patches[@]}"; do
+"$node_path" "$stage/upstream.mjs" patches "$stage" > "$work/patch-list"
+if [ -s "$work/patch-list" ]; then mkdir "$stage/patches"; fi
+while IFS= read -r patch; do
   tar -xzOf "$work/guest.tar.gz" -- "$patch" > "$stage/$patch"
   test -s "$stage/$patch"
-done
+done < "$work/patch-list"
 version=$("$node_path" "$stage/upstream.mjs" version "$stage")
 printf '%s\n' "$v2_marker" > "$stage/$marker"
 
@@ -83,12 +83,12 @@ git -C "$work/upstream" fetch --quiet --no-tags --depth=1 \
 test "$(git -C "$work/upstream" rev-parse FETCH_HEAD)" = "$revision"
 mkdir "$stage/upstream"
 git -C "$work/upstream" archive "$revision" src LICENSE | tar -x -C "$stage/upstream"
-for patch in "${patches[@]}"; do
+while IFS= read -r patch; do
   # The ceiling keeps git from treating an enclosing repository (such as a dotfiles HOME) as the target.
   (cd "$stage/upstream" && GIT_CEILING_DIRECTORIES="$stage" git apply --check -- "$stage/$patch" &&
     GIT_CEILING_DIRECTORIES="$stage" git apply -- "$stage/$patch") ||
     { printf 'Patch %s does not apply to pi-claude-code %s\n' "$patch" "$revision" >&2; exit 1; }
-done
+done < "$work/patch-list"
 printf '%s\n' "$version" > "$stage/upstream/REVISION"
 (cd "$stage" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
 (cd "$stage" && "$node_path" --experimental-transform-types --input-type=module -e \
