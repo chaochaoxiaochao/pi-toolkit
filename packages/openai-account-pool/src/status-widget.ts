@@ -17,7 +17,8 @@ function stateColor(state: AccountState): "success" | "warning" | "error" {
 }
 
 export function formatAccountStatusLine(account: PoolStatus["accounts"][number]): string {
-	return `${account.label} ${account.detail}${account.isPreferred ? " ★首选" : ""}${account.isCurrent ? " ●本会话" : ""}`;
+	const subscription = account.subscription ? `；${account.subscription}` : "";
+	return `${account.label} ${account.detail}${subscription}${account.isPreferred ? " ★首选" : ""}${account.isCurrent ? " ●本会话" : ""}`;
 }
 
 export class CodexPoolStatusWidget {
@@ -54,6 +55,8 @@ export class CodexPoolStatusWidget {
 			const suffix = `${account.isPreferred ? ` ${this.theme.fg("accent", "★首选")}` : ""}${account.isCurrent ? ` ${this.theme.fg("accent", "●本会话")}` : ""}`;
 			const baseWidth = Math.max(0, width - visibleWidth(suffix));
 			lines.push(`${truncateToWidth(base, baseWidth)}${suffix}`);
+			// Subscription stays on its own muted line so a narrow terminal cannot truncate it away.
+			if (account.subscription) lines.push(truncateToWidth(`    ${this.theme.fg("muted", account.subscription)}`, width));
 		}
 		return lines;
 	}

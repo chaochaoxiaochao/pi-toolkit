@@ -5,6 +5,7 @@ import { availabilityFor, claimProbeLease, recordFailure, recordSuccess, setPref
 import { poolStatus } from "../src/enrollment.ts";
 import { CodexPoolStatusWidget, formatAccountStatusLine } from "../src/status-widget.ts";
 import { poolStatePathFor, readPoolState } from "../src/store.ts";
+import { CODEX_SUBSCRIPTIONS_ENDPOINT } from "../src/subscription.ts";
 import {
 	CODEX_USAGE_ENDPOINT,
 	accountReadyAtMs,
@@ -36,6 +37,31 @@ function response(payload, status = 200) {
 		status,
 		headers: { "content-type": "application/json" },
 	});
+}
+
+function subscriptionPayload({ expiresAt = "2027-01-17T08:54:02+00:00", plan = "plus", renew = false, active = true } = {}) {
+	return {
+		plan_type: plan,
+		entitlement: {
+			has_active_subscription: active,
+			expires_at: expiresAt,
+			renews_at: expiresAt,
+			cancels_at: expiresAt,
+		},
+		last_active_subscription: { will_renew: renew },
+	};
+}
+
+/** Routes the two private lookups, because status refreshes quota and subscription separately. */
+function poolFetch({ usage = () => response(usagePayload()), subscription = () => response(subscriptionPayload()), queried = [] } = {}) {
+	return async (input, init) => {
+		if (String(input).startsWith(CODEX_SUBSCRIPTIONS_ENDPOINT)) {
+			assert.match(String(input), /\?account_id=/);
+			return subscription(init);
+		}
+		queried.push(init.headers["ChatGPT-Account-Id"]);
+		return usage(init);
+	};
 }
 
 async function setupPool(credentials = [
@@ -377,7 +403,7 @@ async function setupPool(credentials = [
 			currentAccountId: ACCOUNT_B,
 			now: NOW,
 			refresh: async (credential) => credential,
-			fetch: async (_input, init) => { queried.push(init.headers["ChatGPT-Account-Id"]); return response(usagePayload()); },
+			fetch: poolFetch({ queried }),
 		});
 		assert.deepEqual(queried, [ACCOUNT_A, ACCOUNT_B]);
 		assert.equal(status.accounts.length, 2);
@@ -409,7 +435,13 @@ async function setupPool(credentials = [
 			assert.match(line.detail, /5 小时已用 20%/);
 			assert.match(line.detail, /7 天已用 30%/);
 			assert.match(line.detail, /重置/);
+			assert.equal(line.subscription, "Plus 订阅 2027-01-17 到期，不自动续订");
+			assert.match(formatAccountStatusLine(line), /Plus 订阅 2027-01-17 到期，不自动续订/);
 		}
+		const subscriptionLine = rendered.find((line) => /^\s+Plus 订阅 2027-01-17 到期/.test(line));
+		assert.ok(subscriptionLine, "the widget shows subscription on its own line so it never truncates away");
+		const cached = await poolStatus({ authPath: agent.authPath, statePath, now: NOW });
+		for (const line of cached.accounts) assert.equal(line.subscription, "Plus 订阅 2027-01-17 到期，不自动续订");
 	} finally {
 		agent.dispose();
 	}

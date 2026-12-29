@@ -12,6 +12,7 @@ import {
 import { availabilityFor, setPreferredAccountId } from "./availability.ts";
 import { withEnrollmentLease } from "./lease.ts";
 import { emptyPoolState, readPoolState, withPoolStateTransaction, type AuthEntry, type PoolStateFile } from "./store.ts";
+import { describeSubscription, refreshPoolSubscriptions, storedSubscription } from "./subscription.ts";
 import { describeSoonestReady, describeUsage, refreshPoolUsage, storedUsage, usageAvailable } from "./usage.ts";
 
 /**
@@ -188,6 +189,8 @@ export interface AccountStatusLine {
 	label: string;
 	state: AccountState;
 	detail: string;
+	/** Subscription sentence such as `Plus 订阅 2027-01-17 到期`, when known. */
+	subscription?: string;
 	isCurrent: boolean;
 	isPreferred: boolean;
 }
@@ -252,6 +255,18 @@ export async function poolStatus(input: {
 			})
 		: [];
 	const refreshById = new Map(refreshed.map((result) => [result.account.id, result]));
+	const subscriptions = input.refresh
+		? await refreshPoolSubscriptions({
+				authPath: input.authPath,
+				statePath: input.statePath,
+				accounts: snapshot.accounts,
+				refresh: input.refresh,
+				now: () => now,
+				fetch: input.fetch,
+				signal: input.signal,
+			})
+		: [];
+	const subscriptionById = new Map(subscriptions.map((result) => [result.account.id, result.subscription]));
 	const state = await readPoolState(input.statePath);
 	const availability = availabilityFor({
 		accounts: snapshot.accounts,
@@ -268,19 +283,22 @@ export async function poolStatus(input: {
 		const live = refreshById.get(account.id);
 		const usage = live?.usage ?? storedUsage(state.accounts[account.id]);
 		const usageText = live?.error ? "用量未知" : describeUsage(usage, now) ?? "用量未知";
-		if (entry.authInvalid) return { label, state: "reauth", detail: "需要重新授权，运行 /codex_pool 重新登录这个账号", isCurrent, isPreferred };
-		if (entry.unavailable?.reason === "probe_in_progress") return { label, state: "probing", detail: "另一个进程正在重试", isCurrent, isPreferred };
+		const subscriptionText = describeSubscription(subscriptionById.get(account.id) ?? storedSubscription(state.accounts[account.id]), now);
+		const subscription = subscriptionText ? { subscription: subscriptionText } : {};
+		if (entry.authInvalid) return { label, state: "reauth", detail: "需要重新授权，运行 /codex_pool 重新登录这个账号", ...subscription, isCurrent, isPreferred };
+		if (entry.unavailable?.reason === "probe_in_progress") return { label, state: "probing", detail: "另一个进程正在重试", ...subscription, isCurrent, isPreferred };
 		if (entry.unavailable || (usage && !usageAvailable(usage))) {
 			const reset = entry.unavailable?.serverResetAtMs;
 			return {
 				label,
 				state: "cooling",
 				detail: `${usageText}；${reset ? `额度冷却中，约 ${Math.max(1, Math.round((reset - now) / 60_000))} 分钟后恢复` : "额度暂不可用"}`,
+				...subscription,
 				isCurrent,
 				isPreferred,
 			};
 		}
-		return { label, state: "ready", detail: `${usageText}；${entry.needsProbe ? "冷却已过，下次请求会先试这个账号" : "可用"}`, isCurrent, isPreferred };
+		return { label, state: "ready", detail: `${usageText}；${entry.needsProbe ? "冷却已过，下次请求会先试这个账号" : "可用"}`, ...subscription, isCurrent, isPreferred };
 	});
 
 	const ready = accounts.filter((entry) => entry.state === "ready").length;
