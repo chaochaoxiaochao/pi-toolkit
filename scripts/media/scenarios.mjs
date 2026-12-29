@@ -756,6 +756,26 @@ async function recordOpenAiAccountPool() {
 
     const provider = join(work, "provider.ts");
     writeDemoProvider(provider, { handlerSource: `await streamText(stream, "Ready.");` });
+    // Keep both account lookups inside the isolated Pi process.
+    writeFileSync(provider, `
+globalThis.fetch = async (url, init) => {
+  const alice = new Headers(init?.headers).get("ChatGPT-Account-Id") === "demo-acct-7f3a";
+  if (String(url).startsWith("https://chatgpt.com/backend-api/subscriptions?")) {
+    return Response.json({
+      plan_type: alice ? "plus" : "pro",
+      entitlement: { has_active_subscription: true, expires_at: Date.now() + (alice ? 7 : 25) * 86400000 },
+      last_active_subscription: { will_renew: !alice },
+    });
+  }
+  if (String(url).endsWith("/wham/usage")) {
+    return Response.json({ rate_limit: {
+      allowed: !alice, limit_reached: alice,
+      primary_window: { used_percent: alice ? 100 : 20, limit_window_seconds: 18000, reset_at: Math.floor(Date.now() / 1000) + 2700 },
+    } });
+  }
+  throw new Error("Unexpected demo request");
+};
+`, { flag: "a" });
 
     await recordPiSession({
       cols: 112, rows: 24, cwd: projectDir, agentDir,
@@ -772,7 +792,7 @@ async function recordOpenAiAccountPool() {
       async run(s) {
         await s.hold(400);
         await s.type("/codex_pool status", { chunkSize: 4, delayMs: 65 });
-        await s.waitFor("alice@example.com");
+        await s.waitFor("不自动续订");
         await s.hold(1300);
         await s.snap("screenshot", 1300);
         await s.type("/codex_pool use 2", { chunkSize: 4, delayMs: 65 });

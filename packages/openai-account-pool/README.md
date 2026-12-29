@@ -33,7 +33,7 @@ pi update npm:@maxiaochao/pi-openai-account-pool
 
 ## Quick start
 
-Run `/codex_pool` for interactive setup. Use `/codex_pool status` to verify availability.
+Run `/codex_pool` for interactive setup. Use `/codex_pool status` to check availability, plan, local expiry date and automatic renewal when ChatGPT reports them.
 
 [Usage & troubleshooting](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/openai-account-pool/docs/usage.md)
 

@@ -1,3 +1,7 @@
+## Unreleased
+
+- Show plan, subscription expiry and renewal status in `/codex_pool status`. The TUI displays updated quota before subscription lookups finish.
+
 ## 2026-12-23 - v0.1.12
 
 - fix edge-case bugs and prune redundant logic

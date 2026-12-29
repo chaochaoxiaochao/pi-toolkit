@@ -33,7 +33,7 @@ pi update npm:@maxiaochao/pi-openai-account-pool
 
 ## 快速开始
 
-运行 `/codex_pool` 进入交互式设置，用 `/codex_pool status` 检查是否可用。
+运行 `/codex_pool` 进入交互式设置，用 `/codex_pool status` 查看可用状态。若 ChatGPT 返回订阅信息，还会显示套餐、到期日（本地时间）和自动续订状态。
 
 [用法与排错](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/openai-account-pool/docs/usage.zh-CN.md)
 
