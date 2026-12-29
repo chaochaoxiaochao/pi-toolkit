@@ -47,7 +47,7 @@ export class CodexPoolStatusWidget {
 		} else if (!this.status.enabled) {
 			lines.push(truncateToWidth(`  ${this.theme.fg("warning", this.status.summary)}`, width));
 		}
-		if (this.loading) lines.push(truncateToWidth(`  ${this.theme.fg("warning", "◌ 正在更新官网额度…")}`, width));
+		if (this.loading) lines.push(truncateToWidth(`  ${this.theme.fg("warning", "◌ 正在更新官网额度和订阅…")}`, width));
 		else if (this.updateFailed) lines.push(truncateToWidth(`  ${this.theme.fg("warning", "官网额度更新失败，显示上次缓存")}`, width));
 		for (const account of this.status?.accounts ?? []) {
 			const color = stateColor(account.state);

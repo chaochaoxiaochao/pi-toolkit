@@ -14,11 +14,11 @@ import {
 } from "../src/subscription.ts";
 import { fakeAccessToken, fakeCredential, makeAgentDir } from "./helpers/fixtures.mjs";
 
-const NOW = Date.UTC(2026, 9, 13, 12, 0, 0);
+const NOW = new Date(2026, 9, 13, 12).getTime();
 const ACCOUNT_A = "account-aaaa";
 const ACCOUNT_B = "account-bbbb";
 
-function subscriptionPayload({ expiresAt = "2027-01-17T08:54:02+00:00", plan = "plus", renew = false, active = true } = {}) {
+function subscriptionPayload({ expiresAt = new Date(2027, 0, 17, 12).toISOString(), plan = "plus", renew = false, active = true } = {}) {
 	return {
 		plan_type: plan,
 		entitlement: {
@@ -53,8 +53,8 @@ async function setupPool(credentials = [
 	assert.deepEqual(subscription, {
 		hasActiveSubscription: true,
 		plan: "plus",
-		expiresAtMs: Date.parse("2027-01-17T08:54:02+00:00"),
-		cancelsAtMs: Date.parse("2027-01-17T08:54:02+00:00"),
+		expiresAtMs: new Date(2027, 0, 17, 12).getTime(),
+		cancelsAtMs: new Date(2027, 0, 17, 12).getTime(),
 		willRenew: false,
 		observedAtMs: NOW,
 	});
@@ -65,7 +65,7 @@ async function setupPool(credentials = [
 
 // Description covers active renewing, cancelled and lapsed subscriptions in short form.
 {
-	const expiry = Date.parse("2027-01-17T08:54:02+00:00");
+	const expiry = new Date(2027, 0, 17, 12).getTime();
 	assert.equal(
 		describeSubscription({ plan: "plus", hasActiveSubscription: true, expiresAtMs: expiry, willRenew: true, observedAtMs: NOW }, NOW),
 		"Plus 订阅 2027-01-17 到期，自动续订",
@@ -75,8 +75,14 @@ async function setupPool(credentials = [
 		"Pro 订阅 2026-10-16 到期（剩 3 天），不自动续订",
 	);
 	assert.equal(describeSubscription({ plan: "plus", hasActiveSubscription: false, observedAtMs: NOW }, NOW), "Plus 订阅已失效");
-	assert.equal(describeSubscription({ expiresAtMs: NOW - 86_400_000, observedAtMs: NOW }, NOW), "订阅 2026-10-12 已到期");
+	assert.equal(describeSubscription({ expiresAtMs: NOW - 86_400_000, observedAtMs: NOW }, NOW), "订阅已于 2026-10-12 到期");
+	assert.equal(describeSubscription({ plan: "free", hasActiveSubscription: false, observedAtMs: NOW }, NOW), "Free · 免费套餐");
+	assert.equal(describeSubscription({ plan: "plus", hasActiveSubscription: false, expiresAtMs: NOW - 1, observedAtMs: NOW }, NOW), "Plus 订阅已于 2026-10-13 到期");
 	assert.equal(describeSubscription(undefined, NOW), undefined);
+	for (const expires_at of [1e19, "0", "2027-02-30T12:00:00Z"]) {
+		assert.throws(() => normalizeSubscriptionResponse({ expires_at }, NOW), /no usable/);
+	}
+	assert.equal(storedSubscription({ cooldowns: {}, subscription: { expiresAtMs: 1e19, observedAtMs: NOW } }), undefined);
 }
 
 // The endpoint receives the bearer token and account selector, and never exposes them in errors.
@@ -96,7 +102,7 @@ async function setupPool(credentials = [
 	assert.equal(call.init.method, "GET");
 	assert.equal(call.init.headers.Authorization, `Bearer ${token}`);
 	assert.equal(call.init.headers["ChatGPT-Account-Id"], ACCOUNT_A);
-	assert.equal(subscription.expiresAtMs, Date.parse("2027-01-17T08:54:02+00:00"));
+	assert.equal(subscription.expiresAtMs, new Date(2027, 0, 17, 12).getTime());
 	const secret = "never-print-this-token";
 	for (const fetch of [
 		async () => response({ detail: "must specify either organization_id or account_id" }, 400),
@@ -108,6 +114,41 @@ async function setupPool(credentials = [
 			fetchAccountSubscription({ credential: { access: secret }, accountId: ACCOUNT_A, fetch, now: () => NOW }),
 			(error) => error instanceof Error && !error.message.includes(secret),
 		);
+	}
+}
+
+// Quota reaches the TUI before slow subscriptions. Three workers share the queue.
+{
+	const ids = [ACCOUNT_A, ACCOUNT_B, "account-cccc", "account-dddd"];
+	const { agent, statePath } = await setupPool(ids.map((id) => fakeCredential(id, { now: NOW })));
+	const gate = Promise.withResolvers();
+	const timer = setTimeout(gate.resolve, 2_000);
+	let quota;
+	let active = 0;
+	let peak = 0;
+	try {
+		const status = await poolStatus({
+			authPath: agent.authPath, statePath, now: NOW,
+			refresh: async (credential) => credential,
+			onUsage: (status) => { quota = status; },
+			fetch: async (url, init) => {
+				if (!String(url).startsWith(CODEX_SUBSCRIPTIONS_ENDPOINT)) {
+					return response({ rate_limit: { allowed: false, limit_reached: true } });
+				}
+				assert.equal(quota.accounts[0].state, "cooling");
+				peak = Math.max(peak, ++active);
+				if (active === 3) setTimeout(gate.resolve, 50);
+				await gate.promise;
+				active--;
+				return response({ plan_type: init.headers["ChatGPT-Account-Id"] });
+			},
+		});
+		assert.equal(peak, 3);
+		assert.ok(quota.accounts.every((line) => !line.subscription));
+		assert.deepEqual(status.accounts.map((line) => line.subscription), ids.map((id) => `${id.replace("account", "Account")} 订阅`));
+	} finally {
+		clearTimeout(timer);
+		agent.dispose();
 	}
 }
 

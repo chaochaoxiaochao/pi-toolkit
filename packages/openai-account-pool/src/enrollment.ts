@@ -220,6 +220,7 @@ export async function setDefaultAccount(input: { authPath: string; statePath: st
 }
 
 export async function poolStatus(input: {
+	onUsage?: (status: PoolStatus) => void;
 	authPath: string;
 	statePath: string;
 	/** Account that has completed a request in this Pi session. */
@@ -255,18 +256,6 @@ export async function poolStatus(input: {
 			})
 		: [];
 	const refreshById = new Map(refreshed.map((result) => [result.account.id, result]));
-	const subscriptions = input.refresh
-		? await refreshPoolSubscriptions({
-				authPath: input.authPath,
-				statePath: input.statePath,
-				accounts: snapshot.accounts,
-				refresh: input.refresh,
-				now: () => now,
-				fetch: input.fetch,
-				signal: input.signal,
-			})
-		: [];
-	const subscriptionById = new Map(subscriptions.map((result) => [result.account.id, result.subscription]));
 	const state = await readPoolState(input.statePath);
 	const availability = availabilityFor({
 		accounts: snapshot.accounts,
@@ -283,7 +272,7 @@ export async function poolStatus(input: {
 		const live = refreshById.get(account.id);
 		const usage = live?.usage ?? storedUsage(state.accounts[account.id]);
 		const usageText = live?.error ? "用量未知" : describeUsage(usage, now) ?? "用量未知";
-		const subscriptionText = describeSubscription(subscriptionById.get(account.id) ?? storedSubscription(state.accounts[account.id]), now);
+		const subscriptionText = describeSubscription(storedSubscription(state.accounts[account.id]), now);
 		const subscription = subscriptionText ? { subscription: subscriptionText } : {};
 		if (entry.authInvalid) return { label, state: "reauth", detail: "需要重新授权，运行 /codex_pool 重新登录这个账号", ...subscription, isCurrent, isPreferred };
 		if (entry.unavailable?.reason === "probe_in_progress") return { label, state: "probing", detail: "另一个进程正在重试", ...subscription, isCurrent, isPreferred };
@@ -310,7 +299,28 @@ export async function poolStatus(input: {
 		const recovery = describeSoonestReady({ accounts: snapshot.accounts, state, now, modelId: input.modelId });
 		if (recovery) summary += ` ${recovery}。`;
 	}
-	return { enabled: true, nativeLoginPresent: false, accounts, summary };
+	const status = { enabled: true, nativeLoginPresent: false, accounts, summary };
+	if (!input.refresh) return status;
+	input.onUsage?.(status);
+	await refreshPoolSubscriptions({
+		authPath: input.authPath,
+		statePath: input.statePath,
+		accounts: snapshot.accounts,
+		refresh: input.refresh,
+		now: input.now === undefined ? undefined : () => now,
+		fetch: input.fetch,
+		signal: input.signal,
+	});
+	// Read the winning observations, including newer writes from other sessions.
+	const latest = await readPoolState(input.statePath);
+	const updatedAt = input.now ?? Date.now();
+	return {
+		...status,
+		accounts: accounts.map((line, index) => {
+			const record = latest.accounts[snapshot.accounts[index].id];
+			return { ...line, subscription: describeSubscription(storedSubscription(record), updatedAt) };
+		}),
+	};
 }
 
 export class AccountQueryError extends Error {}

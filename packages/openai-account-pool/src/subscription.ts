@@ -10,6 +10,7 @@ const MAX_SUBSCRIPTION_BODY_BYTES = 64 * 1024;
 const DEFAULT_SUBSCRIPTION_TIMEOUT_MS = 10_000;
 const MILLISECOND_EPOCH_FLOOR = 1e10;
 const ONE_DAY_MS = 24 * 60 * 60 * 1_000;
+const SUBSCRIPTION_CONCURRENCY = 3;
 const SOON_DAYS = 14;
 const PLAN_PATTERN = /^[a-z0-9_-]{1,32}$/i;
 
@@ -24,12 +25,14 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
 /** Accepts ISO timestamps and epoch seconds or milliseconds, dropping anything implausible. */
 function timestampMs(value: unknown): number | undefined {
 	if (typeof value === "string") {
-		const parsed = Date.parse(value);
-		return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+		// Date.parse alone accepts "0" and rolls February 30 into March.
+		const date = /^\d{4}-\d{2}-\d{2}(?=T|$)/.exec(value)?.[0];
+		if (!date || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) return undefined;
+		return sanitizeTimestamp(Date.parse(value));
 	}
 	const raw = finite(value);
 	if (raw === undefined || raw <= 0) return undefined;
-	return raw > MILLISECOND_EPOCH_FLOOR ? raw : raw * 1_000;
+	return sanitizeTimestamp(raw > MILLISECOND_EPOCH_FLOOR ? raw : raw * 1_000);
 }
 
 function sanitizePlan(value: unknown): string | undefined {
@@ -106,7 +109,7 @@ export async function fetchAccountSubscription(input: {
 
 function sanitizeTimestamp(value: unknown): number | undefined {
 	const raw = finite(value);
-	return raw !== undefined && raw > 0 ? raw : undefined;
+	return raw !== undefined && raw > 0 && Number.isFinite(new Date(raw).getTime()) ? raw : undefined;
 }
 
 export function storedSubscription(record: AccountStateRecord | undefined): AccountSubscription | undefined {
@@ -148,18 +151,16 @@ function dateText(atMs: number): string {
 /** Short non-secret sentence for the status line, e.g. `Plus 订阅 2027-01-17 到期，不自动续订`. */
 export function describeSubscription(subscription: AccountSubscription | undefined, now = Date.now()): string | undefined {
 	if (!subscription) return undefined;
+	if (subscription.plan?.toLowerCase() === "free") return "Free · 免费套餐";
 	const plan = subscription.plan ? `${subscription.plan[0].toUpperCase()}${subscription.plan.slice(1)}` : undefined;
 	const name = plan ? `${plan} 订阅` : "订阅";
+	const expiresAtMs = subscription.expiresAtMs ?? subscription.cancelsAtMs;
+	if (expiresAtMs !== undefined && expiresAtMs <= now) return `${name}已于 ${dateText(expiresAtMs)} 到期`;
 	if (subscription.hasActiveSubscription === false) return `${name}已失效`;
 	const parts: string[] = [];
-	const expiresAtMs = subscription.expiresAtMs ?? subscription.cancelsAtMs;
 	if (expiresAtMs !== undefined) {
-		if (expiresAtMs <= now) {
-			parts.push(`${dateText(expiresAtMs)} 已到期`);
-		} else {
-			const days = Math.ceil((expiresAtMs - now) / ONE_DAY_MS);
-			parts.push(`${dateText(expiresAtMs)} 到期${days <= SOON_DAYS ? `（剩 ${days} 天）` : ""}`);
-		}
+		const days = Math.ceil((expiresAtMs - now) / ONE_DAY_MS);
+		parts.push(`${dateText(expiresAtMs)} 到期${days <= SOON_DAYS ? `（剩 ${days} 天）` : ""}`);
 	}
 	if (subscription.willRenew === false) parts.push("不自动续订");
 	else if (subscription.willRenew === true) parts.push("自动续订");
@@ -168,7 +169,7 @@ export function describeSubscription(subscription: AccountSubscription | undefin
 }
 
 /**
- * Refreshes subscription info sequentially. Used by `/codex_pool status` only: the model request
+ * Refreshes subscriptions with bounded concurrency. Used by `/codex_pool status` only: the model request
  * path has no use for it. A failed account is reported but never blocks the rest.
  */
 export async function refreshPoolSubscriptions(input: {
@@ -182,33 +183,38 @@ export async function refreshPoolSubscriptions(input: {
 	timeoutMs?: number;
 }): Promise<SubscriptionRefreshResult[]> {
 	const results: SubscriptionRefreshResult[] = [];
-	for (const account of [...input.accounts].sort((left, right) => left.ordinal - right.ordinal)) {
-		try {
-			const observedAtMs = (input.now ?? (() => Date.now()))();
-			const fresh = await ensureFreshAccountCredential({
-				authPath: input.authPath,
-				account,
-				refresh: (credential) => input.refresh(credential, input.signal),
-				signal: input.signal,
-				now: input.now,
-			});
-			const fetched = await fetchAccountSubscription({
-				credential: fresh.credential,
-				accountId: account.id,
-				now: input.now,
-				fetch: input.fetch,
-				signal: input.signal,
-				timeoutMs: input.timeoutMs,
-			});
-			// The request start is the latest instant this response can safely disprove.
-			const subscription: AccountSubscription = { ...fetched, observedAtMs };
-			await recordSubscription({ statePath: input.statePath, account, subscription });
-			results.push({ account, subscription });
-		} catch {
-			if (input.signal?.aborted) throw input.signal.reason ?? new Error("Request was aborted");
-			results.push({ account, error: "subscription_unavailable" });
+	const pending = [...input.accounts].sort((left, right) => left.ordinal - right.ordinal).entries();
+	async function worker() {
+		for (const [index, account] of pending) {
+			input.signal?.throwIfAborted();
+			try {
+				const fresh = await ensureFreshAccountCredential({
+					authPath: input.authPath,
+					account,
+					refresh: (credential) => input.refresh(credential, input.signal),
+					signal: input.signal,
+					now: input.now,
+				});
+				const observedAtMs = (input.now ?? Date.now)();
+				const fetched = await fetchAccountSubscription({
+					credential: fresh.credential,
+					accountId: account.id,
+					now: input.now,
+					fetch: input.fetch,
+					signal: input.signal,
+					timeoutMs: input.timeoutMs,
+				});
+				// The request start is the latest instant this response can safely disprove.
+				const subscription: AccountSubscription = { ...fetched, observedAtMs };
+				await recordSubscription({ statePath: input.statePath, account, subscription });
+				results[index] = { account, subscription };
+			} catch {
+				if (input.signal?.aborted) throw input.signal.reason ?? new Error("Request was aborted");
+				results[index] = { account, error: "subscription_unavailable" };
+			}
 		}
 	}
+	await Promise.all(Array.from({ length: Math.min(SUBSCRIPTION_CONCURRENCY, input.accounts.length) }, worker));
 	return results;
 }
 

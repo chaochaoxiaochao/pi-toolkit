@@ -1,3 +1,4 @@
+import { mock } from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -84,6 +85,7 @@ async function request(fetch) {
 	assert.equal(events.at(-1).type, "done");
 }
 
+mock.method(Date, "now", () => Date.UTC(2026, 9, 13, 12));
 try {
 	const credentialA = fakeCredential(ACCOUNT_A);
 	await commitAccount({ authPath: agent.authPath, credential: credentialA });
@@ -92,7 +94,7 @@ try {
 	globalThis.fetch = async (url, options) => {
 		const target = String(url);
 		if (target.startsWith("https://chatgpt.com/backend-api/subscriptions")) {
-			return Response.json({ plan_type: "plus", entitlement: { has_active_subscription: true, expires_at: "2027-01-17T08:54:02+00:00" }, last_active_subscription: { will_renew: false } });
+			return Response.json({ plan_type: "plus", entitlement: { has_active_subscription: true, expires_at: new Date(2027, 0, 17, 12).toISOString() }, last_active_subscription: { will_renew: false } });
 		}
 		assert.equal(target, "https://chatgpt.com/backend-api/wham/usage", "Only fixture quota and subscription lookups are allowed");
 		const exhausted = options.headers["ChatGPT-Account-Id"] === ACCOUNT_B;
@@ -164,6 +166,7 @@ try {
 	console.log("Session status extension integration checks passed");
 } finally {
 	for (const runner of runners) await runner.emit({ type: "session_shutdown" });
+	mock.restoreAll();
 	globalThis.fetch = previousFetch;
 	if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
 	else process.env.PI_CODING_AGENT_DIR = previousAgentDir;

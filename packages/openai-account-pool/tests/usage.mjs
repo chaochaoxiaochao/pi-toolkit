@@ -39,7 +39,7 @@ function response(payload, status = 200) {
 	});
 }
 
-function subscriptionPayload({ expiresAt = "2027-01-17T08:54:02+00:00", plan = "plus", renew = false, active = true } = {}) {
+function subscriptionPayload({ expiresAt = new Date(2027, 0, 17, 12).toISOString(), plan = "plus", renew = false, active = true } = {}) {
 	return {
 		plan_type: plan,
 		entitlement: {
