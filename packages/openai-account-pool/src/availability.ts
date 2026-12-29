@@ -5,6 +5,7 @@ import {
 	withPoolStateTransaction,
 	type AccountCooldown,
 	type AccountStateRecord,
+	type AccountSubscription,
 	type AccountUsage,
 	type PoolStateFile,
 } from "./store.ts";
@@ -132,6 +133,23 @@ export async function recordUsage(input: {
 	});
 }
 
+/**
+ * Stores the subscription the backend reported. Like quota, the newest observation wins and no
+ * generation guard applies: the subscription belongs to the ChatGPT account, not the credential.
+ */
+export async function recordSubscription(input: {
+	statePath: string;
+	account: PoolAccount;
+	subscription: AccountSubscription;
+}): Promise<void> {
+	await withPoolStateTransaction(input.statePath, (state) => {
+		const existing = state.accounts[input.account.id];
+		if ((existing?.subscription?.observedAtMs ?? 0) >= input.subscription.observedAtMs) return { result: undefined };
+		const record: AccountStateRecord = { ...(existing ?? emptyRecord()), subscription: input.subscription };
+		return { value: { ...state, accounts: { ...state.accounts, [input.account.id]: record } }, result: undefined };
+	});
+}
+
 export async function recordFailure(input: {
 	statePath: string;
 	account: PoolAccount;
@@ -182,8 +200,12 @@ export async function recordSuccess(input: {
 			const stale = cooldown.generation !== input.account.generation;
 			if (!stale && cooldown.recordedAtMs > input.requestStartedAtMs) cooldowns[scope] = cooldown;
 		}
-		// Usage is an observation, not evidence of failure, so success does not invalidate it.
-		const next: AccountStateRecord = { cooldowns, ...(record.usage ? { usage: record.usage } : {}) };
+		// Usage and subscription are observations, not evidence of failure, so success keeps them.
+		const next: AccountStateRecord = {
+			cooldowns,
+			...(record.usage ? { usage: record.usage } : {}),
+			...(record.subscription ? { subscription: record.subscription } : {}),
+		};
 		if (record.authInvalidGeneration === input.account.generation && (record.authInvalidAtMs ?? 0) > input.requestStartedAtMs) {
 			next.authInvalidGeneration = record.authInvalidGeneration;
 			next.authInvalidAtMs = record.authInvalidAtMs;

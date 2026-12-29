@@ -74,7 +74,7 @@ pi install npm:@maxiaochao/pi-toolkit
 | [ACP](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/README.zh-CN.md) | 在 Pi 中运行已登录的 `agy`。需 Pi 1.10+ 和 Node.js 22.19+。会传入 `--dangerously-skip-permissions`，**仅限可信工作区**。 | `pi install npm:@maxiaochao/pi-acp` |
 | [AGY Account Pool](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/agy-account-pool/README.zh-CN.md) | Linux 下用 `agy-pool` 或 `/agy_pool` 手动切换 `agy` 账号，Pi ACP 下一轮重连。 | `pi install npm:@maxiaochao/pi-agy-account-pool` |
 | [Claude Cage](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/claude-cage/README.zh-CN.md) | 在 Linux Cage 虚拟机中运行 Claude Code，工具在宿主机执行。需 Pi 1.6+ 和 Node.js 22.19+，安装前请查看虚拟机配置说明。 | `pi install npm:@maxiaochao/pi-claude-cage` |
-| [OpenAI Account Pool](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/openai-account-pool/README.zh-CN.md) | 用 `/codex_pool` 添加多个 ChatGPT Plus/Pro 账号，在配额用尽或授权失效时自动切换。 | `pi install npm:@maxiaochao/pi-openai-account-pool` |
+| [OpenAI Account Pool](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/openai-account-pool/README.zh-CN.md) | 用 `/codex_pool` 添加多个 ChatGPT Plus/Pro 账号，在配额用尽或授权失效时自动切换。用 `/codex_pool status` 查看额度和订阅到期日。 | `pi install npm:@maxiaochao/pi-openai-account-pool` |
 
 ## 更新与切换安装方式
 

@@ -65,7 +65,8 @@ export function normalizeUsageResponse(value: unknown, now: number): AccountUsag
 	};
 }
 
-async function readJsonBounded(response: Response): Promise<unknown> {
+/** Bounded JSON read shared by the private lookups, so a huge body is cancelled while streaming. */
+export async function readJsonBounded(response: Response, maxBytes = MAX_USAGE_BODY_BYTES): Promise<unknown> {
 	if (!response.body) return JSON.parse("");
 	const reader = response.body.getReader();
 	const chunks: Uint8Array[] = [];
@@ -75,7 +76,7 @@ async function readJsonBounded(response: Response): Promise<unknown> {
 			const { done, value } = await reader.read();
 			if (done) break;
 			size += value.byteLength;
-			if (size > MAX_USAGE_BODY_BYTES) throw new Error("Codex usage response is too large.");
+			if (size > maxBytes) throw new Error("Codex response is too large.");
 			chunks.push(value);
 		}
 	} finally {

@@ -148,11 +148,28 @@ export interface AccountUsage {
 	observedAtMs: number;
 }
 
+/** Subscription entitlement as of the last successful subscriptions lookup for this account. */
+export interface AccountSubscription {
+	/** Backend's explicit active-subscription decision, when returned. */
+	hasActiveSubscription?: boolean;
+	/** ChatGPT plan name, e.g. `plus` or `pro`. */
+	plan?: string;
+	/** When the current subscription period ends, in epoch ms. */
+	expiresAtMs?: number;
+	/** When the subscription cancels, in epoch ms. */
+	cancelsAtMs?: number;
+	/** False when the subscription is cancelled and will not renew. */
+	willRenew?: boolean;
+	observedAtMs: number;
+}
+
 export interface AccountStateRecord {
 	/** Keyed by cooldown scope: "account" or `model:<id>`. */
 	cooldowns: Record<string, AccountCooldown>;
 	/** Last live usage observation, so a used-up account can still state its reset. */
 	usage?: AccountUsage;
+	/** Last subscription observation, so status still shows its expiry from cache. */
+	subscription?: AccountSubscription;
 	/** Generation whose credential was proven invalid; re-authorizing bumps past it. */
 	authInvalidGeneration?: number;
 	/** When that proof was recorded, so an older request's success cannot clear it. */

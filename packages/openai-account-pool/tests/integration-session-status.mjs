@@ -1,3 +1,4 @@
+import { mock } from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -84,13 +85,18 @@ async function request(fetch) {
 	assert.equal(events.at(-1).type, "done");
 }
 
+mock.method(Date, "now", () => Date.UTC(2026, 9, 13, 12));
 try {
 	const credentialA = fakeCredential(ACCOUNT_A);
 	await commitAccount({ authPath: agent.authPath, credential: credentialA });
 	await commitAccount({ authPath: agent.authPath, credential: fakeCredential(ACCOUNT_B) });
 	await setPreferredAccountId({ statePath: poolStatePathFor(agent.directory), accountId: ACCOUNT_B });
 	globalThis.fetch = async (url, options) => {
-		assert.equal(String(url), "https://chatgpt.com/backend-api/wham/usage", "Only fixture quota lookups are allowed");
+		const target = String(url);
+		if (target.startsWith("https://chatgpt.com/backend-api/subscriptions")) {
+			return Response.json({ plan_type: "plus", entitlement: { has_active_subscription: true, expires_at: new Date(2027, 0, 17, 12).toISOString() }, last_active_subscription: { will_renew: false } });
+		}
+		assert.equal(target, "https://chatgpt.com/backend-api/wham/usage", "Only fixture quota and subscription lookups are allowed");
 		const exhausted = options.headers["ChatGPT-Account-Id"] === ACCOUNT_B;
 		return Response.json({ rate_limit: {
 			allowed: !exhausted, limit_reached: exhausted,
@@ -124,12 +130,14 @@ try {
 	assert.match(lines.find((line) => line.includes("#1")), /●本会话$/,
 		"the account that succeeded after failover must remain current in a fresh command context");
 	assert.match(lines.find((line) => line.includes("#2")), /★首选$/);
+	assert.ok(lines.some((line) => /^\s+Plus 订阅 2027-01-17 到期/.test(line)), "status shows the subscription expiry");
 	assert.equal(lines.filter((line) => line.includes("●本会话")).length, 1);
 	assert.ok(renders > 0);
 	assert.equal(registrations.length, 1, "status must not reinstall or reset the session provider");
 
 	const rpcLines = await status(runner, "rpc");
 	assert.match(rpcLines.find((line) => line.includes("#1")), /●本会话$/);
+	assert.match(rpcLines.find((line) => line.includes("#1")), /Plus 订阅 2027-01-17 到期/);
 	assert.equal(registrations.length, 1);
 
 	await runner.getCommand("codex_pool").handler("use auto", runner.createCommandContext());
@@ -158,6 +166,7 @@ try {
 	console.log("Session status extension integration checks passed");
 } finally {
 	for (const runner of runners) await runner.emit({ type: "session_shutdown" });
+	mock.restoreAll();
 	globalThis.fetch = previousFetch;
 	if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
 	else process.env.PI_CODING_AGENT_DIR = previousAgentDir;

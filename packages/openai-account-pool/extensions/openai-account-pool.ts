@@ -129,10 +129,14 @@ function enrollmentUi(ctx: ExtensionContext, oauth: NonNullable<Provider["auth"]
 	};
 }
 
-async function readStatus(ctx: ExtensionContext, live: boolean, signal?: AbortSignal, currentAccountId?: string): Promise<PoolStatus> {
+async function readStatus(
+	ctx: ExtensionContext, live: boolean, signal?: AbortSignal, currentAccountId?: string,
+	onUsage?: (status: PoolStatus) => void,
+): Promise<PoolStatus> {
 	const { authPath, statePath } = agentPaths();
 	const oauth = ctx.modelRegistry.getProvider(PROVIDER_ID)?.auth.oauth;
 	return poolStatus({
+		onUsage,
 		authPath,
 		statePath,
 		currentAccountId,
@@ -318,7 +322,10 @@ export default function openaiAccountPool(pi: ExtensionAPI) {
 				status = await readStatus(ctx, false, controller.signal, currentAccountId(ctx));
 				if (generation !== statusGeneration) return;
 				render();
-				status = await readStatus(ctx, true, controller.signal, currentAccountId(ctx));
+				status = await readStatus(ctx, true, controller.signal, currentAccountId(ctx), (updated) => {
+					status = updated;
+					render();
+				});
 				if (generation !== statusGeneration) return;
 				loading = false;
 				render();

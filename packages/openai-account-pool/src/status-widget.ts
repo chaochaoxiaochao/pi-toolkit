@@ -17,7 +17,8 @@ function stateColor(state: AccountState): "success" | "warning" | "error" {
 }
 
 export function formatAccountStatusLine(account: PoolStatus["accounts"][number]): string {
-	return `${account.label} ${account.detail}${account.isPreferred ? " ★首选" : ""}${account.isCurrent ? " ●本会话" : ""}`;
+	const subscription = account.subscription ? `；${account.subscription}` : "";
+	return `${account.label} ${account.detail}${subscription}${account.isPreferred ? " ★首选" : ""}${account.isCurrent ? " ●本会话" : ""}`;
 }
 
 export class CodexPoolStatusWidget {
@@ -46,7 +47,7 @@ export class CodexPoolStatusWidget {
 		} else if (!this.status.enabled) {
 			lines.push(truncateToWidth(`  ${this.theme.fg("warning", this.status.summary)}`, width));
 		}
-		if (this.loading) lines.push(truncateToWidth(`  ${this.theme.fg("warning", "◌ 正在更新官网额度…")}`, width));
+		if (this.loading) lines.push(truncateToWidth(`  ${this.theme.fg("warning", "◌ 正在更新官网额度和订阅…")}`, width));
 		else if (this.updateFailed) lines.push(truncateToWidth(`  ${this.theme.fg("warning", "官网额度更新失败，显示上次缓存")}`, width));
 		for (const account of this.status?.accounts ?? []) {
 			const color = stateColor(account.state);
@@ -54,6 +55,8 @@ export class CodexPoolStatusWidget {
 			const suffix = `${account.isPreferred ? ` ${this.theme.fg("accent", "★首选")}` : ""}${account.isCurrent ? ` ${this.theme.fg("accent", "●本会话")}` : ""}`;
 			const baseWidth = Math.max(0, width - visibleWidth(suffix));
 			lines.push(`${truncateToWidth(base, baseWidth)}${suffix}`);
+			// Subscription stays on its own muted line so a narrow terminal cannot truncate it away.
+			if (account.subscription) lines.push(truncateToWidth(`    ${this.theme.fg("muted", account.subscription)}`, width));
 		}
 		return lines;
 	}
