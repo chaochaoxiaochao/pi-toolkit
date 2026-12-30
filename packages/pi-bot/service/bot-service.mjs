@@ -358,9 +358,10 @@ export class BotService {
 	chat({ task: id, limit = 200 }) {
 		const task = id ? this.task(id) : undefined;
 		const agent = task ? this.conversation(task) : this.mainAgent();
-		// A task conversation starts as a copy of the main one; show only what came after the fork.
-		const since = task?.big && agent.role === "conversation" ? agent.created_at : 0;
-		const messages = agent.session_file && (!task || since) ? this.transcript(agent.session_file).refresh().filter((item) => item.at >= since).slice(-limit) : [];
+		// A task conversation starts as a copy of the main one; show only what came after the fork. A small task has no conversation of its own.
+		const own = agent.role === "conversation";
+		const copied = own ? new Set(this.transcript(this.mainAgent().session_file).refresh().map((item) => item.id)) : new Set();
+		const messages = agent.session_file && (!task || own) ? this.transcript(agent.session_file).refresh().filter((item) => !copied.has(item.id)).slice(-limit) : [];
 		const forwards = this.db.all("SELECT * FROM events WHERE type='forwarded' AND (? IS NULL OR task_id=?) ORDER BY seq DESC LIMIT 50", task?.id ?? null, task?.id ?? null).reverse().map((row) => ({ taskId: row.task_id, title: json(row.data, {}).title, at: row.at }));
 		const waiting = task ? [] : this.db.all("SELECT text, created_at FROM outbox WHERE agent_id=? AND kind='said' AND state IN ('pending','sent')", agent.id).map((row) => ({ id: `waiting-${row.created_at}`, role: "user", text: row.text, at: row.created_at }));
 		return { messages: [...messages, ...waiting], forwards, busy: !!this.links.get(agent.id)?.busy };
