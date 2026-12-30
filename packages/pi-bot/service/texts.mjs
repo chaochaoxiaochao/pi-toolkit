@@ -123,3 +123,19 @@ export function taskMemory(task) {
 	);
 }
 export const statusName = (status) => STATUS[status];
+
+const fileName = (path) => String(path ?? "").split("/").at(-1);
+/** What a partner's tool call means, in a few words for the phone. */
+export function doing(tool, input = {}) {
+	const line = (words, detail) => `${words} ${String(detail ?? "").replace(/\s+/g, " ").trim().slice(0, 60)}`.trim();
+	switch (tool) {
+		case "bash": return line("正在跑", String(input.command ?? "").replace(/^\s*cd\s+\S+\s*(&&|;)\s*/, ""));
+		case "edit": case "write": return line("正在改", fileName(input.path));
+		case "read": return line("正在看", fileName(input.path));
+		case "grep": case "find": case "ls": return "正在找代码";
+		case "herdr_subagents": return "正在请另一个 Agent 帮忙";
+		case "web_search": case "source_check": case "fetch_content": case "get_search_content": return "正在查资料";
+		case "task_report": case "task_ask": return "正在汇报";
+		default: return "正在干活";
+	}
+}

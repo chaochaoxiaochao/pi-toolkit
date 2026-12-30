@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { danger, leavesTaskBranch, simpleCommands } from "../service/guard.mjs";
 import { nextRun, parseWhen } from "../service/when.mjs";
+import { doing } from "../service/texts.mjs";
 import { world } from "./world.mjs";
 
 test("guard finds pushes and recursive deletes, not mentions of them", () => {
@@ -70,4 +71,22 @@ test("a task conversation only touches its own task, and nobody but the user mer
 	assert.throws(() => service.tool(conversation, { name: "task_dispatch", args: {}, key: "x" }), /不能用/);
 	assert.throws(() => tool("task_merge", { task: mine }), /不能用/);
 	assert.throws(() => service.requestMerge(mine), /不能合入/);
+});
+
+test("the phone sees what a working partner does, not what it did", async (t) => {
+	const { service, dispatch } = await world(t), id = dispatch("fix");
+	const task = service.task(id), partner = service.partner(task);
+	service.db.update("agents", partner.id, { state: "open" });
+	service.links.set(partner.id, { peer: { notify() {} }, busy: true });
+	const says = (tool, input) => service.fromAgent(service.partner(task), "doing", { text: doing(tool, input) });
+	const seen = () => service.taskView(service.task(id)).doing;
+	const before = service.chatRevision;
+	await says("bash", { command: "cd /w && npm\n test" });
+	assert.equal(seen(), "正在跑 npm test");
+	await says("edit", { path: "/w/src/coupon.mjs" });
+	assert.equal(seen(), "正在改 coupon.mjs");
+	assert.equal(service.chatRevision, before, "phones are not woken for every call");
+	service.links.get(partner.id).busy = false;
+	assert.equal(seen(), null);
+	clearTimeout(service.doingTimer);
 });

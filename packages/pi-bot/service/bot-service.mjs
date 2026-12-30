@@ -29,6 +29,7 @@ const IDLE_LIMIT = 3 * MINUTE;
 const AUTO_RETURN_LIMIT = 5;
 /** How often one merge starts over because main moved during its check. */
 const MERGE_ATTEMPTS = 5;
+const DOING_INTERVAL = 3000;
 const BUSY = "('running','reviewing')";
 const LIVE = new Set(["queued", "running", "reviewing", "awaiting_user", "awaiting_merge", "unconfirmed"]);
 const BOT_TOOLS = { main: ["project_list", "task_list", "task_dispatch", "task_reply", "task_judge", "ask_user", "task_stop", "schedule_set", "rule_set"], conversation: ["project_list", "task_list", "task_reply", "task_judge", "ask_user", "task_stop"] };
@@ -111,6 +112,8 @@ export class BotService {
 	decisionView(row) {
 		return { id: row.id, taskId: row.task_id, kind: row.kind, question: row.question, options: json(row.options, []), recommended: row.recommended, reason: row.reason, by: row.by_whom, status: row.status, answer: row.answer, answerLabel: this.answerLabel(row), system: !!JSON.parse(row.source).type, createdAt: row.created_at, answeredAt: row.answered_at };
 	}
+	/** What a working partner does right now. Only in memory: after a restart the next tool call tells it again. */
+	doing(partner) { const link = partner?.state === "open" ? this.links.get(partner.id) : undefined; return link?.busy ? link.doing ?? null : null; }
 	taskView(row) {
 		const partner = this.db.get("SELECT * FROM agents WHERE role='partner' AND task_id=? ORDER BY phase=? DESC, id DESC", row.id, row.phase);
 		const reports = this.db.all("SELECT * FROM reports WHERE task_id=? AND kind='report' ORDER BY id", row.id).map((item) => this.report(item));
@@ -118,7 +121,7 @@ export class BotService {
 		return {
 			id: row.id, title: row.title, goal: row.goal, status: row.status, project: row.project, branch: row.branch, worktree: row.worktree,
 			readonly: !!row.readonly, conversation: this.conversation(row).session_file, partnerSession: partner?.session_file ?? null,
-			paneId: partner?.state === "open" ? partner.pane_id : null, returns: row.returns,
+			paneId: partner?.state === "open" ? partner.pane_id : null, doing: this.doing(partner), returns: row.returns,
 			steps: this.steps(row.id).map((step) => ({ index: step.idx + 1, text: step.text, status: step.status, result: step.result })),
 			reports: reports.map((item) => ({ id: item.id, ...item.payload, at: item.created_at })),
 			decisions: this.db.all("SELECT * FROM decisions WHERE task_id=? ORDER BY id", row.id).map((item) => this.decisionView(item)),
@@ -145,6 +148,8 @@ export class BotService {
 	wakePhones() { for (const wake of [...this.waiters]) wake(); }
 	/** The main or a task conversation has something new to read. */
 	chatChanged() { this.chatRevision++; this.wakePhones(); }
+	/** Partners call many tools. A phone hears about it at most every few seconds, and then reads the latest. */
+	doingChanged() { this.doingTimer ??= setTimeout(() => { this.doingTimer = undefined; if (!this.stopped) this.chatChanged(); }, DOING_INTERVAL).unref(); }
 	lastSeq() { return this.db.get("SELECT COALESCE(MAX(seq),0) AS seq FROM events").seq; }
 	sendEvents(peer) {
 		for (const row of this.db.all("SELECT * FROM events WHERE seq>? ORDER BY seq", peer.seq)) {
@@ -446,6 +451,7 @@ export class BotService {
 		if (method === "activity") {
 			if (params.busy !== undefined) {
 				link.busy = params.busy;
+				if (!params.busy) link.doing = undefined;
 				// After Escape the user is at the terminal: leave the partner alone for longer.
 				link.idleSince = params.busy || params.aborted ? undefined : Date.now();
 			}
@@ -459,6 +465,11 @@ export class BotService {
 		if (method === "delivered") {
 			const row = this.db.get("SELECT * FROM outbox WHERE id=? AND agent_id=?", params.id, agent.id);
 			if (row?.state === "sent") this.db.update("outbox", row.id, { state: "done" });
+			return;
+		}
+		if (method === "doing") {
+			const next = String(params.text ?? "").slice(0, 100);
+			if (next !== link.doing) { link.doing = next; this.doingChanged(); }
 			return;
 		}
 		if (method === "said") { this.chatChanged(); return; }
@@ -975,7 +986,7 @@ const PHONE = {
 			tasks: this.db.all("SELECT * FROM tasks ORDER BY id DESC LIMIT 100").map((row) => this.taskView(row)),
 			decisions: this.db.all("SELECT * FROM decisions WHERE status='pending' ORDER BY id").map((row) => this.decisionView(row)),
 			schedules: this.db.all("SELECT * FROM schedules ORDER BY id").map((row) => this.scheduleView(row)),
-			ready: this.mainReady(), last: last ?? null, herdrSession: this.herdr.session, seq: this.lastSeq(), chat: this.chatRevision,
+			ready: this.mainReady(), busy: !!this.links.get(main.id)?.busy, last: last ?? null, herdrSession: this.herdr.session, seq: this.lastSeq(), chat: this.chatRevision,
 		};
 	},
 	"chat.list"(params) { return this.chat(params); },
