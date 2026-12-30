@@ -70,6 +70,10 @@ export function connectSession(pi: ExtensionAPI, options: Options = {}): BotSess
 		if (message.role === "assistant") lastError = message.stopReason === "error" ? message.errorMessage || "模型报错" : undefined;
 		if (message.role === "custom" && message.customType === MESSAGE_TYPE && unconfirmed.delete(message.details?.id)) link?.tell("delivered", { id: message.details.id });
 	});
+	if (process.env.PI_BOT_ROLE !== "partner") pi.on("message_end", (event) => {
+		// The session file is written after this event; the phone reads it from there.
+		if (event.message.role === "user" || event.message.role === "assistant") setTimeout(() => link?.report("said"), 150);
+	});
 	pi.on("agent_start", () => { lastError = undefined; link?.report("activity", { busy: true }); });
 	const active = () => {
 		if (Date.now() - activityAt < ACTIVITY_MS) return;

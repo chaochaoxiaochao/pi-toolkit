@@ -44,6 +44,8 @@ export class BotService {
 		this.herdr = new Herdr(session);
 		this.links = new Map(); // agent id -> { peer, busy, idleSince, activeAt, wake }
 		this.watchers = new Set();
+		this.waiters = new Set(); // phones waiting for the next change
+		this.chatRevision = 0;
 		this.transcripts = new Map();
 		this.repairs = new Map(); // agent id -> recent restart times
 		this.jobs = new Set(); // running side effects, by key
@@ -94,7 +96,7 @@ export class BotService {
 	answerLabel(row) { return json(row.options, []).find((option) => option.id === row.answer)?.label ?? row.answer; }
 
 	decisionView(row) {
-		return { id: row.id, taskId: row.task_id, kind: row.kind, question: row.question, options: json(row.options, []), recommended: row.recommended, reason: row.reason, by: row.by_whom, status: row.status, answer: row.answer, createdAt: row.created_at, answeredAt: row.answered_at };
+		return { id: row.id, taskId: row.task_id, kind: row.kind, question: row.question, options: json(row.options, []), recommended: row.recommended, reason: row.reason, by: row.by_whom, status: row.status, answer: row.answer, answerLabel: this.answerLabel(row), system: !!JSON.parse(row.source).type, createdAt: row.created_at, answeredAt: row.answered_at };
 	}
 	taskView(row) {
 		const partner = this.db.get("SELECT * FROM agents WHERE role='partner' AND task_id=? ORDER BY phase=? DESC, id DESC", row.id, row.phase);
@@ -107,7 +109,7 @@ export class BotService {
 			steps: this.steps(row.id).map((step) => ({ index: step.idx + 1, text: step.text, status: step.status, result: step.result })),
 			reports: reports.map((item) => ({ id: item.id, ...item.payload, at: item.created_at })),
 			decisions: this.db.all("SELECT * FROM decisions WHERE task_id=? ORDER BY id", row.id).map((item) => this.decisionView(item)),
-			diff: JSON.parse(row.diff), bot: row.bot, notice: row.notice, merging: !!row.merge_requested,
+			diff: JSON.parse(row.diff), bot: row.bot, notice: row.notice, merging: !!row.merge_requested, base: this.project(row.project)?.base ?? "main",
 			big: !!row.big, finalReview: !!row.big && row.phase === this.steps(row.id).length, check: evidence.check ?? null, review: evidence.review ?? null,
 			messages: this.db.all("SELECT text, created_at FROM outbox WHERE task_id=? AND kind='user' ORDER BY id", row.id).map((item) => ({ text: json(item.text).words, at: item.created_at })),
 			createdAt: row.created_at, updatedAt: row.updated_at,
@@ -125,7 +127,12 @@ export class BotService {
 		if (!this.unsent || this.stopped) return;
 		this.unsent = false;
 		for (const peer of this.watchers) this.sendEvents(peer);
+		this.wakePhones();
 	}
+	wakePhones() { for (const wake of [...this.waiters]) wake(); }
+	/** The main or a task conversation has something new to read. */
+	chatChanged() { this.chatRevision++; this.wakePhones(); }
+	lastSeq() { return this.db.get("SELECT COALESCE(MAX(seq),0) AS seq FROM events").seq; }
 	sendEvents(peer) {
 		for (const row of this.db.all("SELECT * FROM events WHERE seq>? ORDER BY seq", peer.seq)) {
 			peer.notify("event", eventView(row));
@@ -417,6 +424,7 @@ export class BotService {
 			if (row?.state === "sent") this.db.update("outbox", row.id, { state: "done" });
 			return;
 		}
+		if (method === "said") { this.chatChanged(); return; }
 		if (method === "spoke") { if (link.wake) link.wake.spoke = true; return; }
 		if (method === "memory") return { text: this.memory(agent) };
 		if (agent.role === "partner") {
@@ -847,14 +855,14 @@ const PHONE = {
 			tasks: this.db.all("SELECT * FROM tasks ORDER BY id DESC LIMIT 100").map((row) => this.taskView(row)),
 			decisions: this.db.all("SELECT * FROM decisions WHERE status='pending' ORDER BY id").map((row) => this.decisionView(row)),
 			schedules: this.db.all("SELECT * FROM schedules ORDER BY id").map((row) => this.scheduleView(row)),
-			ready: this.mainReady(), last: last ?? null, seq: this.db.get("SELECT COALESCE(MAX(seq),0) AS seq FROM events").seq,
+			ready: this.mainReady(), last: last ?? null, herdrSession: this.herdr.session, seq: this.lastSeq(), chat: this.chatRevision,
 		};
 	},
 	"chat.list"(params) { return this.chat(params); },
 	/** Says something to the main conversation. The same key is sent once, however often the phone retries. */
 	"chat.send"({ text: words, key }) {
 		const dedupe = `said-${text(key, "key")}`;
-		if (!this.db.get("SELECT 1 FROM outbox WHERE dedupe=?", dedupe)) this.send(this.mainAgent(), "said", text(words, "text"), { dedupe });
+		if (!this.db.get("SELECT 1 FROM outbox WHERE dedupe=?", dedupe)) { this.send(this.mainAgent(), "said", text(words, "text"), { dedupe }); this.chatChanged(); }
 		return { ok: true };
 	},
 	async "project.add"(params) { return { project: await this.addProject(params) }; },
@@ -921,8 +929,21 @@ const PHONE = {
 		this.event("schedule", { scheduleId: row.id });
 		return { schedule: this.scheduleView(this.db.get("SELECT * FROM schedules WHERE id=?", row.id)) };
 	},
+	/** Answers as soon as anything changed since the given marks, or after `ms`. For clients that make one call at a time. */
+	"events.wait"({ since = 0, chat = 0, ms = 20_000 }, peer) {
+		const changed = () => this.lastSeq() !== since || this.chatRevision !== chat;
+		const marks = () => ({ seq: this.lastSeq(), chat: this.chatRevision });
+		if (changed()) return marks();
+		return new Promise((resolve) => {
+			const done = () => { clearTimeout(timer); this.waiters.delete(wake); peer.socket.off("close", done); if (!this.stopped) resolve(marks()); };
+			const wake = () => { if (changed()) done(); };
+			const timer = setTimeout(done, Math.min(ms, 25_000));
+			this.waiters.add(wake);
+			peer.socket.on("close", done);
+		});
+	},
 	"events.watch"({ since }, peer) {
-		const cursor = this.db.get("SELECT COALESCE(MAX(seq),0) AS seq FROM events").seq;
+		const cursor = this.lastSeq();
 		peer.seq = since ?? cursor;
 		peer.watching = true;
 		// Events go out after this reply, so the client knows the cursor first.
