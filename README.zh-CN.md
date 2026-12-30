@@ -8,7 +8,7 @@
 
 [pi.dev 商店页](https://pi.dev/packages/@maxiaochao/pi-toolkit) · [npm](https://www.npmjs.com/package/@maxiaochao/pi-toolkit) · [更新日志](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/CHANGELOG.md)
 
-给 [Pi](https://pi.dev) 增加后台任务、独立验收、分屏协作和 Git 工作树等能力。可以[全量安装](#全量安装)，也可以[只装需要的功能](#按需安装)。[四个外部集成](#独立选装)始终单独安装。
+给 [Pi](https://pi.dev) 增加后台任务、独立验收、分屏协作和 Git 工作树等能力。可以[全量安装](#全量安装)，也可以[只装需要的功能](#按需安装)。[五个外部集成](#独立选装)始终单独安装。
 
 ![pi-toolkit 全家桶总览](docs/screenshot.png)
 
@@ -89,7 +89,7 @@ pi update npm:@maxiaochao/pi-toolkit
 pi update npm:@maxiaochao/pi-goal
 ```
 
-从单装改为全量安装时，先用 `pi list` 查看已安装的包，再移除与主包重复的子包。例如，单装过 Goal 就执行 `pi remove npm:@maxiaochao/pi-goal`。独立选装的 4 个包不用移除。
+从单装改为全量安装时，先用 `pi list` 查看已安装的包，再移除与主包重复的子包。例如，单装过 Goal 就执行 `pi remove npm:@maxiaochao/pi-goal`。独立选装的 5 个包不用移除。
 
 ## 在 Pi 中试用
 

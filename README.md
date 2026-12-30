@@ -8,7 +8,7 @@
 
 [pi.dev package](https://pi.dev/packages/@maxiaochao/pi-toolkit) · [npm](https://www.npmjs.com/package/@maxiaochao/pi-toolkit) · [Changelog](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/CHANGELOG.md)
 
-Extend [Pi](https://pi.dev) with background tasks, independent goal reviews, multi-agent panes and Git worktrees. Install the [full toolkit](#full-toolkit) or [pick individual packages](#standalone-packages) for just the features you need. [Four integrations](#optional-integrations) are always separate.
+Extend [Pi](https://pi.dev) with background tasks, independent goal reviews, multi-agent panes and Git worktrees. Install the [full toolkit](#full-toolkit) or [pick individual packages](#standalone-packages) for just the features you need. [Five integrations](#optional-integrations) are always separate.
 
 ![pi-toolkit overview](docs/screenshot.png)
 

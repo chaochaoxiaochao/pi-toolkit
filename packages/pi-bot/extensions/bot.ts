@@ -49,7 +49,7 @@ const tools: Record<string, { label: string; description: string; parameters: TS
 		label: "定时", description: "新建定时，同名则更新。先跑脚本，有输出才叫醒你。",
 		parameters: Type.Object({
 			title: Type.String(), when: Type.String({ description: "每天 9:00、每周一 10:00 或 每 30 分钟" }),
-			script: Type.String({ description: "bash 检查脚本，在项目目录运行，只能查不能改。没变化就不输出；有变化就输出要点；以后不用再跑时用 exit 10" }),
+			script: Type.String({ description: "bash 检查脚本，在项目目录运行。项目是只读的，看远端更新用 git ls-remote。没变化就不输出；有变化就输出要点；以后不用再跑时用 exit 10" }),
 			prompt: Type.String({ description: "有变化时你要做什么" }), project: Type.Optional(Type.String()),
 		}),
 	},

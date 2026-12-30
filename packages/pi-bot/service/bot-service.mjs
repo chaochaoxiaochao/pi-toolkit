@@ -7,12 +7,13 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { addWorktree, checkoutOf, fastForward, git, head, isAncestor, mergeBase, numstat, openRepository, removeWorktree, trackedChanges, untracked } from "./git.mjs";
-import { danger, NO_PUSH_ENV } from "./guard.mjs";
+import { NO_PUSH_ENV, notACheck } from "./guard.mjs";
 import { Herdr } from "./herdr.mjs";
 import { Ledger } from "./ledger.mjs";
 import { findReview } from "./review.mjs";
 import { listen, Peer, refuse, RpcError } from "./rpc.mjs";
 import { run } from "./run.mjs";
+import { NEEDS_SANDBOX, runCheckScript, sandboxWorks } from "./sandbox.mjs";
 import * as say from "./texts.mjs";
 import { Transcript } from "./transcript.mjs";
 import { nextRun, parseWhen } from "./when.mjs";
@@ -58,6 +59,8 @@ export class BotService {
 		writeFileSync(join(this.home, "home", "AGENTS.md"), readFileSync(join(PACKAGE, "prompts", "bot.md"), "utf8"));
 		const settings = join(this.home, "home", ".pi", "settings.json");
 		if (!existsSync(settings)) writeFileSync(settings, `${JSON.stringify({ compaction: { keepRecentTokens: 8000 } }, null, 2)}\n`);
+		this.canSandbox = await sandboxWorks();
+		if (!this.canSandbox) console.error(NEEDS_SANDBOX);
 		await this.herdr.ensureServer();
 		if (!this.db.get("SELECT 1 FROM agents WHERE role='main'")) this.newAgent({ role: "main", state: "open" });
 		// A confirmed command that was running when the service died is reported, never repeated.
@@ -846,7 +849,8 @@ export class BotService {
 		// Moving the time first makes a missed schedule run once, however many times were missed.
 		this.db.update("schedules", id, { next_run_at: nextRun(schedule.when_text, now) });
 		const cwd = schedule.project ? this.project(schedule.project).dir : join(this.home, "home");
-		const result = await run("bash", ["-c", schedule.script], { cwd, env: this.cleanEnv(NO_PUSH_ENV), timeoutMs: COMMAND_TIMEOUT });
+		const projects = this.db.all("SELECT dir FROM projects").map((row) => row.dir).filter(existsSync);
+		const result = this.canSandbox ? await runCheckScript(schedule.script, { projects, hidden: [this.home], cwd, env: this.cleanEnv(NO_PUSH_ENV), timeoutMs: COMMAND_TIMEOUT }) : { code: 1, stdout: "", stderr: NEEDS_SANDBOX };
 		if (this.stopped) return;
 		const output = result.stdout.trim().slice(-6000), before = json(schedule.last, null);
 		const ended = result.code === 10, failed = !ended && result.code !== 0;
@@ -1066,9 +1070,9 @@ const TOOLS = {
 		parseWhen(when);
 		text(script, "script");
 		if (project) need(this.project(project), `没有项目 ${project}`);
-		const what = danger(script);
-		if (what) throw refuse(`定时脚本不能${what}`);
-		if (/\bgit\b[^\n;&|]*\b(merge|commit|reset|rebase|checkout|switch|update-ref)\b|bot\.sock|agents\.sock/.test(script)) throw refuse("定时脚本只能检查，不能改仓库");
+		const problem = notACheck(script);
+		if (problem) throw refuse(problem);
+		need(this.canSandbox !== false, NEEDS_SANDBOX);
 		const row = { when_text: when.trim(), script, prompt: text(prompt, "prompt"), project, enabled: true, next_run_at: nextRun(when, this.now()) };
 		const existing = this.db.get("SELECT id FROM schedules WHERE title=?", text(title, "title"));
 		const id = existing ? (this.db.update("schedules", existing.id, row), existing.id) : this.db.insert("schedules", { title: title.trim(), ...row });

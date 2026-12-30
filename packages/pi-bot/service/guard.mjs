@@ -99,5 +99,25 @@ export function danger(command) {
 	}
 }
 
+const GIT_READS = new Set(["status", "log", "diff", "show", "ls-remote", "ls-files", "ls-tree", "rev-parse", "rev-list", "describe", "blame", "grep", "cat-file", "for-each-ref", "show-ref", "merge-base", "shortlog", "name-rev", "version"]);
+
+/** Why a schedule's check script is refused when it is created. The sandbox enforces it; this only explains it early. */
+export function notACheck(script) {
+	const what = danger(script);
+	if (what) return `定时脚本不能${what}`;
+	for (const words of simpleCommands(script)) {
+		const [first, ...args] = unwrap(words), name = base(first);
+		if (name === "pi-bot" || name === "herdr") return `定时脚本不能用 ${name}，合入和操作终端只能由用户来做`;
+		if (/^(ba|z|da)?sh$/.test(name)) {
+			const at = args.findIndex((arg) => /^-[a-z]*c$/.test(arg)), inner = at >= 0 && notACheck(args[at + 1] ?? "");
+			if (inner) return inner;
+		}
+		if (name !== "git") continue;
+		while (args[0]?.startsWith("-")) if (/^(-C|-c|--git-dir|--work-tree|--namespace|--exec-path)$/.test(args.shift())) args.shift();
+		if (args.length && !GIT_READS.has(args[0])) return `定时脚本只能检查，不能用 git ${args[0]}。要看远端有没有更新，用 git ls-remote`;
+	}
+	if (/\b(bot|agents)\.sock\b/.test(script)) return "定时脚本不能连 bot 服务";
+}
+
 /** Environment that makes every `git push` fail, also from scripts and child programs. */
 export const NO_PUSH_ENV = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "url.pi-bot-blocked://.pushInsteadOf", GIT_CONFIG_VALUE_0: "" };

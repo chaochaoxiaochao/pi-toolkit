@@ -19,6 +19,7 @@ The bot's conversation and messages are in Chinese.
 
 - Linux with a systemd user session, Node.js 22.13+, Git 2.31+, Pi 1.10+ and [Herdr](https://herdr.dev) 0.9.5+
 - [Herdr Subagents](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/README.md) or the full toolkit in Pi. Partners use its `reviewer`, and a small task without a review is sent back.
+- For schedules: [bubblewrap](https://github.com/containers/bubblewrap), for example `sudo apt install bubblewrap`
 - A signed-in model for the bot. The default is `openai-codex/gpt-6.3-astra` with medium thinking.
 
 ## Install & Update

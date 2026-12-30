@@ -21,5 +21,5 @@ export async function world(t) {
 	let key = 0;
 	const tool = (name, args) => service.tool(service.mainAgent(), { name, args, key: String(++key) }).text;
 	const dispatch = (title) => { tool("task_dispatch", { project: "shop", title, goal: title }); return service.db.get("SELECT MAX(id) AS id FROM tasks").id; };
-	return { service, tool, dispatch, status: (id) => service.task(id).status };
+	return { service, home, repo, tool, dispatch, status: (id) => service.task(id).status };
 }

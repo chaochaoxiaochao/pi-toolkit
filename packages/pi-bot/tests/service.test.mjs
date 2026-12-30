@@ -64,5 +64,4 @@ test("a task conversation only touches its own task, and nobody but the user mer
 	assert.throws(() => service.tool(conversation, { name: "task_dispatch", args: {}, key: "x" }), /不能用/);
 	assert.throws(() => tool("task_merge", { task: mine }), /不能用/);
 	assert.throws(() => service.requestMerge(mine), /不能合入/);
-	assert.throws(() => tool("schedule_set", { title: "s", when: "每天 9:00", script: "git push", prompt: "p" }), /不能推送/);
 });

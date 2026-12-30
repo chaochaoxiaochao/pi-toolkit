@@ -47,6 +47,8 @@ Run `/pi-bot install` again after a change. A new model applies to a new bot con
 
 Say “every day at 9:00 check CI and tell me when it is red”. Times can be daily, weekly, or every N minutes or hours. The bot writes a check script. No output means nothing changed, and no model is called. Exit code 10 turns the schedule off. A run missed while the computer was off is made up once.
 
+Nobody confirms these scripts, so they run in a bubblewrap sandbox. Every registered project is read-only, and the bot, Herdr and your session bus are out of reach. A script cannot merge, pull, commit or push. To look for remote changes it uses `git ls-remote`, not `git fetch`. Network access stays on.
+
 ## Files
 
 Everything is in `~/.pi/agent/pi-bot/`: `ledger.db` (tasks, decisions, rules), `tasks/<id>/` (check logs and reports), `worktrees/` and `home/` (the main conversation's directory). Back up this directory and `pi-bot.json`. Projects get only a `bot/<id>` branch. After a merge the clean worktree is removed and the branch stays.
@@ -60,6 +62,7 @@ Everything is in `~/.pi/agent/pi-bot/`: `ledger.db` (tasks, decisions, rules), `
 | Every task is sent back for a missing review | Install Herdr Subagents, and check that its `reviewer` starts |
 | A model limit is reached | The task stays. Choose “retry” on the card when the limit resets. |
 | A task shows “未确认” | The partner stopped without a report. Open its terminal, or tell the bot how to continue. |
+| “请先安装 bubblewrap” | Install it and restart with `/pi-bot install`. Schedules never run without the sandbox. |
 | The phone shows no bot | `~/.pi/agent/pi-bot/bot.sock` must exist for the SSH user, and `sshd` must allow stream-local forwarding |
 
 You can type into a partner's terminal at any time. It keeps its session and still reports.

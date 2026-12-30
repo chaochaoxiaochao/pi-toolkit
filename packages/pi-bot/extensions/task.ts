@@ -73,7 +73,7 @@ export default function (pi: ExtensionAPI) {
 		if (session.info()?.task?.readonly && WRITE_TOOLS.has(event.toolName)) return { block: true, reason: "这是只读任务，不能改文件。" };
 		if (event.toolName !== "bash") return;
 		const { command } = event.input as { command: string };
-		if (/\bpi-bot\s+(merge|project|rules|install|uninstall)\b|\b(bot|agents)\.sock\b/.test(command)) return { block: true, reason: "合入和 bot 的设置只能由用户操作。" };
+		if (/\bpi-bot\s+(merge|project|rules|install|uninstall)\b|\b(bot|agents)\.sock\b|\bherdr\b.*\b(agent|pane)\s+(prompt|send-keys|send-text|run)\b/.test(command)) return { block: true, reason: "合入、bot 的设置和其他终端只能由用户操作。" };
 		const what = danger(command);
 		if (!what) return;
 		// Hold the call until the user decides. The service runs the command; it never runs here.
