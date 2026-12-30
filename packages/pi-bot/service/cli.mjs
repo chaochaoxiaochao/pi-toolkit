@@ -12,7 +12,7 @@ const HELP = `pi-bot：一个 bot 统筹所有项目
   pi-bot status                     看服务、主对话和任务
   pi-bot serve [--home DIR] [--config FILE] [--herdr-session NAME]
                                     在前台运行
-  pi-bot project add <目录> [--name 名字] [--alias 别名]... [--check 命令]
+  pi-bot project add <目录> [--name 名字] [--alias 别名]... [--check 命令] [--setup 准备命令]
   pi-bot project list
   pi-bot project remove <名字>
   pi-bot merge <任务编号>           合入一个等你合入的任务
@@ -128,11 +128,11 @@ export async function main([command, ...args]) {
 			return;
 		}
 		if (command === "project") {
-			const parsed = options(args.slice(1), ["name", "alias", "check"]);
+			const parsed = options(args.slice(1), ["name", "alias", "check", "setup"]);
 			if (args[0] === "add" && parsed.rest.length === 1) {
 				const dir = resolve(parsed.rest[0]);
-				const { project } = await request(socket, "project.add", { dir, name: parsed.one("name") ?? basename(dir), aliases: parsed.values.alias ?? [], check: parsed.one("check") });
-				console.log(`已登记 ${project.name}：${project.dir}（合入 ${project.base}）${project.check ? "" : "\n没有设置检查命令，汇报时不会重跑检查。加上 --check 可以设置。"}`);
+				const { project } = await request(socket, "project.add", { dir, name: parsed.one("name") ?? basename(dir), aliases: parsed.values.alias ?? [], check: parsed.one("check"), setup: parsed.one("setup") });
+				console.log(`已登记 ${project.name}：${project.dir}（合入 ${project.base}）${project.check ? "" : "\n没有设置检查命令，汇报时不会重跑检查。加上 --check 可以设置。"}${project.check && !project.setup ? "\n合入时，检查在只有已提交内容的干净目录里跑。要先装依赖的话，加上 --setup，例如 --setup \"npm ci\"。" : ""}`);
 				return;
 			}
 			if (args[0] === "remove" && parsed.rest.length === 1) { await request(socket, "project.remove", { name: parsed.rest[0] }); console.log("已移除"); return; }

@@ -28,7 +28,8 @@ export function dispatchText(task, project, extra = {}) {
 		!task.readonly && (step
 			? "- 这一步不用单独审查，全部做完后会统一审。"
 			: "- 提交后用 herdr_subagents 叫 reviewer 帮手审一遍，把上面的目标原文给它。审完再汇报。"),
-		project.check_cmd && !task.readonly && `- 检查命令：${project.check_cmd}。汇报后会自动重跑。`,
+		project.check_cmd && !task.readonly && `- 检查命令：${project.check_cmd}。汇报后会自动重跑。合入时还会在只有已提交内容的干净目录里再跑一次，需要的文件都要提交。`,
+		project.setup_cmd && !task.readonly && `- 准备命令（装依赖等）：${project.setup_cmd}`,
 		"- 做完用 task_report 汇报。只有调用 task_report 才算交活。",
 	);
 }

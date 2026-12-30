@@ -10,7 +10,7 @@ Run them as `/pi-bot …` inside Pi, or as `pi-bot …` when the package's `bin`
 |---|---|
 | `install` / `uninstall` | Install and start the systemd user service, or stop it. The ledger and branches stay. |
 | `status` | Show whether the bot is ready, and every unfinished task |
-| `project add <dir> [--name N] [--alias A]… [--check CMD]` | Register a Git project. Run it again to change it. |
+| `project add <dir> [--name N] [--alias A]… [--check CMD] [--setup CMD]` | Register a Git project. Run it again to change it. |
 | `project list` / `project remove <name>` | List or remove projects |
 | `merge <task>` | Merge a task that waits for you |
 | `rules [remove <id>]` | List or remove the rules you gave |
@@ -28,7 +28,11 @@ Merging, pushing and deleting always need your own action. A held push or recurs
 
 A partner's “done” is checked first. The service sends the work back without waking the bot when nothing is committed, the check command fails, or no `reviewer` run is recorded after the work started. Steps of a large task skip the review; one read-only partner reviews everything at the end.
 
-A merge first brings the latest `main` into the task branch and reruns the check. It is refused while your `main` checkout has uncommitted changes, new files included. This is checked again right before the branch moves. The task's own directory must show its branch with nothing uncommitted, before and after the check, so the commit that was checked is the commit that is merged. Otherwise the merge ends with a note that says what to fix. Tasks of one repository merge one after another, whatever names it is registered under.
+A merge happens in a throwaway directory that holds only committed content: the task branch plus the latest `main`. The check command runs there, and `main` moves to exactly that commit. Uncommitted work in the task's directory is neither checked nor merged; it stays where it is and a note names it. A conflict or a failed check goes back to the partner.
+
+The clean directory has no ignored files, so no `node_modules` and no local `.env`. If the check needs them, give the project a setup command: `/pi-bot project add <dir> --check "npm test" --setup "npm ci"`. When the setup command fails, the merge stops and you get a note. Write both commands with relative paths.
+
+A merge is refused while your `main` checkout has uncommitted changes, new files included, or while you rebase `main`. This is checked again right before `main` moves. A missing task branch is also refused. Tasks of one repository merge one after another, whatever names it is registered under.
 
 ## Settings
 

@@ -8,7 +8,7 @@
 | `bot.overview` | | 列表页要的全部数据：`{tasks, decisions, schedules, ready, last, herdrSession, seq, chat}` |
 | `chat.list` | `{task?}` | 主对话或任务对话的消息：`{messages, forwards, busy}` |
 | `chat.send` | `{text, key}` | 对主对话说话。同一个 `key` 只送一次，断线后可以放心重试 |
-| `project.add`、`project.list`、`project.remove` | `{name, dir, aliases?, check?}` 等 | 管理项目 |
+| `project.add`、`project.list`、`project.remove` | `{name, dir, aliases?, check?, setup?}` 等 | 管理项目 |
 | `task.list`、`task.get` | `{id}` | 任务 |
 | `task.message` | `{id, text, key?}` | 送给负责该任务的对话 |
 | `task.merge` | `{id}` | 排队合入，重复调用不会合第二次 |

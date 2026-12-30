@@ -3,13 +3,13 @@ import { chmodSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 const SCHEMA = `
-CREATE TABLE IF NOT EXISTS projects(name TEXT PRIMARY KEY, dir TEXT NOT NULL, store TEXT NOT NULL, aliases TEXT NOT NULL DEFAULT '[]', check_cmd TEXT, base TEXT NOT NULL, workspace_id TEXT);
+CREATE TABLE IF NOT EXISTS projects(name TEXT PRIMARY KEY, dir TEXT NOT NULL, store TEXT NOT NULL, aliases TEXT NOT NULL DEFAULT '[]', check_cmd TEXT, setup_cmd TEXT, base TEXT NOT NULL, workspace_id TEXT);
 CREATE TABLE IF NOT EXISTS tasks(
 	id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, goal TEXT NOT NULL, status TEXT NOT NULL, project TEXT NOT NULL,
 	branch TEXT, worktree TEXT, base_commit TEXT, merged_commit TEXT, readonly INTEGER NOT NULL DEFAULT 0, big INTEGER NOT NULL DEFAULT 0,
 	phase INTEGER NOT NULL DEFAULT 0, returns INTEGER NOT NULL DEFAULT 0, return_limit INTEGER NOT NULL DEFAULT 3, auto_returns INTEGER NOT NULL DEFAULT 0,
 	round_at INTEGER NOT NULL, model TEXT, bot TEXT NOT NULL DEFAULT 'main', notice TEXT, merge_requested INTEGER,
-	diff TEXT NOT NULL DEFAULT '{"files":0,"added":0,"removed":0}', artifacts TEXT NOT NULL DEFAULT '[]', queued_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+	diff TEXT NOT NULL DEFAULT '{"files":0,"added":0,"removed":0}', merging TEXT, queued_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS steps(task_id INTEGER NOT NULL, idx INTEGER NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', result TEXT, base_commit TEXT, PRIMARY KEY(task_id, idx));
 CREATE TABLE IF NOT EXISTS agents(
 	id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT NOT NULL, task_id INTEGER, phase INTEGER, session_id TEXT NOT NULL, session_file TEXT,

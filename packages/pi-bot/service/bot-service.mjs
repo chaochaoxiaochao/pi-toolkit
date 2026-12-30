@@ -6,7 +6,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addWorktree, checkoutOf, fastForward, git, head, isAncestor, mergeBase, numstat, openRepository, rebasing, removeWorktree, trackedChanges, uncommitted, untracked } from "./git.mjs";
+import { addWorktree, branchExists, branchHead, checkoutOf, fastForward, git, head, isAncestor, mergeBase, numstat, openRepository, rebasing, removeWorktree, trackedChanges, uncommitted, untracked, withCheckout } from "./git.mjs";
 import { NO_PUSH_ENV, notACheck } from "./guard.mjs";
 import { Herdr } from "./herdr.mjs";
 import { Ledger } from "./ledger.mjs";
@@ -36,6 +36,10 @@ const json = (text, fallback) => text ? JSON.parse(text) : fallback;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const need = (value, message) => { if (!value) throw refuse(message); return value; };
 const text = (value, name) => { if (typeof value !== "string" || !value.trim()) throw new RpcError(-32602, `${name} 不能为空`); return value.trim(); };
+
+class BranchGone extends Error {
+	constructor(branch) { super(`任务分支 ${branch} 已经不在了。恢复这个分支，或者停下任务重新派。`); }
+}
 
 export class BotService {
 	constructor({ home, config, session }) {
@@ -313,13 +317,13 @@ export class BotService {
 		if (typeof params !== "object" || Array.isArray(params)) throw new RpcError(-32602, "params 要是对象");
 		try { return await handler.call(this, params, peer); } finally { this.pump(); }
 	}
-	async addProject({ name, dir, aliases = [], check = null }) {
+	async addProject({ name, dir, aliases = [], check = null, setup = null }) {
 		const { root, store, base } = await openRepository(text(dir, "dir")).catch((error) => { throw refuse(`${dir} 不是能用的 Git 仓库：${error.message}`); });
 		await head(root).catch(() => { throw refuse(`${root} 还没有提交`); });
 		const known = this.project(text(name, "name"));
 		need(!known || known.store === store || !this.db.all("SELECT status FROM tasks WHERE project=?", known.name).some((task) => LIVE.has(task.status)), `${name} 还有没结束的任务，不能换成另一个仓库`);
-		this.db.run("INSERT INTO projects(name, dir, store, aliases, check_cmd, base) VALUES(?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET dir=excluded.dir, store=excluded.store, aliases=excluded.aliases, check_cmd=excluded.check_cmd, base=excluded.base",
-			text(name, "name"), root, store, JSON.stringify(aliases), check || null, base);
+		this.db.run("INSERT INTO projects(name, dir, store, aliases, check_cmd, setup_cmd, base) VALUES(?,?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET dir=excluded.dir, store=excluded.store, aliases=excluded.aliases, check_cmd=excluded.check_cmd, setup_cmd=excluded.setup_cmd, base=excluded.base",
+			text(name, "name"), root, store, JSON.stringify(aliases), check || null, setup || null, base);
 		this.event("project");
 		return projectView(this.project(name.trim()));
 	}
@@ -677,7 +681,15 @@ export class BotService {
 			return void await sleep(30_000);
 		}
 		this.repairs.set(id, [...recent, Date.now()]);
-		await this.openAgent(agent);
+		try { await this.openAgent(agent); } catch (error) {
+			if (!(error instanceof BranchGone)) throw error;
+			const task = this.task(agent.task_id);
+			this.db.tx(() => {
+				this.closeAgent(agent);
+				if (task.status === "running") this.stuck(task, error.message);
+				else this.setTask(task.id, { notice: error.message });
+			});
+		}
 	}
 	async openAgent(agent) {
 		const task = agent.task_id ? this.task(agent.task_id) : undefined;
@@ -733,6 +745,8 @@ export class BotService {
 	async worktree(task, project) {
 		if (task.worktree && existsSync(join(task.worktree, ".git"))) return task.worktree;
 		const path = task.worktree ?? join(this.home, "worktrees", `${task.id}-${project.name.replace(/[^\w.-]+/g, "-")}`);
+		// Only a task that never started gets a new branch. A lost one is not replaced: an empty branch would look like finished work.
+		if (task.base_commit && !(await branchExists(project.dir, task.branch))) throw new BranchGone(task.branch);
 		const base = task.base_commit ?? await head(project.dir, project.base);
 		mkdirSync(join(this.home, "worktrees"), { recursive: true, mode: 0o700 });
 		await addWorktree(project.dir, path, task.branch, base);
@@ -772,7 +786,7 @@ export class BotService {
 		const branch = await git(task.worktree, "branch", "--show-current");
 		if (branch !== task.branch) return [`没有提交到任务分支。现在在 ${branch || "游离的提交"} 上，应该在 ${task.branch} 上。`];
 		if (project.check_cmd) {
-			const result = await this.check(task, project, `check-${report.id}.log`);
+			const result = await this.inProject(project.check_cmd, task, task.worktree, `check-${report.id}.log`);
 			evidence.check = { ok: result.code === 0, command: project.check_cmd };
 			if (result.code !== 0) return [`检查没过：${project.check_cmd}${result.timedOut ? " 超时" : ` 退出码 ${result.code}`}`, `${result.stdout}\n${result.stderr}`.trim().slice(-3000)];
 			notes.push(`检查通过（${project.check_cmd}）`);
@@ -787,33 +801,16 @@ export class BotService {
 		const extra = await untracked(task.worktree);
 		if (extra.length) notes.push(`有 ${extra.length} 个没加进 Git 的文件：${extra.slice(0, 5).join("、")}`);
 	}
-	/** Runs the project's check in the task's worktree and remembers the files it leaves behind, such as coverage reports. */
-	async check(task, project, name) {
-		const before = new Set(await untracked(task.worktree));
-		const result = await run("bash", ["-c", project.check_cmd], { cwd: task.worktree, env: this.cleanEnv(NO_PUSH_ENV), timeoutMs: CHECK_TIMEOUT, log: join(this.home, "tasks", String(task.id), name) });
-		if (this.stopped) return result;
-		const left = (await untracked(task.worktree)).filter((file) => !before.has(file));
-		if (left.length && !this.stopped) this.db.update("tasks", task.id, { artifacts: [...new Set([...JSON.parse(this.task(task.id).artifacts), ...left])] });
-		return result;
-	}
-	/**
-	 * Why the task's worktree does not show exactly what would be merged. The user can work there at any time: a check that
-	 * passes thanks to an uncommitted change, or on another branch, says nothing about the task branch.
-	 */
-	async worktreeProblem(task) {
-		const partner = this.partner(task), help = "进终端处理好，或者写明原因退回给伙伴，再点合入。";
-		if (partner.state === "open" && this.links.get(partner.id)?.busy) return "伙伴还在终端里干活，没有合入。等它停下再点合入。";
-		const branch = await git(task.worktree, "branch", "--show-current");
-		if (branch !== task.branch) return `任务目录现在在 ${branch || "一个游离的提交"} 上，不在任务分支 ${task.branch} 上，没有合入。${help}`;
-		const artifacts = new Set(JSON.parse(this.task(task.id).artifacts));
-		const files = (await uncommitted(task.worktree)).split("\n").filter((line) => line && !(line.startsWith("?? ") && artifacts.has(line.slice(3))));
-		if (files.length) return `任务目录里有没提交的改动，合入后不会包含它们，所以没有合入。${help}\n${files.slice(0, 5).join("\n")}`;
+	/** Runs one of the project's own commands, which cannot push. */
+	inProject(command, task, cwd, log) {
+		return run("bash", ["-c", command], { cwd, env: this.cleanEnv(NO_PUSH_ENV), timeoutMs: CHECK_TIMEOUT, log: join(this.home, "tasks", String(task.id), log) });
 	}
 	cleanEnv(extra = {}) { return { ...this.herdr.env, GIT_TERMINAL_PROMPT: "0", ...extra }; }
 	/**
-	 * Merges one task. Each step can be repeated, so a restart in the middle continues safely.
-	 * The user can stop or return the task while a slow step runs. After every wait the request is checked again: a request
-	 * that is gone changes nothing any more, neither the branch nor the task.
+	 * Merges one task. The latest main and the task's commits meet in a throwaway checkout, the check runs there, and main
+	 * moves to exactly that commit. Nobody works in that directory, so what happens in the task's own one does not matter.
+	 * The user can stop or return the task at any time: after every wait the request is checked again, and a request that is
+	 * gone changes nothing any more.
 	 */
 	async merge(id) {
 		const project = this.project(this.task(id).project), request = this.task(id).merge_requested;
@@ -823,41 +820,41 @@ export class BotService {
 			return !!request && task.merge_requested === request && task.status === "awaiting_merge";
 		};
 		const refuseMerge = (notice) => { if (wanted()) this.setTask(id, { merge_requested: null, notice }); };
-		const back = (reason, detail) => this.db.tx(() => { if (wanted()) this.sendBack(this.task(id), detail ? `${reason}\n${detail}` : reason); });
-		const dirty = async (checkout) => {
+		const back = (reason, detail) => this.db.tx(() => { if (wanted()) this.sendBack(this.task(id), `${reason}\n${detail}`); });
+		// Why main cannot move now, because of what the user is doing with it.
+		const inUse = async (checkout) => {
+			if (rebasing(project.store, project.base)) return `你正在 rebase ${project.base}，没有合入。做完再点合入。`;
 			const files = checkout && await uncommitted(checkout);
 			return files && `${checkout} 里有没提交的改动，没有合入。先提交或收起这些改动，再点合入。\n${files.split("\n").slice(0, 5).join("\n")}`;
 		};
 		try {
-			await this.worktree(this.task(id), project); // the user may have deleted it
 			for (let attempt = 0; attempt < MERGE_ATTEMPTS; attempt++) {
-				const task = this.task(id), { worktree, branch } = task;
-				if (rebasing(project.store, project.base)) return refuseMerge(`你正在 rebase ${project.base}，没有合入。做完再点合入。`);
-				const before = await dirty(await checkoutOf(project.dir, project.base)) || await this.worktreeProblem(task);
-				if (before) return refuseMerge(before);
-				const current = await isAncestor(project.dir, project.base, branch);
-				if (!wanted()) return;
-				if (!current) {
-					const files = await mergeBase(worktree, project.base);
-					if (files) return back(`和最新的 ${project.base} 有冲突。先把 ${project.base} 并进当前分支，解决后提交。`, `冲突的文件：${files.join("、")}`);
+				const task = this.task(id), tip = await branchHead(project.dir, task.branch);
+				if (!tip) return refuseMerge(`${new BranchGone(task.branch).message}没有合入。`);
+				if (await isAncestor(project.dir, tip, project.base)) {
+					// Either the service died right after main moved, or there is nothing to merge. Only the ledger can tell.
+					const last = json(task.merging, {});
+					if (last.tip === tip && await isAncestor(project.dir, last.checked, project.base)) return this.merged(id, project, tip);
+					return refuseMerge(`任务分支 ${task.branch} 上没有 ${project.base} 还没有的提交，没有可以合入的内容。`);
 				}
+				const before = await inUse(await checkoutOf(project.dir, project.base));
+				if (before) return refuseMerge(before);
 				if (!wanted()) return;
-				// From here on, exactly this commit is checked and merged.
-				const checked = await head(project.dir, branch);
-				const result = project.check_cmd ? await this.check(task, project, "check-merge.log") : { code: 0 };
+				const path = join(this.home, "merging", String(id));
+				const { checked, end } = await withCheckout(project.dir, path, tip, () => this.checkMerge(project, task, path, wanted));
 				if (!wanted()) return;
-				const changed = await this.worktreeProblem(task) || (await head(project.dir, branch) !== checked || await head(worktree) !== checked) && `检查的时候，任务分支 ${branch} 有了新的提交，没有合入。确认后再点合入。`;
-				if (changed) return refuseMerge(changed);
-				if (result.code !== 0) return back(`检查没过。并入最新的 ${project.base} 后，${project.check_cmd} ${result.timedOut ? "超时" : `退出码 ${result.code}`}`, `${result.stdout}\n${result.stderr}`.trim().slice(-3000));
-				// The check can take minutes. In the meantime the user may have edited files in main, or stopped the task.
-				let edited;
+				if (end) return end.notice ? refuseMerge(end.notice) : back(end.back, end.detail);
+				// The check can take minutes. Ask again right before main moves.
+				let problem;
 				const outcome = await fastForward(project.dir, project.base, checked, async (checkout) => {
-					edited = rebasing(project.store, project.base) ? `你正在 rebase ${project.base}，没有合入。做完再点合入。` : await dirty(checkout);
-					return !edited && wanted();
+					problem = await inUse(checkout) || await branchHead(project.dir, task.branch) !== tip && `检查的时候，任务分支 ${task.branch} 变了，没有合入。确认后再点合入。`;
+					if (problem || !wanted()) return false;
+					this.db.update("tasks", id, { merging: { tip, checked } });
+					return true;
 				});
-				if (edited) return refuseMerge(edited);
-				if (outcome === "merged") return this.merged(id, project, checked);
-				if (outcome === "refused" || !wanted()) return;
+				if (problem) return refuseMerge(problem);
+				if (outcome === "merged") return this.merged(id, project, tip);
+				if (!wanted()) return;
 			}
 			refuseMerge(`检查的时候 ${project.base} 一直有新的提交，试了 ${MERGE_ATTEMPTS} 次都没有合入。稍后再点合入。`);
 		} catch (error) {
@@ -866,11 +863,31 @@ export class BotService {
 			refuseMerge(`没有合入：${String(error.message).slice(0, 300)}`);
 		}
 	}
+	/** Works in the throwaway checkout. Returns the commit that passed, or how the merge ends. */
+	async checkMerge(project, task, path, wanted) {
+		const files = await mergeBase(path, project.base, `Merge ${project.base} into ${task.branch}`);
+		if (files) return { end: { back: `和最新的 ${project.base} 有冲突。先把 ${project.base} 并进当前分支，解决后提交。`, detail: `冲突的文件：${files.join("、")}` } };
+		const checked = await head(path);
+		const output = (result) => `${result.timedOut ? "超时" : `退出码 ${result.code}`}\n${`${result.stdout}\n${result.stderr}`.trim().slice(-3000)}`;
+		if (project.check_cmd && project.setup_cmd && wanted()) {
+			const setup = await this.inProject(project.setup_cmd, task, path, "setup-merge.log");
+			// Usually the network or the command itself, which the partner cannot repair.
+			if (setup.code !== 0) return { end: { notice: `准备命令没成功，没有合入：${project.setup_cmd} ${output(setup)}`.slice(0, 600) } };
+		}
+		if (!project.check_cmd || !wanted()) return { checked };
+		const result = await this.inProject(project.check_cmd, task, path, "check-merge.log");
+		if (result.code === 0) return { checked };
+		const hint = `这次检查在一个干净的目录里跑，里面只有已提交的内容，并入了最新的 ${project.base}${project.setup_cmd ? `，先跑过准备命令 ${project.setup_cmd}` : ""}。先看是不是漏提交了文件。如果是缺依赖或本机配置，不要改代码绕过，用 task_ask 说明需要用户设置什么准备命令。`;
+		return { end: { back: `检查没过。${hint}`, detail: `${project.check_cmd} ${output(result)}` } };
+	}
 	/** Git has the merge now, so the ledger says so, even if the user stopped the task in that very moment. */
-	merged(id, project, commit) {
+	async merged(id, project, tip) {
+		const { worktree } = this.task(id);
+		// Uncommitted work is not part of the merge. Say so; the directory stays because Git does not remove it.
+		const left = existsSync(join(worktree, ".git")) ? await uncommitted(worktree).catch(() => "") : "";
 		if (this.stopped) return;
 		this.db.tx(() => {
-			this.setTask(id, { status: "merged", merge_requested: null, merged_commit: commit, notice: null });
+			this.setTask(id, { status: "merged", merge_requested: null, merged_commit: tip, notice: left ? `已合入。任务目录里还有没提交的内容，没有合入，保留在 ${worktree}\n${left.split("\n").slice(0, 5).join("\n")}` : null });
 			this.finish(this.task(id), `已合入 ${project.base}`);
 		});
 	}
@@ -944,7 +961,7 @@ export class BotService {
 }
 
 const clockText = (at) => { const date = new Date(at); return `${date.getMonth() + 1}月${date.getDate()}日 ${date.getHours()}:${String(date.getMinutes()).padStart(2, "0")}`; };
-const projectView = (row) => ({ name: row.name, dir: row.dir, aliases: JSON.parse(row.aliases), check: row.check_cmd, base: row.base });
+const projectView = (row) => ({ name: row.name, dir: row.dir, aliases: JSON.parse(row.aliases), check: row.check_cmd, setup: row.setup_cmd, base: row.base });
 const eventView = (row) => ({ ...json(row.data, {}), seq: row.seq, type: row.type, at: row.at, ...(row.task_id ? { taskId: row.task_id } : {}), ...(row.decision_id ? { decisionId: row.decision_id } : {}) });
 
 // `this` is the service.

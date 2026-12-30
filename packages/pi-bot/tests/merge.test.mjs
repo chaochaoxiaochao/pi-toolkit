@@ -1,7 +1,7 @@
 // Merging with real Git and a check that waits until the test lets it finish.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { world } from "./world.mjs";
@@ -31,7 +31,8 @@ async function ready(t) {
 	const finish = (n, code = 0) => writeFileSync(join(home, `go.${n}`), String(code));
 	const merge = (id) => { service.requestMerge(id); return service.merge(id); };
 	const messages = (id) => service.db.get("SELECT COUNT(*) AS n FROM outbox WHERE kind='partner' AND task_id=?", id).n;
-	return { ...w, git, commit, waiting, started, finish, merge, messages, main: () => git(repo, "rev-parse", "main") };
+	const last = (id) => service.db.get("SELECT text FROM outbox WHERE task_id=? AND kind='partner' ORDER BY id DESC", id).text;
+	return { ...w, last, git, commit, waiting, started, finish, merge, messages, main: () => git(repo, "rev-parse", "main") };
 }
 
 for (const [outcome, code] of [["passes", 0], ["fails", 1]]) test(`stopping during a slow check that ${outcome} neither merges nor revives the task`, async (t) => {
@@ -87,7 +88,7 @@ for (const [what, file] of [["an unrelated tracked file", "tracked.txt"], ["a ne
 	assert.equal(w.status(id), "merged", "after cleaning up it merges");
 });
 
-test("a fix that is not committed cannot make the check pass for the merge", async (t) => {
+test("only committed content is checked: an uncommitted fix does not help, and later does", async (t) => {
 	const w = await ready(t);
 	const { id, worktree } = await w.waiting("fix", { file: "code.txt" });
 	w.service.db.run("UPDATE projects SET check_cmd='! grep -q rule rules.txt || grep -q fixed code.txt'");
@@ -96,62 +97,135 @@ test("a fix that is not committed cannot make the check pass for the merge", asy
 	writeFileSync(join(worktree, "code.txt"), "fixed\n");
 	await w.merge(id);
 	assert.equal(w.main(), before);
-	assert.equal(w.status(id), "awaiting_merge");
-	assert.match(w.service.task(id).notice, /任务目录里有没提交的改动[\s\S]*code\.txt/);
+	assert.match(w.last(id), /退回：检查没过[\s\S]*漏提交/);
 	w.git(worktree, "commit", "-qam", "fix");
+	w.service.setTask(id, { status: "awaiting_merge" });
 	await w.merge(id);
 	assert.equal(w.status(id), "merged");
 	assert.match(w.git(w.repo, "show", "main:code.txt"), /fixed/, "what passed the check is what main has");
 });
 
-test("a new file the task forgot to add stops the merge, files left by the check do not", async (t) => {
+for (const [when, during] of [["before", false], ["during", true]]) test(`a missing module added next to the check's own output ${when} the check does not reach main unnoticed`, async (t) => {
 	const w = await ready(t);
-	const { id, worktree } = await w.waiting("files");
-	w.service.db.run("UPDATE projects SET check_cmd='mkdir -p coverage && date > coverage/report'");
-	await w.service.check(w.service.task(id), w.service.project("shop"), "check.log"); // the check after the report
-	writeFileSync(join(worktree, "forgotten.txt"), "x");
-	await w.merge(id);
-	assert.match(w.service.task(id).notice, /forgotten\.txt/);
-	assert.doesNotMatch(w.service.task(id).notice, /coverage/);
-	w.git(worktree, "add", "forgotten.txt");
+	const { id, worktree } = await w.waiting("module");
+	w.finish("module");
+	const wait = during ? `touch ${w.home}/started.${when}; while [ ! -e ${w.home}/go.${when} ]; do sleep 0.02; done;` : "";
+	const check = `mkdir -p coverage; date > coverage/report; ${wait} test -e coverage/module.js`;
+	w.service.db.run("UPDATE projects SET check_cmd=?", check);
+	mkdirSync(join(worktree, "coverage"));
+	writeFileSync(join(worktree, "coverage", "report"), "from the check after the report");
+	const add = () => writeFileSync(join(worktree, "coverage", "module.js"), "x");
+	const before = w.main();
+	if (!during) add();
+	const running = w.merge(id);
+	if (during) { await w.started(when); add(); w.finish(when); }
+	await running;
+	assert.equal(w.main(), before);
+	assert.match(w.last(id), /退回：检查没过/);
+	w.git(worktree, "add", "coverage/module.js");
 	w.git(worktree, "commit", "-qm", "add");
+	w.service.setTask(id, { status: "awaiting_merge" });
 	await w.merge(id);
 	assert.equal(w.status(id), "merged");
+	assert.equal(w.git(w.repo, "ls-files", "coverage"), "coverage/module.js", "the check's own output stays out of main");
 });
 
-for (const [what, args] of [["another branch", ["switch", "-qc", "elsewhere"]], ["a detached commit", ["switch", "-q", "--detach", "HEAD~1"]]]) test(`a worktree on ${what} is refused at once and frees the queue`, async (t) => {
+test("the task's directory does not matter: another branch, a detached commit, edits, or no directory", async (t) => {
 	const w = await ready(t);
-	const wrong = await w.waiting("wrong"), next = await w.waiting("next");
-	w.commit(w.repo, "ahead.txt", "main moved\n"); // merging main into the wrong branch would now be tempting
-	w.git(wrong.worktree, ...args);
-	const elsewhere = w.git(wrong.worktree, "rev-parse", "HEAD"), before = w.main();
-	w.finish("wrong");
+	const states = {
+		switched: (dir) => w.git(dir, "switch", "-qc", "elsewhere"),
+		detached: (dir) => w.git(dir, "switch", "-q", "--detach", "HEAD~1"),
+		edited: (dir) => writeFileSync(join(dir, "tracked.txt"), "not committed\n"),
+		gone: (dir) => rmSync(dir, { recursive: true, force: true }),
+	};
+	for (const [name, change] of Object.entries(states)) {
+		const { id, worktree } = await w.waiting(name);
+		w.commit(w.repo, `${name}-main.txt`, "main moved\n");
+		change(worktree);
+		const at = existsSync(worktree) && w.git(worktree, "rev-parse", "HEAD");
+		w.finish(name);
+		await w.merge(id);
+		assert.equal(w.status(id), "merged", `${name}: ${w.service.task(id).notice}`);
+		assert.equal(w.git(w.repo, "show", `main:${name}.txt`), name);
+		assert.equal(w.git(w.repo, "show", "main:tracked.txt"), "base");
+		if (at) assert.equal(w.git(worktree, "rev-parse", "HEAD"), at, "the merge does not touch the directory");
+		if (name === "edited") assert.match(w.service.task(id).notice, /没有合入，保留在[\s\S]*tracked\.txt/, "work that was not merged is named");
+		else assert.equal(w.service.task(id).notice, null);
+	}
+	assert.deepEqual(readdirSync(join(w.service.home, "merging")), [], "throwaway directories are removed");
+	assert.doesNotMatch(w.git(w.repo, "worktree", "list"), /merging/);
+});
+
+test("a lost task branch is never replaced by an empty one, and frees the queue", async (t) => {
+	const w = await ready(t);
+	const lost = await w.waiting("lost"), next = await w.waiting("next");
+	const { branch } = w.service.task(lost.id), before = w.main();
+	rmSync(lost.worktree, { recursive: true, force: true });
+	w.git(w.repo, "worktree", "prune");
+	w.git(w.repo, "branch", "-D", branch);
+	w.finish("lost");
 	w.finish("next");
-	await w.merge(wrong.id);
-	assert.equal(w.status(wrong.id), "awaiting_merge");
-	assert.match(w.service.task(wrong.id).notice, /不在任务分支/);
-	assert.equal(w.service.task(wrong.id).merge_requested, null, "the request ends");
-	assert.ok(!existsSync(join(w.home, "started.wrong")), "nothing was checked");
-	assert.equal(w.git(wrong.worktree, "rev-parse", "HEAD"), elsewhere, "the other branch is untouched");
+	await w.merge(lost.id);
+	assert.equal(w.status(lost.id), "awaiting_merge");
+	assert.match(w.service.task(lost.id).notice, /已经不在了/);
+	assert.equal(w.service.task(lost.id).merge_requested, null);
 	assert.equal(w.main(), before);
+	await assert.rejects(w.service.worktree(w.service.task(lost.id), w.service.project("shop")), /已经不在了/, "nor for a partner that starts again");
+	assert.equal(w.git(w.repo, "branch", "--list", branch), "");
 	await w.merge(next.id);
 	assert.equal(w.status(next.id), "merged");
 });
 
-test("switching branches or committing in the worktree during the check stops the merge", async (t) => {
+test("a branch without anything new is not reported as merged; a merge the service did not live to record is", async (t) => {
 	const w = await ready(t);
-	const change = { switched: (dir) => w.git(dir, "switch", "-qc", "elsewhere"), committed: (dir) => w.commit(dir, "late.txt", "x"), edited: (dir) => writeFileSync(join(dir, "tracked.txt"), "x") };
-	for (const [name, act] of Object.entries(change)) {
-		const { id, worktree } = await w.waiting(name);
-		const before = w.main(), running = w.merge(id);
-		await w.started(name);
-		act(worktree);
-		w.finish(name);
-		await running;
-		assert.equal(w.status(id), "awaiting_merge", name);
-		assert.ok(w.service.task(id).notice, name);
-		assert.equal(w.main(), before, name);
-	}
+	const empty = await w.waiting("empty"), done = await w.waiting("done");
+	w.commit(w.repo, "later.txt", "x");
+	w.git(empty.worktree, "reset", "-q", "--hard", "main");
+	await w.merge(empty.id);
+	assert.equal(w.status(empty.id), "awaiting_merge");
+	assert.match(w.service.task(empty.id).notice, /没有可以合入的内容/);
+
+	w.finish("done");
+	const record = w.service.merged;
+	w.service.merged = async () => {}; // killed right after main moved
+	await w.merge(done.id);
+	w.service.merged = record;
+	assert.equal(w.status(done.id), "awaiting_merge");
+	const after = w.main();
+	await w.service.merge(done.id); // the restarted service finds the request again
+	assert.equal(w.status(done.id), "merged");
+	assert.equal(w.main(), after, "and does not merge twice");
+});
+
+test("a commit on the task branch during the check stops the merge", async (t) => {
+	const w = await ready(t);
+	const { id, worktree } = await w.waiting("late");
+	const before = w.main(), running = w.merge(id);
+	await w.started("late");
+	w.commit(worktree, "more.txt", "x");
+	w.finish("late");
+	await running;
+	assert.equal(w.status(id), "awaiting_merge");
+	assert.match(w.service.task(id).notice, /任务分支 .* 变了/);
+	assert.equal(w.main(), before);
+	await w.merge(id);
+	assert.equal(w.status(id), "merged");
+	assert.equal(w.git(w.repo, "show", "main:more.txt"), "x");
+});
+
+test("the setup command prepares the clean directory; when it fails the user hears about it", async (t) => {
+	const w = await ready(t);
+	const { id } = await w.waiting("deps");
+	await w.service.addProject({ name: "shop", dir: w.repo, check: "test -e node_modules/ok", setup: "echo no network; exit 3" });
+	const sent = w.messages(id);
+	await w.merge(id);
+	assert.equal(w.status(id), "awaiting_merge");
+	assert.match(w.service.task(id).notice, /准备命令没成功[\s\S]*退出码 3[\s\S]*no network/);
+	assert.equal(w.messages(id), sent, "the partner cannot repair that");
+	await w.service.addProject({ name: "shop", dir: w.repo, check: "test -e node_modules/ok", setup: "mkdir node_modules && touch node_modules/ok" });
+	await w.merge(id);
+	assert.equal(w.status(id), "merged");
+	assert.ok(!existsSync(join(w.repo, "node_modules")));
 });
 
 test("main that keeps moving ends the merge after a few tries", async (t) => {
@@ -181,15 +255,6 @@ test("main is left alone while the user rebases it", async (t) => {
 	assert.match(w.service.task(id).notice, /rebase/);
 	assert.equal(w.main(), before);
 	w.git(w.repo, "rebase", "--abort");
-});
-
-test("a deleted worktree comes back for the merge", async (t) => {
-	const w = await ready(t);
-	const { id, worktree } = await w.waiting("gone");
-	rmSync(worktree, { recursive: true, force: true });
-	w.finish("gone");
-	await w.merge(id);
-	assert.equal(w.status(id), "merged");
 });
 
 test("a project cannot switch repositories under a running task, and its schedule ends with it", async (t) => {

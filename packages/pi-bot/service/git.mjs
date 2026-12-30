@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { run } from "./run.mjs";
 
@@ -22,10 +22,24 @@ export async function openRepository(dir) {
 	return { root, store, base: await git(root, "symbolic-ref", "--short", "HEAD") };
 }
 
+export const branchExists = (repo, branch) => ok(repo, "show-ref", "--verify", "--quiet", `refs/heads/${branch}`);
+/** The branch's commit, or undefined when the branch is gone. */
+export const branchHead = async (repo, branch) => await branchExists(repo, branch) ? head(repo, `refs/heads/${branch}`) : undefined;
+
 export async function addWorktree(repo, path, branch, base) {
-	const exists = await ok(repo, "show-ref", "--verify", "--quiet", `refs/heads/${branch}`);
+	const exists = await branchExists(repo, branch);
 	await git(repo, "worktree", "prune");
 	await git(repo, "worktree", "add", "--quiet", ...(exists ? [path, branch] : ["-b", branch, path, base]));
+}
+
+/** Calls `work` while `path` is a fresh checkout of exactly this commit, on no branch. The directory is removed afterwards. */
+export async function withCheckout(repo, path, commit, work) {
+	const clear = async () => { rmSync(path, { recursive: true, force: true, maxRetries: 3 }); await git(repo, "worktree", "prune"); };
+	await clear(); // left behind when the service was killed
+	try {
+		await git(repo, "worktree", "add", "--quiet", "--detach", path, commit);
+		return await work();
+	} finally { await clear(); }
 }
 
 /** Removes a clean worktree. Git refuses when it still has files of its own, and then it stays. */
@@ -61,12 +75,11 @@ export function rebasing(store, branch) {
 	}));
 }
 
-/** Merges the latest base into the task branch. Returns the conflicting files, or undefined when it merged. */
-export async function mergeBase(worktree, base) {
-	const failure = await git(worktree, "merge", "--no-edit", base).then(() => undefined, (error) => error);
+/** Merges the latest base into what is checked out. Returns the conflicting files, or undefined when it merged. */
+export async function mergeBase(worktree, base, message) {
+	const failure = await git(worktree, "merge", "-m", message, base).then(() => undefined, (error) => error);
 	if (!failure) return;
 	const files = (await git(worktree, "diff", "--name-only", "--diff-filter=U")).split("\n").filter(Boolean);
-	await git(worktree, "merge", "--abort").catch(() => {});
 	if (files.length === 0) throw failure;
 	return files;
 }
