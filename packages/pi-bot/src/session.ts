@@ -51,8 +51,10 @@ export function connectSession(pi: ExtensionAPI, options: Options = {}): BotSess
 		pi.sendMessage(message, { triggerTurn: true, deliverAs: delivery.kind === "wake" ? "followUp" : "steer" });
 	};
 
-	pi.on("session_start", (_event, ctx) => {
-		context = ctx;
+	pi.on("session_start", (_event, ctx) => { context = ctx; });
+	// Connect after every extension's session_start: a message delivered earlier would run without, for example, account pools.
+	pi.on("resources_discover", (_event, ctx) => {
+		link?.close();
 		link = new ServiceLink(socket, () => ({
 			token, sessionFile: ctx.sessionManager.getSessionFile(), sessionId: ctx.sessionManager.getSessionId(), pid: process.pid, idle: ctx.isIdle(),
 			delivered: [...storedIds(), ...unconfirmed], ...options.hello?.(),
