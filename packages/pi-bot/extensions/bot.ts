@@ -12,6 +12,9 @@ const COMPACT_TOKENS = 40_000;
 /** A context that is still large after compaction must grow this much before the next try. */
 const COMPACT_GROWTH = 10_000;
 
+/** What a compacted task conversation keeps word for word besides the ledger's text: the last few messages it received. */
+const KEEP_MESSAGES = 3;
+
 const task = Type.Integer({ description: "任务编号" });
 const tools: Record<string, { label: string; description: string; parameters: TSchema }> = {
 	project_list: { label: "查项目", description: "列出登记过的项目：名字、别名、目录、检查命令。", parameters: Type.Object({}) },
@@ -98,7 +101,9 @@ export default function (pi: ExtensionAPI) {
 		if (main) return;
 		// The ledger already holds the task, so no model writes a summary here.
 		const { text } = await session.link().call("memory", {}, event.signal);
-		return { compaction: { summary: text, firstKeptEntryId: event.preparation.firstKeptEntryId, tokensBefore: event.preparation.tokensBefore } };
+		const starts = event.branchEntries.filter((entry: any) => entry.type === "custom_message" || (entry.type === "message" && entry.message.role === "user"));
+		const recent = starts.at(-KEEP_MESSAGES) ?? { id: event.preparation.firstKeptEntryId };
+		return { compaction: { summary: text, firstKeptEntryId: recent.id, tokensBefore: event.preparation.tokensBefore } };
 	});
 	pi.on("session_compact", async () => {
 		if (!main) return;

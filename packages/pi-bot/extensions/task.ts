@@ -77,7 +77,7 @@ export default function (pi: ExtensionAPI) {
 		const what = danger(command);
 		if (!what) return;
 		// Hold the call until the user decides. The service runs the command; it never runs here.
-		const { text } = await session.link().call("confirm", { command, cwd: ctx.cwd, danger: what }, ctx.signal);
+		const { text } = await session.link().call("confirm", { command, cwd: ctx.cwd, danger: what, key: event.toolCallId }, ctx.signal);
 		return { block: true, reason: text };
 	});
 }

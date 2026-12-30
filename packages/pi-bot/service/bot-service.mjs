@@ -6,7 +6,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addWorktree, checkoutOf, fastForward, git, head, isAncestor, mergeBase, numstat, openRepository, trackedChanges, untracked } from "./git.mjs";
+import { addWorktree, checkoutOf, fastForward, git, head, isAncestor, mergeBase, numstat, openRepository, removeWorktree, trackedChanges, untracked } from "./git.mjs";
 import { danger, NO_PUSH_ENV } from "./guard.mjs";
 import { Herdr } from "./herdr.mjs";
 import { Ledger } from "./ledger.mjs";
@@ -60,7 +60,11 @@ export class BotService {
 		if (!existsSync(settings)) writeFileSync(settings, `${JSON.stringify({ compaction: { keepRecentTokens: 8000 } }, null, 2)}\n`);
 		await this.herdr.ensureServer();
 		if (!this.db.get("SELECT 1 FROM agents WHERE role='main'")) this.newAgent({ role: "main", state: "open" });
-		this.startedAt = Date.now();
+		// A confirmed command that was running when the service died is reported, never repeated.
+		for (const row of this.db.all("SELECT * FROM decisions WHERE kind='confirm' AND json_extract(source,'$.execute')='started'")) {
+			const source = JSON.parse(row.source);
+			this.db.tx(() => this.confirmDone(this.task(row.task_id), row, source, `bot 服务在执行时停了，不确定有没有做完，不会自动再执行：${source.command}`));
+		}
 		this.agentServer = await listen(join(this.home, "agents.sock"), (socket) => this.agentPeer(socket));
 		this.server = await listen(join(this.home, "bot.sock"), (socket) => {
 			const peer = new Peer(socket, (method, params, from) => this.phone(method, params, from));
@@ -338,6 +342,7 @@ export class BotService {
 	lastReport(task) { return this.report(this.db.get("SELECT * FROM reports WHERE task_id=? AND kind='report' ORDER BY id DESC", task.id)); }
 	/** The command ran or was refused. A partner still waiting on it gets the result as its tool result. */
 	confirmDone(task, row, source, message) {
+		this.db.update("decisions", row.id, { source: { ...JSON.parse(this.db.get("SELECT source FROM decisions WHERE id=?", row.id).source), ...(source.execute ? { execute: "done" } : {}), result: message } });
 		const status = this.task(task.id).status;
 		if (status === "awaiting_user" && !this.pending(task, "confirm").length) this.setTask(task.id, { status: this.pending(task, "choice").length ? "awaiting_user" : source.status, notice: null });
 		if (this.release(row.id, message)) return;
@@ -520,11 +525,15 @@ export class BotService {
 		if (agent.role === "partner" || !wake?.task_id) return;
 		const task = this.task(wake.task_id);
 		if (error && LIVE.has(task.status)) return this.askAboutError(task, "bot ", error, wake.id, task.status);
-		const report = wake.report_id && this.report(this.db.get("SELECT * FROM reports WHERE id=? AND state='waiting'", wake.report_id));
-		if (!report) return;
-		if (!wake.nagged) {
-			const id = this.send(agent, "wake", say.nagWake(task, wake.text), { taskId: task.id, reportId: report.id, dedupe: `nag-${report.id}` });
-			return id;
+		const report = wake.report_id && this.db.get("SELECT * FROM reports WHERE id=? AND state='waiting'", wake.report_id);
+		if (report) this.chase(task, this.report(report));
+	}
+	/** The bot was told about a report and did nothing with it. */
+	chase(task, report) {
+		const agent = this.conversation(task), dedupe = `nag-${report.id}`;
+		if (!this.db.get("SELECT 1 FROM outbox WHERE dedupe=?", dedupe)) {
+			const first = this.db.get("SELECT text FROM outbox WHERE report_id=? ORDER BY id", report.id);
+			return this.send(agent, "wake", say.nagWake(task, first.text), { taskId: task.id, reportId: report.id, dedupe });
 		}
 		this.setTask(task.id, { status: "awaiting_user" });
 		if (report.kind === "ask") {
@@ -540,14 +549,17 @@ export class BotService {
 		return [tasks.length ? "账本里的任务资料：" : "现在没有进行中的任务。", ...tasks.map((task) => say.taskMemory(this.taskView(task)))].join("\n\n");
 	}
 	/** Holds a push or delete until the user decides. The partner's tool call waits for the result. */
-	confirm(agent, { command, cwd, danger: what }) {
+	confirm(agent, { command, cwd, danger: what, key }) {
 		const task = this.task(agent.task_id);
 		need(LIVE.has(task.status) && this.partner(task)?.id === agent.id, "任务已经结束");
-		const same = this.pending(task, "confirm").find((row) => { const source = JSON.parse(row.source); return source.command === command && source.cwd === cwd; });
+		// After a reconnect the partner repeats the call. The same call never asks, or runs, twice.
+		const same = this.db.get("SELECT * FROM decisions WHERE task_id=? AND kind='confirm' AND json_extract(source,'$.key')=?", task.id, key);
+		const result = same && JSON.parse(same.source).result;
+		if (result) return { text: result };
 		const id = same?.id ?? this.db.tx(() => {
 			const decision = this.decide(task, {
 				kind: "confirm", question: `伙伴要${what}，允许吗？\n${command}`, options: [{ id: "allow", label: "允许这一次" }, { id: "deny", label: "不允许" }],
-				reason: `在 ${cwd} 执行。允许后由 bot 服务执行一次。`, source: { command, cwd, status: task.status === "awaiting_user" ? "running" : task.status },
+				reason: `在 ${cwd} 执行。允许后由 bot 服务执行一次。`, source: { command, cwd, key, status: task.status === "awaiting_user" ? "running" : task.status },
 			});
 			this.setTask(task.id, { status: "awaiting_user" });
 			return decision;
@@ -587,7 +599,7 @@ export class BotService {
 			if (row.kind === "wake") {
 				// One matter at a time; what the user says goes first.
 				if (link.busy || link.wake || rows.some((other) => other.state === "sent" || other.kind === "said" || other.kind === "user")) return;
-				link.wake = { ...row, nagged: row.dedupe?.startsWith("nag-") };
+				link.wake = { ...row };
 			}
 			if (row.kind === "partner" && this.task(agent.task_id).status !== "running") return;
 			this.db.update("outbox", row.id, { state: "sent" });
@@ -608,7 +620,10 @@ export class BotService {
 			const { pid } = this.links.get(id) ?? {};
 			if (Number.isInteger(pid) && pid > 1) try { process.kill(pid, "SIGKILL"); } catch (error) { if (error.code !== "ESRCH") throw error; }
 			this.db.update("agents", id, { pane_id: null, workspace_id: null });
-			if (agent.task_id) this.event("task", { taskId: agent.task_id });
+			if (!agent.task_id) return;
+			const task = this.task(agent.task_id), repo = this.project(task.project)?.dir;
+			if (task.status === "merged" && repo && existsSync(task.worktree)) await removeWorktree(repo, task.worktree);
+			this.event("task", { taskId: agent.task_id });
 			return;
 		}
 		if (agent.pane_id) {
@@ -795,8 +810,13 @@ export class BotService {
 		});
 	}
 	async watchPartners() {
+		// A report whose wake was lost, for example because the bot's terminal closed in the middle of it.
+		for (const row of this.db.all("SELECT * FROM reports WHERE state='waiting' AND NOT EXISTS(SELECT 1 FROM outbox WHERE report_id=reports.id AND state IN ('pending','sent'))")) {
+			const task = this.task(row.task_id), link = this.links.get(this.conversation(task).id);
+			if (link && !link.busy && !link.wake) this.db.tx(() => this.chase(task, this.report(row)));
+		}
 		const waiting = this.db.all("SELECT * FROM tasks WHERE status='running'").map((task) => ({ task, agent: this.partner(task) })).filter(({ agent }) => this.links.has(agent.id));
-		if (!waiting.length) return;
+		if (!waiting.length) return this.pump();
 		const { agents } = await this.herdr.snapshot();
 		for (const { task, agent } of waiting) {
 			const link = this.links.get(agent.id), now = Date.now();

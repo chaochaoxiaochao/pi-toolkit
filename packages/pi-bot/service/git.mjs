@@ -25,6 +25,9 @@ export async function addWorktree(repo, path, branch, base) {
 	await git(repo, "worktree", "add", "--quiet", ...(exists ? [path, branch] : ["-b", branch, path, base]));
 }
 
+/** Removes a clean worktree. Git refuses when it still has files of its own, and then it stays. */
+export const removeWorktree = (repo, path) => ok(repo, "worktree", "remove", path);
+
 export async function numstat(cwd, from, to) {
 	const lines = (await git(cwd, "diff", "--numstat", `${from}...${to}`)).split("\n").filter(Boolean);
 	const sum = (column) => lines.reduce((total, line) => total + (Number(line.split("\t")[column]) || 0), 0);

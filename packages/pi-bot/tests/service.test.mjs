@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { danger, simpleCommands } from "../service/guard.mjs";
+import { nextRun, parseWhen } from "../service/when.mjs";
+import { world } from "./world.mjs";
+
+test("guard finds pushes and recursive deletes, not mentions of them", () => {
+	const risky = {
+		推送: ["git push", "git -C a push origin x", "cd a && git push", "bash -c 'git push'", "echo $(git push)", "timeout 5 git push", "if true; then git push; fi", "bash <<EOF\ngit push\nEOF", "/usr/bin/git push"],
+		删除: ["rm -rf a", "rm -r a", "rm -fR a", "X=1 sudo rm -r a", "ls | xargs rm -rf", "find . -name x -delete", "git clean -fd", "git branch -D x", "git worktree remove x"],
+		对外发送: ["npm publish", "gh pr create"],
+	};
+	for (const [what, commands] of Object.entries(risky)) for (const command of commands) assert.equal(danger(command), what, command);
+	for (const command of ["echo 'git push'", 'git commit -m "fix git push; rm -rf x"', "rm -f a", "rm a/b", "git rm -rq a", "git branch -d x", "git clean -n", "cat > f <<EOF\nrm -rf x\nEOF\necho ok", "grep -r rm .", "git log --grep=push", "git stash push", "gh pr view 1"]) assert.equal(danger(command), undefined, command);
+	assert.deepEqual(simpleCommands("a 'b c' \"d\" && e"), [["a", "b c", "d"], ["e"]]);
+});
+
+test("schedule times", () => {
+	const monday = new Date(2027, 0, 4, 9, 0).getTime();
+	assert.equal(nextRun("每天 9:00", monday - 1), monday);
+	assert.equal(nextRun("每天 9:00", monday), new Date(2027, 0, 5, 9).getTime());
+	assert.equal(nextRun("每周一 10:00", monday), new Date(2027, 0, 4, 10).getTime());
+	assert.equal(nextRun("每周日 8:30", monday), new Date(2027, 0, 10, 8, 30).getTime());
+	assert.equal(nextRun("每 30 分钟", monday), monday + 30 * 60_000);
+	for (const bad of ["9:00", "每天 25:00", "每 0 分钟", "* * * * *"]) assert.throws(() => parseWhen(bad), /看不懂时间/);
+});
+
+test("the same held command never asks or runs twice", async (t) => {
+	const { service, dispatch, status } = await world(t);
+	const id = dispatch("push"), agent = service.partner(service.task(id));
+	const call = { command: "git push", cwd: "/x", danger: "推送", key: "call-1" };
+	void service.confirm(agent, call);
+	void service.confirm(agent, call); // the partner reconnected
+	const cards = service.pending(service.task(id), "confirm");
+	assert.equal(cards.length, 1);
+	assert.equal(status(id), "awaiting_user");
+	service.answer({ id: cards[0].id, option: "deny" });
+	assert.equal(status(id), "running");
+	assert.match((await service.confirm(agent, call)).text, /没有执行/, "a repeat after the answer gets the result");
+	void service.confirm(agent, { ...call, key: "call-2" });
+	assert.equal(service.pending(service.task(id), "confirm").length, 1, "a new call asks again");
+});
+
+test("a report the bot ignores is asked about once, then goes to the user", async (t) => {
+	const { service, dispatch, status } = await world(t);
+	const id = dispatch("quiet"), agent = service.partner(service.task(id));
+	service.accept(agent, "a1", "ask", { question: "which?", options: ["x", "y"], recommended: "y", reason: "r" });
+	const report = service.waitingReport(service.task(id));
+	service.chase(service.task(id), report);
+	assert.equal(status(id), "running");
+	assert.equal(service.db.get("SELECT COUNT(*) AS n FROM outbox WHERE dedupe LIKE 'nag-%'").n, 1);
+	service.chase(service.task(id), report);
+	assert.equal(status(id), "awaiting_user");
+	const [card] = service.pending(service.task(id), "choice");
+	assert.equal(card.question, "which?");
+	assert.equal(card.recommended, "option-2");
+});
+
+test("a task conversation only touches its own task, and nobody but the user merges", async (t) => {
+	const { service, tool, dispatch } = await world(t);
+	const mine = dispatch("mine"), other = dispatch("other");
+	const conversation = service.agent(service.newAgent({ role: "conversation", taskId: mine }));
+	assert.throws(() => service.owned(conversation, other), /只管任务/);
+	assert.throws(() => service.tool(conversation, { name: "task_dispatch", args: {}, key: "x" }), /不能用/);
+	assert.throws(() => tool("task_merge", { task: mine }), /不能用/);
+	assert.throws(() => service.requestMerge(mine), /不能合入/);
+	assert.throws(() => tool("schedule_set", { title: "s", when: "每天 9:00", script: "git push", prompt: "p" }), /不能推送/);
+});
