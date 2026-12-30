@@ -1,5 +1,5 @@
-import { realpathSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { run } from "./run.mjs";
 
 export class GitError extends Error {}
@@ -40,7 +40,8 @@ export async function numstat(cwd, from, to) {
 export const trackedChanges = (cwd) => git(cwd, "status", "--porcelain", "--untracked-files=no");
 /** Everything not committed, new files included. Ignored files do not count. */
 export const uncommitted = (cwd) => git(cwd, "status", "--porcelain", "--untracked-files=normal");
-export const untracked = async (cwd) => (await git(cwd, "ls-files", "--others", "--exclude-standard")).split("\n").filter(Boolean);
+/** New files and directories Git does not know, as "name" or "directory/". */
+export const untracked = async (cwd) => (await uncommitted(cwd)).split("\n").filter((line) => line.startsWith("?? ")).map((line) => line.slice(3));
 
 /** The checkout that has `branch` checked out, if any. */
 export async function checkoutOf(repo, branch) {
@@ -48,6 +49,16 @@ export async function checkoutOf(repo, branch) {
 		const lines = block.split("\n");
 		if (lines.includes(`branch refs/heads/${branch}`)) return lines[0].slice("worktree ".length);
 	}
+}
+
+/** The checkout where the user is rebasing `branch`. Git shows it as detached, and finishing the rebase overwrites the branch. */
+export function rebasing(store, branch) {
+	const linked = join(store, "worktrees");
+	const places = [store, ...(existsSync(linked) ? readdirSync(linked).map((name) => join(linked, name)) : [])];
+	return places.some((place) => ["rebase-merge", "rebase-apply"].some((kind) => {
+		const file = join(place, kind, "head-name");
+		return existsSync(file) && readFileSync(file, "utf8").trim() === `refs/heads/${branch}`;
+	}));
 }
 
 /** Merges the latest base into the task branch. Returns the conflicting files, or undefined when it merged. */

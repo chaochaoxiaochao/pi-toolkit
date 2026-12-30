@@ -6,7 +6,7 @@ import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { publishReport, readReport, registerAgentReport, type ReportAttempt } from "@maxiaochao/pi-toolkit-core/agent-report";
 import { Type } from "typebox";
-import { danger } from "../service/guard.mjs";
+import { danger, leavesTaskBranch } from "../service/guard.mjs";
 import { sandboxedCommand } from "../service/sandbox.mjs";
 import { connectSession } from "../src/session.ts";
 
@@ -72,11 +72,13 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("tool_call", async (event, ctx) => {
-		const { readonly, sandbox } = session.info()?.task ?? { readonly: true, sandbox: null };
+		const { readonly, sandbox, branch } = session.info()?.task ?? { readonly: true, sandbox: null, branch: null };
 		if (readonly && !READ_TOOLS.has(event.toolName)) return { block: true, reason: `这是只读任务，不能用 ${event.toolName}。` };
 		if (event.toolName !== "bash") return;
 		const { command } = event.input as { command: string };
 		if (/\bpi-bot\s+(merge|project|rules|install|uninstall)\b|\b(bot|agents)\.sock\b|\bherdr\b.*\b(agent|pane)\s+(prompt|send-keys|send-text|run)\b/.test(command)) return { block: true, reason: "合入、bot 的设置和其他终端只能由用户操作。" };
+		const wrong = branch && leavesTaskBranch(command, { ...branch, cwd: ctx.cwd });
+		if (wrong) return { block: true, reason: wrong };
 		const what = danger(command);
 		if (!what && !readonly) return;
 		if (!what) {

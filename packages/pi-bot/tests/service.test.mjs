@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { danger, simpleCommands } from "../service/guard.mjs";
+import { danger, leavesTaskBranch, simpleCommands } from "../service/guard.mjs";
 import { nextRun, parseWhen } from "../service/when.mjs";
 import { world } from "./world.mjs";
 
@@ -13,6 +13,12 @@ test("guard finds pushes and recursive deletes, not mentions of them", () => {
 	for (const [what, commands] of Object.entries(risky)) for (const command of commands) assert.equal(danger(command), what, command);
 	for (const command of ["echo 'git push'", 'git commit -m "fix git push; rm -rf x"', "rm -f a", "rm a/b", "git rm -rq a", "git branch -d x", "git clean -n", "cat > f <<EOF\nrm -rf x\nEOF\necho ok", "grep -r rm .", "git log --grep=push", "git stash push", "gh pr view 1"]) assert.equal(danger(command), undefined, command);
 	assert.deepEqual(simpleCommands("a 'b c' \"d\" && e"), [["a", "b c", "d"], ["e"]]);
+});
+
+test("a partner stays on its task branch", () => {
+	const place = { base: "main", worktree: "/bot/worktrees/1-shop", projects: ["/code/shop", "/code/shop/.git"] };
+	for (const command of ["git switch main", "git checkout main && git merge bot/1", "git checkout -B main", "git branch -f main HEAD", "git branch -M main", "git update-ref refs/heads/main HEAD", "git fetch . HEAD:main", "git -C /code/shop merge bot/1", "cd /code/shop && git pull", "git --git-dir=/code/shop/.git commit -m x", "bash -c 'cd /code/shop; git reset --hard bot/1'"]) assert.ok(leavesTaskBranch(command, place), command);
+	for (const command of ["git merge main", "git merge --no-edit main", "git reset --hard main", "git checkout main -- a.txt", "git checkout -b try", "git add -A && git commit -m 'switch main'", "git -C /code/shop log main", "cd /tmp/x && git init && git commit -m x", "git rebase main", "git fetch origin main", "cd src && git add ."]) assert.equal(leavesTaskBranch(command, place), undefined, command);
 });
 
 test("schedule times", () => {

@@ -1,4 +1,6 @@
-// Finds pushes and recursive deletes in a shell command. It stops honest mistakes; it is not a sandbox.
+// Finds pushes, recursive deletes and work on the wrong branch in a shell command. It stops honest mistakes; it is not a sandbox.
+import { homedir } from "node:os";
+import { resolve, sep } from "node:path";
 
 /** Splits a shell command into simple commands, each a list of words. Quotes are respected; substitutions are scanned too. */
 export function simpleCommands(source) {
@@ -100,6 +102,43 @@ export function danger(command) {
 }
 
 const GIT_READS = new Set(["status", "log", "diff", "show", "ls-remote", "ls-files", "ls-tree", "rev-parse", "rev-list", "describe", "blame", "grep", "cat-file", "for-each-ref", "show-ref", "merge-base", "shortlog", "name-rev", "version"]);
+
+const inside = (path, dir) => path === dir || path.startsWith(dir + sep);
+
+/**
+ * Why a partner's command is refused: it would change main or a project's own checkout instead of the task branch.
+ * Merging main into the task branch is fine.
+ */
+export function leavesTaskBranch(command, { base: main, worktree, projects, cwd = worktree }) {
+	const only = `只能改自己的任务分支。合入 ${main} 由用户来点`;
+	const path = (from, to) => resolve(from, to === "~" || to?.startsWith("~/") ? homedir() + to.slice(1) : to ?? homedir());
+	const isMain = (name) => name === main || name === `refs/heads/${main}` || name === `heads/${main}`;
+	let here = cwd;
+	for (const words of simpleCommands(command)) {
+		const [first, ...args] = unwrap(words), name = base(first);
+		if (name === "cd" || name === "pushd") { here = path(here, args.find((arg) => !arg.startsWith("-"))); continue; }
+		if (/^(ba|z|da)?sh$/.test(name)) {
+			const at = args.findIndex((arg) => /^-[a-z]*c$/.test(arg)), inner = at >= 0 && leavesTaskBranch(args[at + 1] ?? "", { base: main, worktree, projects, cwd: here });
+			if (inner) return inner;
+		}
+		if (name !== "git") continue;
+		let dir = here;
+		while (args[0]?.startsWith("-")) {
+			const [option, value] = args.shift().split(/=(.*)/s);
+			if (!/^(-C|-c|--git-dir|--work-tree|--namespace|--exec-path)$/.test(option)) continue;
+			const given = value ?? args.shift();
+			if (/^(-C|--git-dir|--work-tree)$/.test(option)) dir = path(dir, given);
+		}
+		const [sub, ...rest] = args, plain = rest.filter((arg) => !arg.startsWith("-"));
+		if (!sub || GIT_READS.has(sub)) continue;
+		if (!inside(dir, worktree) && projects.some((project) => inside(dir, project))) return only;
+		if ((sub === "switch" || sub === "checkout") && isMain(plain[0]) && !rest.includes("--") && plain.length === 1) return only;
+		if ((sub === "switch" || sub === "checkout") && rest.some((arg) => /^-[a-zA-Z]*[bBcC]$/.test(arg)) && isMain(plain[0])) return only;
+		if (sub === "update-ref" && plain.some(isMain) && isMain(plain[0])) return only;
+		if (sub === "branch" && rest.some((arg) => /^(-[a-zA-Z]*[fMmCc]|--force|--move|--copy)$/.test(arg)) && plain.some(isMain)) return only;
+		if (sub === "fetch" && plain.some((arg) => isMain(arg.split(":")[1]))) return only;
+	}
+}
 
 /** Why a schedule's check script is refused when it is created. The sandbox enforces it; this only explains it early. */
 export function notACheck(script) {
