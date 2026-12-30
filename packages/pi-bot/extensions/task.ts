@@ -7,10 +7,12 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { publishReport, readReport, registerAgentReport, type ReportAttempt } from "@maxiaochao/pi-toolkit-core/agent-report";
 import { Type } from "typebox";
 import { danger } from "../service/guard.mjs";
+import { sandboxedCommand } from "../service/sandbox.mjs";
 import { connectSession } from "../src/session.ts";
 
 const ATTEMPT_ENTRY = "pi-bot-attempt";
-const WRITE_TOOLS = new Set(["edit", "write", "apply_patch"]);
+/** All a read-only partner may use. Any other tool, also from an extension or MCP server, could change something. */
+const READ_TOOLS = new Set(["read", "grep", "find", "ls", "bash", "task_report", "task_ask", "web_search", "source_check", "fetch_content", "get_search_content"]);
 
 const ReportParameters = Type.Object({
 	status: StringEnum(["done", "partial", "blocked"] as const, { description: "done 完成；partial 部分完成；blocked 做不了" }),
@@ -70,12 +72,18 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("tool_call", async (event, ctx) => {
-		if (session.info()?.task?.readonly && WRITE_TOOLS.has(event.toolName)) return { block: true, reason: "这是只读任务，不能改文件。" };
+		const { readonly, sandbox } = session.info()?.task ?? { readonly: true, sandbox: null };
+		if (readonly && !READ_TOOLS.has(event.toolName)) return { block: true, reason: `这是只读任务，不能用 ${event.toolName}。` };
 		if (event.toolName !== "bash") return;
 		const { command } = event.input as { command: string };
 		if (/\bpi-bot\s+(merge|project|rules|install|uninstall)\b|\b(bot|agents)\.sock\b|\bherdr\b.*\b(agent|pane)\s+(prompt|send-keys|send-text|run)\b/.test(command)) return { block: true, reason: "合入、bot 的设置和其他终端只能由用户操作。" };
 		const what = danger(command);
-		if (!what) return;
+		if (!what && !readonly) return;
+		if (!what) {
+			if (!sandbox) return { block: true, reason: "这台电脑没装 bubblewrap，只读任务不能用 bash。用 read、grep、find、ls 查看。" };
+			(event.input as { command: string }).command = sandboxedCommand(sandbox, command);
+			return;
+		}
 		// Hold the call until the user decides. The service runs the command; it never runs here.
 		const { text } = await session.link().call("confirm", { command, cwd: ctx.cwd, danger: what, key: event.toolCallId }, ctx.signal);
 		return { block: true, reason: text };

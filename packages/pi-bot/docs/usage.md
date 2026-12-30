@@ -28,7 +28,7 @@ Merging, pushing and deleting always need your own action. A held push or recurs
 
 A partner's “done” is checked first. The service sends the work back without waking the bot when nothing is committed, the check command fails, or no `reviewer` run is recorded after the work started. Steps of a large task skip the review; one read-only partner reviews everything at the end.
 
-A merge first brings the latest `main` into the task branch and reruns the check. It is refused while your `main` checkout has uncommitted changes.
+A merge first brings the latest `main` into the task branch and reruns the check. It is refused while your `main` checkout has uncommitted changes, new files included. This is checked again right before the branch moves. Tasks of one repository merge one after another, whatever names it is registered under.
 
 ## Settings
 
@@ -64,5 +64,7 @@ Everything is in `~/.pi/agent/pi-bot/`: `ledger.db` (tasks, decisions, rules), `
 | A task shows “未确认” | The partner stopped without a report. Open its terminal, or tell the bot how to continue. |
 | “请先安装 bubblewrap” | Install it and restart with `/pi-bot install`. Schedules never run without the sandbox. |
 | The phone shows no bot | `~/.pi/agent/pi-bot/bot.sock` must exist for the SSH user, and `sshd` must allow stream-local forwarding |
+
+A read-only task and the final reviewer get only reading tools and a shell in which every project is read-only. Without bubblewrap they have no shell.
 
 You can type into a partner's terminal at any time. It keeps its session and still reports.

@@ -55,7 +55,7 @@
     "@maxiaochao/pi-toolkit-core"
   ],
   "scripts": {
-    "test": "node --test --test-reporter=spec tests/*.test.mjs",
+    "test": "node --test --test-timeout=30000 --test-reporter=spec tests/*.test.mjs",
     "load-test": "pi -ne -e ./extensions/pi-bot.ts && node tests/load.mjs"
   },
   "publishConfig": {

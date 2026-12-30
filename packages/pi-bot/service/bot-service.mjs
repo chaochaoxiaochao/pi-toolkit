@@ -6,14 +6,14 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addWorktree, checkoutOf, fastForward, git, head, isAncestor, mergeBase, numstat, openRepository, removeWorktree, trackedChanges, untracked } from "./git.mjs";
+import { addWorktree, checkoutOf, fastForward, git, head, isAncestor, mergeBase, numstat, openRepository, removeWorktree, trackedChanges, uncommitted, untracked } from "./git.mjs";
 import { NO_PUSH_ENV, notACheck } from "./guard.mjs";
 import { Herdr } from "./herdr.mjs";
 import { Ledger } from "./ledger.mjs";
 import { findReview } from "./review.mjs";
 import { listen, Peer, refuse, RpcError } from "./rpc.mjs";
 import { run } from "./run.mjs";
-import { NEEDS_SANDBOX, runCheckScript, sandboxWorks } from "./sandbox.mjs";
+import { NEEDS_SANDBOX, runCheckScript, sandboxArgs, sandboxWorks } from "./sandbox.mjs";
 import * as say from "./texts.mjs";
 import { Transcript } from "./transcript.mjs";
 import { nextRun, parseWhen } from "./when.mjs";
@@ -205,8 +205,19 @@ export class BotService {
 		if (live.some((agent) => agent.id === this.partner(task).id) || live.length < this.config.maxPartners) return true;
 		// One is already on its way out; the pump that follows its close comes back here.
 		if (live.some((agent) => agent.state === "closed")) return false;
-		const idle = live.find((agent) => ["awaiting_user", "unconfirmed"].includes(this.task(agent.task_id).status) && !this.pending({ id: agent.task_id }, "confirm").length && !this.links.get(agent.id)?.busy);
+		const idle = live.find((agent) => ["awaiting_user", "awaiting_merge", "unconfirmed"].includes(this.task(agent.task_id).status) && !this.pending({ id: agent.task_id }, "confirm").length && !this.links.get(agent.id)?.busy);
 		this.closeAgent(idle);
+		return false;
+	}
+	/** Opens a partner's terminal for the user, within the same limit. False while another one still has to close. */
+	openTerminal(id) {
+		const task = this.task(id), partner = this.partner(task);
+		need(LIVE.has(task.status), `任务 #${id} 已经结束，终端不再打开`);
+		if (partner.state === "open") return true;
+		need(partner.started, `任务 #${id} 还在排队，伙伴还没开始`);
+		if (this.roomFor(task)) { this.db.update("agents", partner.id, { state: "open" }); return true; }
+		const closing = this.db.get("SELECT 1 FROM agents WHERE role='partner' AND state='closed' AND pane_id IS NOT NULL");
+		need(closing, `已经有 ${this.config.maxPartners} 个伙伴在干活，等一个空下来再打开`);
 		return false;
 	}
 	sendBack(task, reason) { this.activate(task, { text: say.returned(reason), fix: true }, { round: true }); }
@@ -301,10 +312,10 @@ export class BotService {
 		try { return await handler.call(this, params, peer); } finally { this.pump(); }
 	}
 	async addProject({ name, dir, aliases = [], check = null }) {
-		const { root, base } = await openRepository(text(dir, "dir")).catch((error) => { throw refuse(`${dir} 不是能用的 Git 仓库：${error.message}`); });
+		const { root, store, base } = await openRepository(text(dir, "dir")).catch((error) => { throw refuse(`${dir} 不是能用的 Git 仓库：${error.message}`); });
 		await head(root).catch(() => { throw refuse(`${root} 还没有提交`); });
-		this.db.run("INSERT INTO projects(name, dir, aliases, check_cmd, base) VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET dir=excluded.dir, aliases=excluded.aliases, check_cmd=excluded.check_cmd, base=excluded.base",
-			text(name, "name"), root, JSON.stringify(aliases), check || null, base);
+		this.db.run("INSERT INTO projects(name, dir, store, aliases, check_cmd, base) VALUES(?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET dir=excluded.dir, store=excluded.store, aliases=excluded.aliases, check_cmd=excluded.check_cmd, base=excluded.base",
+			text(name, "name"), root, store, JSON.stringify(aliases), check || null, base);
 		this.event("project");
 		return projectView(this.project(name.trim()));
 	}
@@ -411,7 +422,15 @@ export class BotService {
 		peer.afterReply = () => this.pump();
 		return { agentId: agent.id, rules: this.rules(), role: agent.role, task: agent.task_id && this.taskIntro(agent) };
 	}
-	taskIntro(agent) { const task = this.task(agent.task_id); return { id: task.id, title: task.title, readonly: !!task.readonly || agent.phase === this.steps(task.id).length && !!task.big }; }
+	taskIntro(agent) {
+		const task = this.task(agent.task_id), readonly = !!task.readonly || !!task.big && agent.phase === this.steps(task.id).length;
+		const project = this.project(task.project), cwd = task.readonly ? project.dir : task.worktree;
+		// Without a sandbox a read-only partner has no shell; it can still read and search.
+		const sandbox = readonly && agent.role === "partner" && this.canSandbox ? sandboxArgs({ ...this.protectedPlaces(), cwd, ...(task.readonly ? {} : { shown: cwd }) }) : null;
+		return { id: task.id, title: task.title, readonly, sandbox };
+	}
+	/** Every registered project with its branches, and the service's own files. */
+	protectedPlaces() { return { readOnly: this.db.all("SELECT dir, store FROM projects").flatMap((row) => [row.dir, row.store]), hidden: [this.home] }; }
 	async fromAgent(agent, method, params) {
 		const link = this.links.get(agent.id);
 		link.activeAt = Date.now();
@@ -581,7 +600,8 @@ export class BotService {
 		}
 		for (const [id] of this.links) this.deliver(id);
 		for (const row of this.db.all("SELECT id FROM reports WHERE state='checking'")) void this.job(`report-${row.id}`, () => this.verify(row.id));
-		for (const row of this.db.all("SELECT project, MIN(merge_requested), id FROM tasks WHERE merge_requested IS NOT NULL AND status='awaiting_merge' GROUP BY project")) void this.job(`merge-${row.project}`, () => this.merge(row.id));
+		// One merge at a time per repository, whatever names or worktrees it is registered under. The oldest request goes first.
+		for (const row of this.db.all("SELECT tasks.id, projects.store FROM tasks JOIN projects ON projects.name=tasks.project WHERE merge_requested IS NOT NULL AND status='awaiting_merge' ORDER BY merge_requested, tasks.id")) void this.job(`merge-${row.store}`, () => this.merge(row.id));
 		for (const row of this.db.all("SELECT id FROM decisions WHERE kind='confirm' AND json_extract(source,'$.execute')='wanted'")) void this.job(`confirm-${row.id}`, () => this.execute(row.id));
 	}
 	async job(key, work) {
@@ -764,45 +784,66 @@ export class BotService {
 		if (extra.length) notes.push(`有 ${extra.length} 个没加进 Git 的文件：${extra.slice(0, 5).join("、")}`);
 	}
 	cleanEnv(extra = {}) { return { ...this.herdr.env, GIT_TERMINAL_PROMPT: "0", ...extra }; }
-	/** Merges one task. Each step can be repeated, so a restart in the middle continues safely. */
+	/**
+	 * Merges one task. Each step can be repeated, so a restart in the middle continues safely.
+	 * The user can stop or return the task while a slow step runs. After every wait the request is checked again: a request
+	 * that is gone changes nothing any more, neither the branch nor the task.
+	 */
 	async merge(id) {
-		let task = this.task(id);
-		const project = this.project(task.project);
-		const refuseMerge = (notice) => this.setTask(id, { merge_requested: null, notice });
-		const back = (reason, detail) => this.db.tx(() => this.sendBack(this.task(id), detail ? `${reason}\n${detail}` : reason));
-		const still = () => !this.stopped && !!(task = this.task(id)).merge_requested && task.status === "awaiting_merge";
+		const project = this.project(this.task(id).project), request = this.task(id).merge_requested;
+		const wanted = () => {
+			if (this.stopped) return false;
+			const task = this.task(id);
+			return !!request && task.merge_requested === request && task.status === "awaiting_merge";
+		};
+		const refuseMerge = (notice) => { if (wanted()) this.setTask(id, { merge_requested: null, notice }); };
+		const back = (reason, detail) => this.db.tx(() => { if (wanted()) this.sendBack(this.task(id), detail ? `${reason}\n${detail}` : reason); });
+		const dirty = async (checkout) => {
+			const files = checkout && await uncommitted(checkout);
+			return files && `${checkout} 里有没提交的改动，没有合入。先提交或收起这些改动，再点合入。\n${files.split("\n").slice(0, 5).join("\n")}`;
+		};
 		try {
-			for (;;) {
-				const checkout = await checkoutOf(project.dir, project.base);
-				if (checkout) {
-					const dirty = await trackedChanges(checkout);
-					if (dirty) return refuseMerge(`${checkout} 里有没提交的改动，没有合入。先提交或收起这些改动，再点合入。`);
-				}
-				if (!(await isAncestor(project.dir, project.base, task.branch))) {
-					const files = await mergeBase(task.worktree, project.base);
+			while (wanted()) {
+				const { worktree, branch } = this.task(id);
+				const before = await dirty(await checkoutOf(project.dir, project.base));
+				if (before) return refuseMerge(before);
+				const current = await isAncestor(project.dir, project.base, branch);
+				if (!wanted()) return;
+				if (!current) {
+					const files = await mergeBase(worktree, project.base);
 					if (files) return back(`和最新的 ${project.base} 有冲突。先把 ${project.base} 并进当前分支，解决后提交。`, `冲突的文件：${files.join("、")}`);
 				}
+				if (!wanted()) return;
+				const checked = await head(worktree);
 				if (project.check_cmd) {
-					const result = await run("bash", ["-c", project.check_cmd], { cwd: task.worktree, env: this.cleanEnv(NO_PUSH_ENV), timeoutMs: CHECK_TIMEOUT, log: join(this.home, "tasks", String(id), "check-merge.log") });
+					const result = await run("bash", ["-c", project.check_cmd], { cwd: worktree, env: this.cleanEnv(NO_PUSH_ENV), timeoutMs: CHECK_TIMEOUT, log: join(this.home, "tasks", String(id), "check-merge.log") });
 					if (result.code !== 0) return back(`检查没过。并入最新的 ${project.base} 后，${project.check_cmd} ${result.timedOut ? "超时" : `退出码 ${result.code}`}`, `${result.stdout}\n${result.stderr}`.trim().slice(-3000));
 				}
-				if (!still()) return;
-				if (await fastForward(project.dir, project.base, task.branch)) break;
+				if (await head(project.dir, branch) !== checked) continue;
+				// The check can take minutes. In the meantime the user may have edited files, or stopped the task.
+				let edited;
+				const result = await fastForward(project.dir, project.base, checked, async (checkout) => !(edited = await dirty(checkout)) && wanted());
+				if (edited) return refuseMerge(edited);
+				if (result === "merged") return this.merged(id, project, checked);
 			}
 		} catch (error) {
 			if (this.stopped) return;
 			console.error(`merge-${id}: ${error?.stack ?? error}`);
-			return refuseMerge(`没有合入：${String(error.message).slice(0, 300)}`);
+			refuseMerge(`没有合入：${String(error.message).slice(0, 300)}`);
 		}
-		const commit = await head(project.dir, task.branch);
+	}
+	/** Git has the merge now, so the ledger says so, even if the user stopped the task in that very moment. */
+	merged(id, project, commit) {
+		if (this.stopped) return;
 		this.db.tx(() => {
 			this.setTask(id, { status: "merged", merge_requested: null, merged_commit: commit, notice: null });
-			this.finish(task, `已合入 ${project.base}`);
+			this.finish(this.task(id), `已合入 ${project.base}`);
 		});
 	}
 	/** Runs a confirmed command once. It is marked first: after a crash it is reported, never repeated. */
 	async execute(id) {
 		const row = this.db.get("SELECT * FROM decisions WHERE id=?", id), source = JSON.parse(row.source);
+		if (!LIVE.has(this.task(row.task_id).status)) return void this.db.tx(() => this.confirmDone(this.task(row.task_id), row, { ...source, execute: "denied" }, `任务已停下，没有执行：${source.command}`));
 		this.db.update("decisions", id, { source: { ...source, execute: "started" } });
 		const result = await run("bash", ["-c", source.command], { cwd: source.cwd, env: this.cleanEnv(), timeoutMs: COMMAND_TIMEOUT });
 		if (this.stopped) return;
@@ -849,8 +890,7 @@ export class BotService {
 		// Moving the time first makes a missed schedule run once, however many times were missed.
 		this.db.update("schedules", id, { next_run_at: nextRun(schedule.when_text, now) });
 		const cwd = schedule.project ? this.project(schedule.project).dir : join(this.home, "home");
-		const projects = this.db.all("SELECT dir FROM projects").map((row) => row.dir).filter(existsSync);
-		const result = this.canSandbox ? await runCheckScript(schedule.script, { projects, hidden: [this.home], cwd, env: this.cleanEnv(NO_PUSH_ENV), timeoutMs: COMMAND_TIMEOUT }) : { code: 1, stdout: "", stderr: NEEDS_SANDBOX };
+		const result = this.canSandbox ? await runCheckScript(schedule.script, { ...this.protectedPlaces(), cwd, env: this.cleanEnv(NO_PUSH_ENV), timeoutMs: COMMAND_TIMEOUT }) : { code: 1, stdout: "", stderr: NEEDS_SANDBOX };
 		if (this.stopped) return;
 		const output = result.stdout.trim().slice(-6000), before = json(schedule.last, null);
 		const ended = result.code === 10, failed = !ended && result.code !== 0;
@@ -926,12 +966,14 @@ const PHONE = {
 	},
 	/** Reopens the partner's terminal with its own session, so the user can take over. */
 	async "task.open"({ id }) {
-		const task = this.task(id), partner = this.partner(task);
-		need(LIVE.has(task.status), `任务 #${id} 已经结束，终端不再打开`);
-		this.db.update("agents", partner.id, { state: "open" });
-		this.pump();
-		for (let i = 0; i < 250 && !this.links.has(partner.id); i++) await sleep(100);
-		need(this.links.has(partner.id), "终端没有打开，请再试一次");
+		let opened = false;
+		for (let i = 0; i < 250; i++) {
+			opened ||= this.db.tx(() => this.openTerminal(id));
+			this.pump();
+			if (opened && this.links.has(this.partner(this.task(id)).id)) break;
+			await sleep(100);
+		}
+		need(this.links.has(this.partner(this.task(id)).id), "终端没有打开，请再试一次");
 		return { task: this.taskView(this.task(id)) };
 	},
 	async "task.diff"({ id }) {

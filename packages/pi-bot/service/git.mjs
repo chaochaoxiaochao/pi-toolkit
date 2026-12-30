@@ -1,4 +1,5 @@
 import { realpathSync } from "node:fs";
+import { resolve } from "node:path";
 import { run } from "./run.mjs";
 
 export class GitError extends Error {}
@@ -15,8 +16,10 @@ export const isAncestor = (cwd, older, newer) => ok(cwd, "merge-base", "--is-anc
 
 export async function openRepository(dir) {
 	const root = realpathSync(await git(dir, "rev-parse", "--show-toplevel"));
-	for (const base of ["main", "master"]) if (await ok(root, "show-ref", "--verify", "--quiet", `refs/heads/${base}`)) return { root, base };
-	return { root, base: await git(root, "symbolic-ref", "--short", "HEAD") };
+	// Linked worktrees and repeated registrations share one store, and with it one main branch.
+	const store = realpathSync(resolve(root, await git(root, "rev-parse", "--git-common-dir")));
+	for (const base of ["main", "master"]) if (await ok(root, "show-ref", "--verify", "--quiet", `refs/heads/${base}`)) return { root, store, base };
+	return { root, store, base: await git(root, "symbolic-ref", "--short", "HEAD") };
 }
 
 export async function addWorktree(repo, path, branch, base) {
@@ -35,6 +38,8 @@ export async function numstat(cwd, from, to) {
 }
 
 export const trackedChanges = (cwd) => git(cwd, "status", "--porcelain", "--untracked-files=no");
+/** Everything not committed, new files included. Ignored files do not count. */
+export const uncommitted = (cwd) => git(cwd, "status", "--porcelain", "--untracked-files=normal");
 export const untracked = async (cwd) => (await git(cwd, "ls-files", "--others", "--exclude-standard")).split("\n").filter(Boolean);
 
 /** The checkout that has `branch` checked out, if any. */
@@ -55,12 +60,16 @@ export async function mergeBase(worktree, base) {
 	return files;
 }
 
-/** Fast-forwards base to the branch. False when base moved since it was merged into the branch. */
-export async function fastForward(repo, base, branch) {
-	const from = await head(repo, base), to = await head(repo, branch);
-	if (!(await isAncestor(repo, from, to))) return false;
+/**
+ * Fast-forwards base to the checked commit. `ready` is asked last, right before the branch changes; when it says no, nothing
+ * happens. Returns "merged", "refused", or "moved" when base moved since it was merged into the branch.
+ */
+export async function fastForward(repo, base, to, ready) {
+	const from = await head(repo, base);
+	if (!(await isAncestor(repo, from, to))) return "moved";
 	const checkout = await checkoutOf(repo, base);
+	if (!(await ready(checkout))) return "refused";
 	if (checkout) await git(checkout, "merge", "--quiet", "--ff-only", to);
 	else await git(repo, "update-ref", `refs/heads/${base}`, to, from);
-	return true;
+	return "merged";
 }

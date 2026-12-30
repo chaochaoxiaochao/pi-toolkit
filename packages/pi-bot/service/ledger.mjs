@@ -3,7 +3,7 @@ import { chmodSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 const SCHEMA = `
-CREATE TABLE IF NOT EXISTS projects(name TEXT PRIMARY KEY, dir TEXT NOT NULL, aliases TEXT NOT NULL DEFAULT '[]', check_cmd TEXT, base TEXT NOT NULL, workspace_id TEXT);
+CREATE TABLE IF NOT EXISTS projects(name TEXT PRIMARY KEY, dir TEXT NOT NULL, store TEXT NOT NULL, aliases TEXT NOT NULL DEFAULT '[]', check_cmd TEXT, base TEXT NOT NULL, workspace_id TEXT);
 CREATE TABLE IF NOT EXISTS tasks(
 	id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, goal TEXT NOT NULL, status TEXT NOT NULL, project TEXT NOT NULL,
 	branch TEXT, worktree TEXT, base_commit TEXT, merged_commit TEXT, readonly INTEGER NOT NULL DEFAULT 0, big INTEGER NOT NULL DEFAULT 0,

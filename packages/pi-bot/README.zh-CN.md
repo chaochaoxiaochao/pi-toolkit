@@ -17,7 +17,7 @@
 
 - 带 systemd 用户会话的 Linux，Node.js 22.13+，Git 2.31+，Pi 1.10+，[Herdr](https://herdr.dev) 0.9.5+
 - Pi 里装有 [Herdr Subagents](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/README.zh-CN.md) 或完整工具包。伙伴用其中的 `reviewer` 审查；小任务没审查会被退回。
-- 要用定时，还需要 [bubblewrap](https://github.com/containers/bubblewrap)，例如 `sudo apt install bubblewrap`
+- 定时和只读伙伴的 shell 需要 [bubblewrap](https://github.com/containers/bubblewrap)，例如 `sudo apt install bubblewrap`
 - bot 用的模型已登录。默认是 `openai-codex/gpt-6.3-astra`，思考强度 medium。
 
 ## 安装与更新

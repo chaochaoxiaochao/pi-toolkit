@@ -13,9 +13,11 @@ node scripts/pack-package.mjs ./packages/pi-bot --dry-run
 - `tests/brakes.test.mjs`: runaway protection. A report, question or stuck notice cannot dispatch a new task; the user's words and a schedule can. Eight tasks that wait for the user never keep more than three partner terminals open, and a closed partner continues its own session. Keep these tests: an early version started 292 Pi processes in three minutes.
 - `tests/service.test.mjs`: which shell commands are held, schedule times, a held command that never asks or runs twice across a reconnect, a report the bot ignores, and the limits of a task conversation. No tool merges or pushes.
 
+- `tests/merge.test.mjs`: real Git and a check that waits. Stopping during a slow check, whether it passes or fails, neither merges nor starts the task again. A tracked or new file that appears in `main` during the check stops the merge. One repository merges one task at a time, also under two names and from a linked worktree.
+- `tests/access.test.mjs`: opening a terminal by hand stays within three partners, and the shell of a read-only partner or the final reviewer cannot change files, commits or refs.
 - `tests/schedule.test.mjs`: a schedule cannot merge. Creation refuses `pi-bot`, `herdr` and every Git command that is not a read. The second test stores scripts directly and proves that the sandbox alone stops the merge socket, `/proc` of other processes, hidden command names, direct edits of `.git`, remounting and the session bus, while an ordinary check still works. It needs bubblewrap.
 
-`load-test` loads the package entry, then runs `tests/load.mjs`: the installed Pi in RPC mode with `extensions/bot.ts` and `extensions/task.ts`, a fake service socket and an offline model. It checks the tools of each role, delivery, compaction from the ledger and the turn after it, a held push, the single reminder and the report file.
+`load-test` loads the package entry, then runs `tests/load.mjs`: the installed Pi in RPC mode with `extensions/bot.ts` and `extensions/task.ts`, a fake service socket and an offline model. It checks the tools of each role, delivery, compaction from the ledger and the turn after it, a held push, the single reminder, the report file, and a read-only partner that tries to write.
 
 ## Changes to scheduling, sessions or merging
 

@@ -9,7 +9,7 @@ const PARTNER_RULES = (task) => [
 	"- 先看 AGENTS.md 和代码。那里有答案的问题自己定，并写进汇报的 decisions。",
 	"- 产品行为、对外接口、数据库结构、重要依赖拿不准时，用 task_ask 提问，不要猜。",
 	task.readonly
-		? "- 这是只读任务：不改文件，不提交，也不要再叫 reviewer 帮手。"
+		? "- 这是只读任务：项目是只读的，写不进去，也不能提交。临时文件写到 /tmp。不要再叫 reviewer 帮手。"
 		: "- 改动提交在当前分支上。不要推送，不要合入 main，不要改其他分支。推送和递归删除会先问用户。",
 ];
 
@@ -36,7 +36,7 @@ export function dispatchText(task, project, extra = {}) {
 export function finalReviewText(task, project, reports) {
 	return lines(
 		`任务 #${task.id}：${task.title}`,
-		"这是全部步骤做完后的总审。你是只读的：不改文件，不提交，也不要再叫帮手。",
+		"这是全部步骤做完后的总审。项目是只读的，写不进去，也不能提交。临时文件写到 /tmp。不要再叫帮手。",
 		"",
 		block("目标：", task.goal),
 		block("\n各步的结果：", reports),
