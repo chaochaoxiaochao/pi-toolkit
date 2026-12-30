@@ -11,8 +11,8 @@
 | `project.add`、`project.list`、`project.remove` | `{name, dir, aliases?, check?, setup?}` 等 | 管理项目 |
 | `task.list`、`task.get` | `{id}` | 任务 |
 | `task.message` | `{id, text, key?}` | 送给负责该任务的对话 |
-| `task.merge` | `{id}` | 排队合入，重复调用不会合第二次 |
-| `task.sendBack` | `{id, reason}` | 退回 |
+| `task.merge` | `{id, report?}` | 排队合入，重复调用不会合第二次。`report` 是用户看到的那次汇报的编号，已有更新的汇报时拒绝 |
+| `task.sendBack` | `{id, reason, report?}` | 退回，`report` 同上 |
 | `task.stop` | `{id}` 或 `{all: true}` | 停下，分支保留 |
 | `task.open` | `{id}` | 重新打开伙伴的终端，返回带 `paneId` 的任务 |
 | `task.diff` | `{id}` | `{diff, truncated}`，最多 1 MB |

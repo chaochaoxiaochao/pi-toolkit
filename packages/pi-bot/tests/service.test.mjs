@@ -81,12 +81,28 @@ test("the phone sees what a working partner does, not what it did", async (t) =>
 	const says = (tool, input) => service.fromAgent(service.partner(task), "doing", { text: doing(tool, input) });
 	const seen = () => service.taskView(service.task(id)).doing;
 	const before = service.chatRevision;
-	await says("bash", { command: "cd /w && npm\n test" });
-	assert.equal(seen(), "正在跑 npm test");
+	assert.equal(seen(), "正在想");
+	await says("bash", { command: "cd /w && API_TOKEN=secret-123 npm test" });
+	assert.equal(seen(), "正在跑测试或检查", "a command never leaves the computer: it can hold a password");
+	for (const command of ["curl -H 'Authorization: secret-123' x", "git commit -m secret-123", "make secret-123"]) assert.doesNotMatch(doing("bash", { command }), /secret/);
 	await says("edit", { path: "/w/src/coupon.mjs" });
 	assert.equal(seen(), "正在改 coupon.mjs");
 	assert.equal(service.chatRevision, before, "phones are not woken for every call");
+	await service.fromAgent(service.partner(task), "doing", { text: "" });
+	assert.equal(seen(), "正在想", "a call that ended is not shown any more");
 	service.links.get(partner.id).busy = false;
 	assert.equal(seen(), null);
 	clearTimeout(service.doingTimer);
+});
+
+test("a tap on an old card does not decide about a newer report; old open tasks stay on the phone", async (t) => {
+	const { service, dispatch, status } = await world(t), id = dispatch("first");
+	const report = () => service.db.insert("reports", { task_id: id, agent_id: service.partner(service.task(id)).id, phase: 0, attempt_id: String(Math.random()), kind: "report", payload: { summary: "x" }, state: "handled", created_at: 1 });
+	const old = report();
+	report();
+	service.setTask(id, { status: "awaiting_merge", queued_at: null });
+	assert.throws(() => service.sameReport(id, old), /新的汇报/);
+	assert.equal(status(id), "awaiting_merge");
+	for (let i = 0; i < 101; i++) service.setTask(dispatch(`later ${i}`), { status: "stopped", queued_at: null });
+	assert.ok((await service.phone("bot.overview", {})).tasks.some((task) => task.id === id));
 });

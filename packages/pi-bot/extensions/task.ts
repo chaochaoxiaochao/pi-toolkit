@@ -72,19 +72,26 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
+	// What runs right now, for the phone. A blocked call never starts, and news that cannot be sent now is not worth sending later.
+	const running = new Map<string, string>();
+	const tellDoing = () => session.link().report("doing", { text: [...running.values()].at(-1) ?? "" });
+	pi.on("tool_result", (event) => { if (running.delete(event.toolCallId)) tellDoing(); });
+	pi.on("agent_end", () => running.clear());
+	const starts = (event: { toolCallId: string; toolName: string; input: unknown }) => { running.set(event.toolCallId, doing(event.toolName, event.input as object)); tellDoing(); };
+
 	pi.on("tool_call", async (event, ctx) => {
 		const { readonly, sandbox, branch } = session.info()?.task ?? { readonly: true, sandbox: null, branch: null };
 		if (readonly && !READ_TOOLS.has(event.toolName)) return { block: true, reason: `这是只读任务，不能用 ${event.toolName}。` };
-		session.link().tell("doing", { text: doing(event.toolName, event.input) });
-		if (event.toolName !== "bash") return;
+		if (event.toolName !== "bash") return starts(event);
 		const { command } = event.input as { command: string };
 		if (/\bpi-bot\s+(merge|project|rules|install|uninstall)\b|\b(bot|agents)\.sock\b|\bherdr\b.*\b(agent|pane)\s+(prompt|send-keys|send-text|run)\b/.test(command)) return { block: true, reason: "合入、bot 的设置和其他终端只能由用户操作。" };
 		const wrong = branch && leavesTaskBranch(command, { ...branch, cwd: ctx.cwd });
 		if (wrong) return { block: true, reason: wrong };
 		const what = danger(command);
-		if (!what && !readonly) return;
+		if (!what && !readonly) return starts(event);
 		if (!what) {
 			if (!sandbox) return { block: true, reason: "这台电脑没装 bubblewrap，只读任务不能用 bash。用 read、grep、find、ls 查看。" };
+			starts(event);
 			(event.input as { command: string }).command = sandboxedCommand(sandbox, command);
 			return;
 		}

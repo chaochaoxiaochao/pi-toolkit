@@ -124,18 +124,25 @@ export function taskMemory(task) {
 }
 export const statusName = (status) => STATUS[status];
 
-const fileName = (path) => String(path ?? "").split("/").at(-1);
-/** What a partner's tool call means, in a few words for the phone. */
+/**
+ * What a partner's tool call means, for the phone. Only fixed words and file names: a command can hold a password.
+ */
 export function doing(tool, input = {}) {
-	const line = (words, detail) => `${words} ${String(detail ?? "").replace(/\s+/g, " ").trim().slice(0, 60)}`.trim();
+	const file = String(input.path ?? "").split("/").at(-1).slice(0, 60);
 	switch (tool) {
-		case "bash": return line("正在跑", String(input.command ?? "").replace(/^\s*cd\s+\S+\s*(&&|;)\s*/, ""));
-		case "edit": case "write": return line("正在改", fileName(input.path));
-		case "read": return line("正在看", fileName(input.path));
+		case "bash": {
+			const command = String(input.command ?? "");
+			if (/\bgit\s+(commit|add)\b/.test(command)) return "正在提交";
+			if (/\b(test|tests|pytest|vitest|jest|check|lint)\b/i.test(command)) return "正在跑测试或检查";
+			if (/\b(build|assemble\w*|compile|tsc|make)\b/i.test(command)) return "正在构建";
+			return "正在跑命令";
+		}
+		case "edit": case "write": return `正在改 ${file}`;
+		case "read": return `正在看 ${file}`;
 		case "grep": case "find": case "ls": return "正在找代码";
 		case "herdr_subagents": return "正在请另一个 Agent 帮忙";
 		case "web_search": case "source_check": case "fetch_content": case "get_search_content": return "正在查资料";
 		case "task_report": case "task_ask": return "正在汇报";
-		default: return "正在干活";
+		default: return "正在用工具";
 	}
 }

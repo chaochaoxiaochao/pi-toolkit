@@ -113,7 +113,13 @@ export class BotService {
 		return { id: row.id, taskId: row.task_id, kind: row.kind, question: row.question, options: json(row.options, []), recommended: row.recommended, reason: row.reason, by: row.by_whom, status: row.status, answer: row.answer, answerLabel: this.answerLabel(row), system: !!JSON.parse(row.source).type, createdAt: row.created_at, answeredAt: row.answered_at };
 	}
 	/** What a working partner does right now. Only in memory: after a restart the next tool call tells it again. */
-	doing(partner) { const link = partner?.state === "open" ? this.links.get(partner.id) : undefined; return link?.busy ? link.doing ?? null : null; }
+	doing(partner) { const link = partner?.state === "open" ? this.links.get(partner.id) : undefined; return link?.busy ? link.doing || "正在想" : null; }
+	/** The phone names the report the user looked at. A newer one needs a look first. */
+	sameReport(id, seen) {
+		if (seen === undefined) return;
+		const last = this.db.get("SELECT MAX(id) AS id FROM reports WHERE task_id=? AND kind='report'", this.task(id).id).id;
+		need(last === seen, "这个任务刚有了新的汇报，看过再定");
+	}
 	taskView(row) {
 		const partner = this.db.get("SELECT * FROM agents WHERE role='partner' AND task_id=? ORDER BY phase=? DESC, id DESC", row.id, row.phase);
 		const reports = this.db.all("SELECT * FROM reports WHERE task_id=? AND kind='report' ORDER BY id", row.id).map((item) => this.report(item));
@@ -123,7 +129,7 @@ export class BotService {
 			readonly: !!row.readonly, conversation: this.conversation(row).session_file, partnerSession: partner?.session_file ?? null,
 			paneId: partner?.state === "open" ? partner.pane_id : null, doing: this.doing(partner), returns: row.returns,
 			steps: this.steps(row.id).map((step) => ({ index: step.idx + 1, text: step.text, status: step.status, result: step.result })),
-			reports: reports.map((item) => ({ id: item.id, ...item.payload, at: item.created_at })),
+			reports: reports.map((item) => ({ id: item.id, ...item.payload, at: item.created_at, final: !!row.big && item.phase === this.steps(row.id).length })),
 			decisions: this.db.all("SELECT * FROM decisions WHERE task_id=? ORDER BY id", row.id).map((item) => this.decisionView(item)),
 			diff: JSON.parse(row.diff), bot: row.bot, notice: row.notice, merging: !!row.merge_requested, base: this.project(row.project)?.base ?? "main",
 			big: !!row.big, finalReview: !!row.big && row.phase === this.steps(row.id).length, check: evidence.check ?? null, review: evidence.review ?? null,
@@ -452,6 +458,7 @@ export class BotService {
 			if (params.busy !== undefined) {
 				link.busy = params.busy;
 				if (!params.busy) link.doing = undefined;
+				this.doingChanged();
 				// After Escape the user is at the terminal: leave the partner alone for longer.
 				link.idleSince = params.busy || params.aborted ? undefined : Date.now();
 			}
@@ -983,7 +990,7 @@ const PHONE = {
 		const main = this.mainAgent();
 		const last = main.session_file ? this.transcript(main.session_file).refresh().at(-1) : undefined;
 		return {
-			tasks: this.db.all("SELECT * FROM tasks ORDER BY id DESC LIMIT 100").map((row) => this.taskView(row)),
+			tasks: this.db.all(`SELECT * FROM tasks WHERE status IN (${[...LIVE].map((name) => `'${name}'`)}) OR id IN (SELECT id FROM tasks ORDER BY id DESC LIMIT 100) ORDER BY id DESC`).map((row) => this.taskView(row)),
 			decisions: this.db.all("SELECT * FROM decisions WHERE status='pending' ORDER BY id").map((row) => this.decisionView(row)),
 			schedules: this.db.all("SELECT * FROM schedules ORDER BY id").map((row) => this.scheduleView(row)),
 			ready: this.mainReady(), busy: !!this.links.get(main.id)?.busy, last: last ?? null, herdrSession: this.herdr.session, seq: this.lastSeq(), chat: this.chatRevision,
@@ -1018,8 +1025,9 @@ const PHONE = {
 		this.event("task", { taskId: task.id });
 		return { ok: true };
 	},
-	"task.merge"({ id }) { return { task: this.taskView(this.requestMerge(id)) }; },
-	"task.sendBack"({ id, reason }) {
+	"task.merge"({ id, report }) { this.sameReport(id, report); return { task: this.taskView(this.requestMerge(id)) }; },
+	"task.sendBack"({ id, reason, report }) {
+		this.sameReport(id, report);
 		const task = this.task(id);
 		need(["awaiting_merge", "unconfirmed"].includes(task.status), `任务 #${id} 现在是“${say.statusName(task.status)}”，不能退回`);
 		this.db.tx(() => this.sendBack(task, text(reason, "reason")));
