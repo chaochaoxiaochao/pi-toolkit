@@ -1,0 +1,83 @@
+// Loaded by the bot service into every partner: reporting, asking, and holding pushes and deletes for the user.
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { StringEnum } from "@earendil-works/pi-ai";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { publishReport, readReport, registerAgentReport, type ReportAttempt } from "@maxiaochao/pi-toolkit-core/agent-report";
+import { Type } from "typebox";
+import { danger } from "../service/guard.mjs";
+import { connectSession } from "../src/session.ts";
+
+const ATTEMPT_ENTRY = "pi-bot-attempt";
+const WRITE_TOOLS = new Set(["edit", "write", "apply_patch"]);
+
+const ReportParameters = Type.Object({
+	status: StringEnum(["done", "partial", "blocked"] as const, { description: "done 完成；partial 部分完成；blocked 做不了" }),
+	summary: Type.String({ minLength: 1, description: "做了什么。先说结果，用户在手机上看这段话" }),
+	verification: Type.String({ description: "怎么验证的：跑了什么命令，结果是什么" }),
+	decisions: Type.Array(Type.Object({ what: Type.String({ minLength: 1 }), why: Type.String() }), { description: "你自己定了哪些事，每件写依据。没有就填空数组" }),
+	deviations: Type.String({ description: "和要求不同的地方。没有就填空字符串" }),
+	handoff: Type.String({ description: "交给下一步的内容。没有就填空字符串" }),
+});
+const AskParameters = Type.Object({
+	question: Type.String({ minLength: 1, description: "一个问题，带上判断它需要的背景" }),
+	options: Type.Array(Type.String()), recommended: Type.String({ description: "你建议选哪个" }), reason: Type.String({ description: "依据" }),
+});
+
+export default function (pi: ExtensionAPI) {
+	const directory = process.env.PI_BOT_ATTEMPTS!;
+	let current: ReportAttempt | undefined;
+	const open = (attemptId: string): ReportAttempt => ({ attemptId, reportPath: join(directory, `${attemptId}.report.json`), reminderPath: join(directory, `${attemptId}.reminder`) });
+	const reported = () => !!current && !!readReport(current);
+	const reminded = () => !!current && existsSync(current.reminderPath);
+	const renew = () => { current = open(randomUUID()); pi.appendEntry(ATTEMPT_ENTRY, { attemptId: current.attemptId }); };
+
+	pi.on("session_start", (_event, ctx) => {
+		const entry = ctx.sessionManager.getEntries().findLast((item: any) => item.type === "custom" && item.customType === ATTEMPT_ENTRY) as any;
+		current = entry && open(entry.data.attemptId);
+	});
+	const session = connectSession(pi, {
+		hello: () => ({ missing: !!current && !reported() && reminded() }),
+		beforeDelivery: () => { if (!current || reported() || reminded()) renew(); },
+	});
+	const publish = (name: string, kind: "report" | "ask", params: object) => {
+		// The user took over in the terminal after a report: this is a new one.
+		if (!current || reported()) renew();
+		publishReport(name, current!.reportPath, { attemptId: current!.attemptId, kind, ...params });
+		session.link().tell("report");
+	};
+
+	registerAgentReport(pi, {
+		name: "task_report", label: "汇报", description: "交活：汇报这次做的结果。只有调用它才算完成，调用后这一轮就结束。", parameters: ReportParameters,
+		async execute(_id, params) {
+			publish("task_report", "report", params);
+			return { content: [{ type: "text" as const, text: "已汇报，等结果。" }], details: undefined };
+		},
+	}, {
+		attempt: () => current,
+		validate: () => {},
+		reminder: { customType: "pi-bot-reminder", content: "你还没有汇报。做完了就用 task_report 汇报；没做完就继续做；拿不准就用 task_ask 提问。" },
+		onMissing: () => session.link().tell("missing"),
+		onError: () => session.link().tell("error", { message: session.lastError() ?? "模型报错" }),
+	});
+	pi.registerTool({
+		name: "task_ask", label: "提问", description: "问一个 AGENTS.md 和代码里都找不到答案的问题。调用后这一轮结束，答案会作为新消息送来。", parameters: AskParameters,
+		async execute(_id, params) {
+			publish("task_ask", "ask", params);
+			return { content: [{ type: "text" as const, text: "已提问，等回答。" }], details: undefined, terminate: true };
+		},
+	});
+
+	pi.on("tool_call", async (event, ctx) => {
+		if (session.info()?.task?.readonly && WRITE_TOOLS.has(event.toolName)) return { block: true, reason: "这是只读任务，不能改文件。" };
+		if (event.toolName !== "bash") return;
+		const { command } = event.input as { command: string };
+		if (/\bpi-bot\s+(merge|project|rules|install|uninstall)\b|\b(bot|agents)\.sock\b/.test(command)) return { block: true, reason: "合入和 bot 的设置只能由用户操作。" };
+		const what = danger(command);
+		if (!what) return;
+		// Hold the call until the user decides. The service runs the command; it never runs here.
+		const { text } = await session.link().call("confirm", { command, cwd: ctx.cwd, danger: what }, ctx.signal);
+		return { block: true, reason: text };
+	});
+}

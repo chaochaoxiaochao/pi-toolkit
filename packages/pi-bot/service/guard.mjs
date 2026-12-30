@@ -1,0 +1,103 @@
+// Finds pushes and recursive deletes in a shell command. It stops honest mistakes; it is not a sandbox.
+
+/** Splits a shell command into simple commands, each a list of words. Quotes are respected; substitutions are scanned too. */
+export function simpleCommands(source) {
+	const commands = [];
+	let words = [], word = "", started = false;
+	const endWord = () => { if (started) words.push(word); word = ""; started = false; };
+	const endCommand = () => { endWord(); if (words.length) commands.push(words); words = []; };
+	const nested = (text) => commands.push(...simpleCommands(text));
+	for (let i = 0; i < source.length; i++) {
+		const c = source[i];
+		if (c === "\\") { if (source[i + 1] !== "\n") { word += source[i + 1] ?? ""; started = true; } i++; }
+		else if (c === "'") { const end = source.indexOf("'", i + 1); word += source.slice(i + 1, end < 0 ? undefined : end); started = true; if (end < 0) break; i = end; }
+		else if (c === '"') {
+			started = true;
+			for (i++; i < source.length && source[i] !== '"'; i++) {
+				if (source[i] === "\\" && /["\\$`\n]/.test(source[i + 1] ?? "")) word += source[++i];
+				else if (source[i] === "$" && source[i + 1] === "(") { const end = closing(source, i + 1); nested(source.slice(i + 2, end)); i = end; }
+				else if (source[i] === "`") { const end = source.indexOf("`", i + 1); if (end < 0) break; nested(source.slice(i + 1, end)); i = end; }
+				else word += source[i];
+			}
+		}
+		else if (c === "$" && source[i + 1] === "(") { const end = closing(source, i + 1); nested(source.slice(i + 2, end)); i = end; started = true; }
+		else if (c === "`") { const end = source.indexOf("`", i + 1); if (end < 0) break; nested(source.slice(i + 1, end)); i = end; started = true; }
+		else if (c === "#" && !started) { while (i < source.length && source[i] !== "\n") i++; endCommand(); }
+		else if (c === "<" && source[i + 1] === "<" && source[i + 2] !== "<") {
+			// Skip a here-document body: it is data, unless a shell reads it.
+			const match = /^<<-?\s*(['"]?)([\w.-]+)\1/.exec(source.slice(i));
+			if (!match) continue;
+			const lineEnd = source.indexOf("\n", i);
+			const rest = lineEnd < 0 ? "" : source.slice(lineEnd + 1);
+			const end = new RegExp(`^\\t*${match[2].replace(/[.]/g, "\\.")}$`, "m").exec(rest);
+			const body = end ? rest.slice(0, end.index) : rest;
+			if (/^(ba|z|da)?sh$/.test(base(words[0]))) nested(body);
+			source = source.slice(0, i) + source.slice(i + match[0].length, lineEnd < 0 ? undefined : lineEnd + 1) + (end ? rest.slice(end.index + end[0].length) : "");
+			i--;
+		}
+		else if (/[;&|\n(){}]/.test(c)) { if (c === "&" && source[i - 1] === ">") continue; if (/[{}]/.test(c) && started) { word += c; continue; } endCommand(); }
+		else if (/\s/.test(c)) endWord();
+		else { word += c; started = true; }
+	}
+	endCommand();
+	return commands;
+}
+
+function closing(source, open) {
+	let depth = 0;
+	for (let i = open; i < source.length; i++) {
+		if (source[i] === "(") depth++;
+		else if (source[i] === ")" && --depth === 0) return i;
+	}
+	return source.length;
+}
+const base = (word = "") => word.split("/").at(-1);
+
+const KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "time"]);
+const WRAPPERS = { sudo: /^-[ugpCh]$/, env: /^-[uCS]$/, command: /^$/, builtin: /^$/, exec: /^-a$/, nohup: /^$/, nice: /^-n$/, ionice: /^-[cn]$/, timeout: /^-[ks]$/, xargs: /^-[IiLnPsaEd]$/, stdbuf: /^-[ioe]$/, setsid: /^$/ };
+
+function unwrap(words) {
+	let rest = [...words];
+	for (;;) {
+		while (rest.length && (KEYWORDS.has(rest[0]) || /^[A-Za-z_]\w*\+?=/.test(rest[0]))) rest.shift();
+		const name = base(rest[0]);
+		const takesValue = Object.hasOwn(WRAPPERS, name) ? WRAPPERS[name] : undefined;
+		if (!takesValue) return rest;
+		rest.shift();
+		while (rest[0]?.startsWith("-")) if (takesValue.test(rest.shift())) rest.shift();
+		if (name === "timeout") rest.shift();
+	}
+}
+
+const recursive = (args) => args.some((arg) => arg === "--recursive" || /^-[a-zA-Z]*[rR]/.test(arg) && !arg.startsWith("--"));
+
+function gitDanger(args) {
+	const rest = [...args];
+	while (rest[0]?.startsWith("-")) if (/^(-C|-c|--git-dir|--work-tree|--namespace|--exec-path)$/.test(rest.shift())) rest.shift();
+	const [sub, ...options] = rest;
+	if (sub === "push" || sub === "send-pack") return "推送";
+	if (sub === "subtree" && options.includes("push")) return "推送";
+	if (sub === "clean" && !options.some((option) => /^-[a-zA-Z]*n|^--dry-run$/.test(option))) return "删除";
+	if (sub === "branch" && options.some((option) => /^-[a-zA-Z]*D/.test(option) || option === "--delete")) return "删除";
+	if (sub === "worktree" && options[0] === "remove") return "删除";
+}
+
+/** "推送", "删除" or "对外发送" when the command needs the user's confirmation. */
+export function danger(command) {
+	for (const words of simpleCommands(command)) {
+		const [first, ...args] = unwrap(words);
+		const name = base(first);
+		let found;
+		if (name === "git") found = gitDanger(args);
+		else if (name === "rm" && recursive(args)) found = "删除";
+		else if (name === "find" && (args.includes("-delete") || args.some((arg, i) => /^-(exec|ok)(dir)?$/.test(arg) && base(args[i + 1]) === "rm" && recursive(args.slice(i + 2))))) found = "删除";
+		else if (/^(npm|pnpm|yarn)$/.test(name) && args.includes("publish")) found = "对外发送";
+		else if (name === "gh" && /^(pr|release|issue|repo)$/.test(args[0] ?? "") && !/^(view|list|status|diff|checks|checkout|clone|download)$/.test(args[1] ?? "")) found = "对外发送";
+		else if (/^(ba|z|da)?sh$/.test(name)) { const at = args.findIndex((arg) => /^-[a-z]*c$/.test(arg)); if (at >= 0) found = danger(args[at + 1] ?? ""); }
+		else if (name === "eval") found = danger(args.join(" "));
+		if (found) return found;
+	}
+}
+
+/** Environment that makes every `git push` fail, also from scripts and child programs. */
+export const NO_PUSH_ENV = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "url.pi-bot-blocked://.pushInsteadOf", GIT_CONFIG_VALUE_0: "" };

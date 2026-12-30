@@ -1,0 +1,66 @@
+{
+  "name": "@maxiaochao/pi-bot",
+  "version": "0.1.0",
+  "description": "One bot for all your projects: dispatches work to visible Pi partners in Herdr, checks their reports, and asks you only when you must decide.",
+  "type": "module",
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "pi-coding-agent",
+    "herdr",
+    "bot",
+    "orchestrator",
+    "agents",
+    "worktree"
+  ],
+  "bin": {
+    "pi-bot": "bin/pi-bot"
+  },
+  "files": [
+    "bin",
+    "service",
+    "extensions",
+    "src",
+    "prompts",
+    "docs",
+    "README.md",
+    "README.zh-CN.md",
+    "TESTING.md",
+    "CHANGELOG.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chaochaoxiaochao/pi-toolkit.git",
+    "directory": "packages/pi-bot"
+  },
+  "pi": {
+    "image": "https://raw.githubusercontent.com/chaochaoxiaochao/pi-toolkit/main/packages/pi-bot/docs/screenshot.png",
+    "video": "https://github.com/chaochaoxiaochao/pi-toolkit/raw/refs/heads/main/packages/pi-bot/docs/demo.mp4",
+    "extensions": [
+      "./extensions/pi-bot.ts"
+    ]
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": ">=1.3.0",
+    "typebox": "*"
+  },
+  "dependencies": {
+    "@maxiaochao/pi-toolkit-core": "0.1.0"
+  },
+  "bundledDependencies": [
+    "@maxiaochao/pi-toolkit-core"
+  ],
+  "scripts": {
+    "test": "node --test --test-reporter=spec tests/*.test.mjs",
+    "load-test": "pi -ne -e ./extensions/pi-bot.ts && node tests/load.mjs"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/chaochaoxiaochao/pi-toolkit/tree/main/packages/pi-bot#readme"
+}

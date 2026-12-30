@@ -1,0 +1,124 @@
+// Every message the service sends into a conversation. The last "汇报 #n" or "提问 #n" is the one to act on.
+const lines = (...parts) => parts.flat().filter((part) => typeof part === "string").join("\n");
+const block = (title, body) => body ? `${title}\n${body}` : undefined;
+
+export const taskName = (task) => `任务 #${task.id}「${task.title}」`;
+
+const PARTNER_RULES = (task) => [
+	"要求：",
+	"- 先看 AGENTS.md 和代码。那里有答案的问题自己定，并写进汇报的 decisions。",
+	"- 产品行为、对外接口、数据库结构、重要依赖拿不准时，用 task_ask 提问，不要猜。",
+	task.readonly
+		? "- 这是只读任务：不改文件，不提交，也不要再叫 reviewer 帮手。"
+		: "- 改动提交在当前分支上。不要推送，不要合入 main，不要改其他分支。推送和递归删除会先问用户。",
+];
+
+export function dispatchText(task, project, extra = {}) {
+	const { step, count, handoff, history } = extra;
+	return lines(
+		`任务 #${task.id}：${task.title}`,
+		`项目：${project.name}${task.branch ? `，分支：${task.branch}` : ""}`,
+		"",
+		block("目标：", task.goal),
+		step && lines("", `第 ${step.idx + 1} 步，共 ${count} 步。这次只做这一步：`, step.text),
+		block("\n前面几步的结果：", history),
+		block("\n上一步的交接：", handoff),
+		"",
+		PARTNER_RULES(task),
+		!task.readonly && (step
+			? "- 这一步不用单独审查，全部做完后会统一审。"
+			: "- 提交后用 herdr_subagents 叫 reviewer 帮手审一遍，把上面的目标原文给它。审完再汇报。"),
+		project.check_cmd && !task.readonly && `- 检查命令：${project.check_cmd}。汇报后会自动重跑。`,
+		"- 做完用 task_report 汇报。只有调用 task_report 才算交活。",
+	);
+}
+
+export function finalReviewText(task, project, reports) {
+	return lines(
+		`任务 #${task.id}：${task.title}`,
+		"这是全部步骤做完后的总审。你是只读的：不改文件，不提交，也不要再叫帮手。",
+		"",
+		block("目标：", task.goal),
+		block("\n各步的结果：", reports),
+		"",
+		`看 ${task.base_commit.slice(0, 12)}..HEAD 的全部改动，对照目标检查有没有做错、漏做、互相矛盾。`,
+		"用 task_report 汇报：summary 先写“通过”或“不通过”，再写问题，每个问题带文件和行号。",
+	);
+}
+
+export const REPORT_STATUS = { done: "完成", partial: "部分完成", blocked: "做不了" };
+
+export function reportBody(report) {
+	return lines(
+		`状态：${REPORT_STATUS[report.status] ?? report.status}`,
+		`做了什么：${report.summary}`,
+		report.verification && `怎么验证的：${report.verification}`,
+		report.decisions?.length && `自己定的事：\n${report.decisions.map((item) => `- ${item.what}（${item.why}）`).join("\n")}`,
+		report.deviations && `和要求不同的地方：${report.deviations}`,
+		report.handoff && `交给下一步：${report.handoff}`,
+	);
+}
+
+function context(task, decisions, rules) {
+	return [
+		`${taskName(task)}，项目 ${task.project}`,
+		block("目标：", task.goal),
+		decisions.length > 0 && `已经定下的事：\n${decisions.map((item) => `- ${item.question} → ${item.answer}（${item.by === "user" ? "用户定的" : "bot 或伙伴定的"}）`).join("\n")}`,
+		rules.length > 0 && `用户的规则：\n${rules.map((rule) => `- ${rule.text}`).join("\n")}`,
+	];
+}
+
+export function reportWake(task, report, { decisions, rules, evidence, stage }) {
+	return lines(
+		context(task, decisions, rules), "",
+		stage,
+		evidence,
+		`汇报 #${report.id}，原文：`, reportBody(report.payload), "",
+		`对照目标判断，然后调用 task_judge（task=${task.id}，report=${report.id}）。`,
+	);
+}
+
+export function askWake(task, ask, { decisions, rules }) {
+	const { question, options, recommended, reason } = ask.payload;
+	return lines(
+		context(task, decisions, rules), "",
+		`提问 #${ask.id}，原文：`, question,
+		options?.length > 0 && `选项：${options.join("；")}`,
+		recommended && `伙伴建议：${recommended}`,
+		reason && `依据：${reason}`, "",
+		`你能定就用 task_reply 回答。产品行为、对外接口、数据库结构、重要依赖要用 ask_user 问用户。task=${task.id}。`,
+	);
+}
+
+export const stuckWake = (task, why, last) => lines(
+	`${taskName(task)}，项目 ${task.project}，卡住了。`, `原因：${why}`,
+	block("伙伴最后说的话：", last), "",
+	`目标：${task.goal}`, "",
+	`看清原因后，用 task_reply 告诉伙伴怎么继续；没法继续就告诉用户。task=${task.id}。`,
+);
+
+export const nagWake = (task, wake) => lines(`还没处理完，这件事需要你调用工具才算数。`, "", wake);
+export const userWords = (task, text) => lines(`${taskName(task)}，用户在任务页说：`, text, "", `用户说的是任务 #${task.id}。需要伙伴改的，用 task_reply 转给伙伴。`);
+export const forwarded = (task, text) => lines(`${taskName(task)}，主对话转来用户的话：`, text, "", `需要伙伴改的，用 task_reply 转给伙伴。`);
+export const returned = (reason) => `退回：${reason}\n\n改完后重新用 task_report 汇报。`;
+export const resumeText = (task) => `终端断过，现在接着做任务 #${task.id}。先看一眼 git status 和已有的改动，不要重做已完成的部分，做完用 task_report 汇报。`;
+export const scheduleWake = (schedule, output, failed) => lines(
+	`定时「${schedule.title}」（${schedule.when_text}）${failed ? "的脚本失败了" : "有变化"}`, `要做的事：${schedule.prompt}`,
+	"脚本输出：", output, "", "按“要做的事”处理，用一两句话告诉用户结果。",
+);
+export const finishedNote = (task, how) => `${taskName(task)}${how}。`;
+
+const STATUS = { queued: "排队", running: "进行中", reviewing: "验收中", awaiting_user: "等用户选", awaiting_merge: "等用户合入", unconfirmed: "未确认", done: "已完成", merged: "已合入", stopped: "已停下" };
+
+/** What a compacted conversation must still know, taken from the ledger instead of a model summary. */
+export function taskMemory(task) {
+	return lines(
+		`${taskName(task)}，项目 ${task.project}，状态：${STATUS[task.status]}${task.branch ? `，分支：${task.branch}` : ""}`,
+		`目标：${task.goal}`,
+		task.steps.length > 0 && `步骤：\n${task.steps.map((step) => `${step.index}. [${{ pending: "没开始", running: "进行中", passed: "已通过" }[step.status]}] ${step.text}${step.result ? ` → ${step.result}` : ""}`).join("\n")}`,
+		task.decisions.length > 0 && `决定：\n${task.decisions.map((item) => `- ${item.question} → ${item.status === "pending" ? "等用户选" : item.answer}`).join("\n")}`,
+		task.reports.length > 0 && `汇报：\n${task.reports.slice(-5).map((report) => `- 编号 ${report.id}（${REPORT_STATUS[report.status] ?? report.status}）${report.summary}`).join("\n")}`,
+		`bot 已退回 ${task.returns} 次。`,
+	);
+}
+export const statusName = (status) => STATUS[status];

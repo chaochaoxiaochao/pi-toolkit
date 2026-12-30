@@ -1,0 +1,41 @@
+import { spawn } from "node:child_process";
+import { run } from "./run.mjs";
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Talks to one named Herdr session through its CLI. Variables from a surrounding Herdr pane would redirect the CLI, so they are dropped.
+export class Herdr {
+	constructor(session, env = process.env) {
+		this.session = session;
+		this.env = Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith("HERDR_")));
+	}
+	async cli(args, timeoutMs = 20_000) {
+		const result = await run("herdr", ["--session", this.session, ...args], { env: this.env, timeoutMs });
+		if (result.code !== 0) throw new Error(`herdr ${args.slice(0, 2).join(" ")}: ${(result.stderr || result.stdout).trim().slice(0, 500) || `exit ${result.code}`}`);
+		return result.stdout.trim() ? JSON.parse(result.stdout).result : undefined;
+	}
+	async snapshot() { return (await this.cli(["api", "snapshot"])).snapshot; }
+	async ensureServer() {
+		if (await this.snapshot().then(() => true, () => false)) return;
+		spawn("herdr", ["--session", this.session, "server"], { env: this.env, detached: true, stdio: "ignore" }).unref();
+		for (let i = 0; i < 100; i++) {
+			await sleep(100);
+			if (await this.snapshot().then(() => true, () => false)) return;
+		}
+		throw new Error(`Herdr 会话 ${this.session} 没有启动`);
+	}
+	async createPane({ workspaceId, cwd, label, env }) {
+		const args = workspaceId ? ["tab", "create", "--workspace", workspaceId] : ["workspace", "create"];
+		args.push("--cwd", cwd, "--label", label, "--no-focus");
+		for (const [key, value] of Object.entries(env)) args.push("--env", `${key}=${value}`);
+		const result = await this.cli(args);
+		const paneId = result.root_pane?.pane_id;
+		const workspace = workspaceId ?? result.workspace?.workspace_id;
+		if (!paneId || !workspace) throw new Error("Herdr 没有返回新终端的编号");
+		return { paneId, workspaceId: workspace };
+	}
+	startPi(name, paneId, args) { return this.cli(["agent", "start", name, "--kind", "pi", "--pane", paneId, "--timeout", "60000", "--", ...args], 75_000); }
+	async closePane(paneId) {
+		await this.cli(["pane", "close", paneId]).catch((error) => { if (!/not[_ -]?found|unknown pane/i.test(error.message)) throw error; });
+	}
+}
