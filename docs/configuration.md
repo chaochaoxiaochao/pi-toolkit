@@ -33,5 +33,6 @@ Follow a file link for scope, defaults and validation. Entries that show command
 | [Goal](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/usage.md) | [`goal.json`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/goal/docs/configuration.md) |
 | [Herdr Subagents](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/docs/usage.md) | [`herdr-subagents.json`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/docs/configuration.md) |
 | [OpenAI Account Pool](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/openai-account-pool/docs/usage.md) | `/codex_pool` |
+| [Pi Bot](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/usage.md) | [`pi-bot.json`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/usage.md#settings) |
 | [Scheduler](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/scheduler/docs/usage.md) | `/schedule add <interval> <prompt>` |
 | [Worktree](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/worktree/docs/usage.md) | `/worktree start <name> [--base <ref>]` |

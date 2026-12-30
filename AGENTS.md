@@ -15,7 +15,7 @@ bash scripts/check.sh
 ## 包结构
 
 - `packages/<slug>/` 是子包的唯一源码。根 manifest 直接加载内嵌子包的路径，所以根 tarball 不依赖已发布的子包版本。
-- 默认内嵌：cache-export、codex-edit、herdr-subagents、scheduler、goal、background-tasks、worktree。ACP、AGY Account Pool、Claude Cage、OpenAI Account Pool 单独安装，不进根 tarball 和 `load-test`；内嵌子包与完整工具包同时安装会重复注册。`tests/package-layout.mjs` 强制检查这些。
+- 默认内嵌：cache-export、codex-edit、herdr-subagents、scheduler、goal、background-tasks、worktree。ACP、AGY Account Pool、Claude Cage、OpenAI Account Pool、Pi Bot 单独安装，不进根 tarball 和 `load-test`；内嵌子包与完整工具包同时安装会重复注册。`tests/package-layout.mjs` 强制检查这些。
 - `extensions/` 只放主包独有功能（BTW、用户消息框、按模型家族指令、OpenAI 12 小时缓存），不拆成子包。
 - `common/toolkit-core` 只放至少有两个真实调用方的运行时代码。它通过 `bundledDependencies` 内嵌、不单独发布，所以打包用 `node scripts/pack-package.mjs`，不用 `npm pack`。
 - Pi 内置包（`@earendil-works/pi-*`、`typebox`）放 `peerDependencies`，由宿主 Pi 提供；装第二份会过期。这也是 `check.sh` 用 `--legacy-peer-deps` 安装的原因。
@@ -30,6 +30,7 @@ bash scripts/check.sh
 - 生成或上游文件不手改：`packages/cache-export/src/tau-assets.ts`（只能重生成）、`skills/herdr/SKILL.md`（只从上游稳定 tag 整体替换，见其 NOTICE）。`skills/tapd/` 由本仓库维护，不用 `tapd skill init` 的结果覆盖。
 - Worktree 的 CLI 是 Git 操作的唯一实现，扩展的 command 和 tool 调用 `create --json`。改 CLI，不在扩展里复制一份。
 - 共享 Core 的改动还要跑 Background Tasks、Herdr Subagents 测试和真实 Herdr 冒烟（`npm --prefix packages/herdr-subagents run test:real-herdr`）。
+- Pi Bot 会启动真实的 Pi 和 Herdr。端到端测试只用临时 `HOME`，并且一定要限制内存和进程数，写法见 `packages/pi-bot/TESTING.md`。
 - 没有 `TESTING.md` 的部分：用户消息框只改 `UserMessageComponent` 的显示，不改会话消息、模型上下文或编辑器，改后在真实 Chrome TUI 里看 Markdown、窄终端、主题背景和 `/reload`；`web-browser` 改后检查全部 `scripts/*.js` 语法，并真正启动隔离浏览器完成一次导航和求值；`android-ui` 的 `npm test` 用假 adb，改后还要在一台 USB 连接的真机上只读跑一次 `snapshot.js`（不点击）。
 
 ## 全局指令
@@ -71,6 +72,7 @@ pi install npm:@maxiaochao/pi-cache-export
 pi install npm:@maxiaochao/pi-codex-edit
 pi install npm:@maxiaochao/pi-herdr-subagents
 pi install npm:@maxiaochao/pi-openai-account-pool
+pi install npm:@maxiaochao/pi-bot
 pi install npm:@maxiaochao/pi-scheduler
 pi install npm:@maxiaochao/pi-goal
 pi install npm:@maxiaochao/pi-background-tasks
@@ -82,6 +84,7 @@ pi update npm:@maxiaochao/pi-cache-export
 pi update npm:@maxiaochao/pi-codex-edit
 pi update npm:@maxiaochao/pi-herdr-subagents
 pi update npm:@maxiaochao/pi-openai-account-pool
+pi update npm:@maxiaochao/pi-bot
 pi update npm:@maxiaochao/pi-scheduler
 pi update npm:@maxiaochao/pi-goal
 pi update npm:@maxiaochao/pi-background-tasks

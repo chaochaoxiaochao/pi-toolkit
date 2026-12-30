@@ -260,6 +260,7 @@ export async function recordPiSession({
   cwd,
   agentDir,
   env = {},
+  command = process.env.PI_TEST_BINARY || "pi",
   piArgs = [],
   readyText = "",
   readyTimeoutMs = 15_000,
@@ -318,7 +319,7 @@ export async function recordPiSession({
   const wss = new WebSocketServer({ noServer: true });
   server.on("upgrade", (req, sock, head) => wss.handleUpgrade(req, sock, head, (ws) => wss.emit("connection", ws)));
   wss.on("connection", (ws) => {
-    const fullArgs = [process.env.PI_TEST_BINARY || "pi", ...piArgs];
+    const fullArgs = [command, ...piArgs];
     terminal = spawn("python3", [join(mediaDir, "term_pty.py"), String(rows), String(cols), ...fullArgs], {
       cwd,
       env: {

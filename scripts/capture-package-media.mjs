@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
  * Regenerate real Pi TUI & Chrome browser media (screenshot.png, demo.mp4, demo.gif)
- * for root pi-toolkit and all 10 child packages.
+ * for root pi-toolkit and all 12 child packages.
  *
  * Usage:
- *   node scripts/capture-package-media.mjs                  # all 11 packages
+ *   node scripts/capture-package-media.mjs                  # all 13 targets
  *   node scripts/capture-package-media.mjs acp codex-edit   # selected packages only
  *
  * When HERDR_MEDIA_WINDOW_ID is set and herdr-subagents is selected, captures a fresh
@@ -27,6 +27,7 @@ const targets = selected.length > 0 ? selected : [
   "goal",
   "herdr-subagents",
   "openai-account-pool",
+  "pi-bot",
   "scheduler",
   "worktree",
   "toolkit",

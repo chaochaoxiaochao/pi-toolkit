@@ -1,3 +1,7 @@
+## Unreleased
+
+- Add the standalone `@maxiaochao/pi-bot` package: one bot that dispatches, checks and asks across all projects. It is not bundled.
+
 ## 2026-12-28 - v0.23.1
 
 - worktree v0.5.5: Make review/cleanup skills manual, narrow pi-worktree trigger, and audit over-broad triggers

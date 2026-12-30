@@ -13,6 +13,7 @@ const children = [
   ["codex-edit", "@maxiaochao/pi-codex-edit", "extensions/codex-edit.ts", true],
   ["herdr-subagents", "@maxiaochao/pi-herdr-subagents", "extensions/herdr-subagents.ts", true],
   ["openai-account-pool", "@maxiaochao/pi-openai-account-pool", "extensions/openai-account-pool.ts", false],
+  ["pi-bot", "@maxiaochao/pi-bot", "extensions/pi-bot.ts", false],
   ["scheduler", "@maxiaochao/pi-scheduler", "extensions/scheduler.ts", true],
   ["goal", "@maxiaochao/pi-goal", "extensions/goal.ts", true],
   ["background-tasks", "@maxiaochao/pi-background-tasks", "extensions/background-tasks.ts", true],
@@ -46,7 +47,7 @@ assert.equal(core.keywords?.includes("pi-package") ?? false, false);
 assert.equal(Object.values(lock.packages).some((entry) => entry.peer === true), false, "package-lock must not install host peer packages");
 assert.equal(lock.packages[""].version, root.version);
 assert.equal(lock.packages["common/toolkit-core"].version, core.version);
-for (const manifestPath of ["package.json", "packages/background-tasks/package.json", "packages/herdr-subagents/package.json", "packages/goal/package.json"]) {
+for (const manifestPath of ["package.json", "packages/background-tasks/package.json", "packages/herdr-subagents/package.json", "packages/goal/package.json", "packages/pi-bot/package.json"]) {
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
   assert.equal(manifest.dependencies["@maxiaochao/pi-toolkit-core"], core.version, `${manifestPath} core dependency mismatch`);
   assert.equal(manifest.bundledDependencies.includes("@maxiaochao/pi-toolkit-core"), true, `${manifestPath} must bundle core`);

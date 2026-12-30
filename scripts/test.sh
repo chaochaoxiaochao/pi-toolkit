@@ -17,6 +17,7 @@ goal=$!
   npm --prefix packages/herdr-subagents test
   npm --prefix packages/background-tasks test
   npm --prefix packages/worktree test
+  npm --prefix packages/pi-bot test
 ) >"$logs/herdr" 2>&1 &
 herdr=$!
 (

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Real interactive Pi TUI & browser media scenarios for root pi-toolkit + all 10 child packages.
+ * Real interactive Pi TUI & browser media scenarios for root pi-toolkit + all 12 child packages.
  * Usage: node scripts/media/scenarios.mjs [slug ...]
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -1187,6 +1187,77 @@ async function recordAgyPool() {
   }
 }
 
+/** @maxiaochao/pi-bot: the real service, Herdr session, partner and reviewer; only the model is scripted. */
+async function recordPiBot() {
+  const home = mkdtempSync(join(tmpdir(), "media-pi-bot-"));
+  const agentDir = join(home, ".pi/agent"), repo = join(home, "code/shop-api");
+  const bin = join(REPO_ROOT, "packages/pi-bot/bin/pi-bot");
+  // Variables of a surrounding Herdr or Pi would redirect the recording into the user's own session.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(HERDR_|PI_)/.test(key)));
+  Object.assign(env, { HOME: home, SHELL: "/bin/bash", TERM: "xterm-256color", PI_OFFLINE: "1", LC_ALL: "C.UTF-8" });
+  const sh = (file, args, options = {}) => execFileSync(file, args, { env, cwd: home, encoding: "utf8", ...options });
+  let service;
+  try {
+    mkdirSync(repo, { recursive: true });
+    initNightOwlAgentDir(agentDir, { defaultProvider: "demo", defaultModel: "gpt-6.3-astra", defaultProjectTrust: "always",
+      extensions: [join(home, "provider.ts"), join(REPO_ROOT, "packages/herdr-subagents/extensions/herdr-subagents.ts")] });
+    writeFileSync(join(home, ".bashrc"), "PS1='$ '\n");
+    mkdirSync(join(home, ".config/herdr"), { recursive: true });
+    writeFileSync(join(home, ".config/herdr/config.toml"), "onboarding = false\n");
+    writeFileSync(join(home, ".gitconfig"), "[user]\n\tname = Demo\n\temail = demo\n[init]\n\tdefaultBranch = main\n");
+    writeFileSync(join(agentDir, "herdr-subagents.json"), JSON.stringify({ personas: { reviewer: { model: "demo/gpt-6.3-astra", extensions: ["provider"] } } }));
+    writeFileSync(join(agentDir, "pi-bot.json"), JSON.stringify({ bot: { model: "demo/gpt-6.3-astra", thinking: "off" }, maxPartners: 3 }));
+    writeDemoProvider(join(home, "provider.ts"), { modelId: "gpt-6.3-astra", handlerSource: `
+        const text = (m) => typeof m.content === "string" ? m.content : m.content.map((part) => part.text ?? "").join("");
+        const at = context.messages.findLastIndex((m) => m.role === "user"), last = text(context.messages[at]);
+        const turn = context.messages.slice(at + 1).filter((m) => m.role === "assistant").length;
+        const call = (name, args) => emitToolCalls(stream, [{ id: name + Date.now(), name, arguments: args }]);
+        const report = /任务 #(\\d+)[\\s\\S]*汇报 #(\\d+)/.exec(last);
+        if (last === "优惠券叠加算错了，看下") return turn ? streamText(stream, "好，在 shop-api 里开始查了。") : call("task_dispatch", { project: "shop-api", title: "优惠券叠加算错", goal: "满减和折扣同时用时金额不对。找到原因并修复，补上测试，不改接口。" });
+        if (report) return turn ? streamText(stream, "修好了，检查和审查都过了，等你合入。") : call("task_judge", { task: Number(report[1]), report: Number(report[2]), verdict: "pass", reason: "符合要求" });
+        if (last.startsWith("任务 #")) {
+          await new Promise((r) => setTimeout(r, 900));
+          return [
+            () => call("bash", { command: "sed -i 's/price \\\\* rate - off/(price - off) * rate/' coupon.mjs && echo 'assert.equal(pay(100, 20, 0.5), 40);' >> test.mjs && node test.mjs && git commit -qam '先满减再打折'" }),
+            () => call("herdr_subagents", { tasks: [{ name: "审查", agent: "reviewer", prompt: "审查当前分支的改动" }] }),
+            () => call("task_report", { status: "done", summary: "满减和折扣的计算顺序写反了，已改正。", verification: "node test.mjs 通过", decisions: [], deviations: "", handoff: "" }),
+          ][turn]();
+        }
+        await new Promise((r) => setTimeout(r, 1200));
+        await call("subagent_report", { status: "completed", summary: "没有发现问题", result: "Verdict: pass" });` });
+    writeFileSync(join(repo, "coupon.mjs"), "export const pay = (price, off, rate) => price * rate - off;\n");
+    writeFileSync(join(repo, "test.mjs"), "import assert from 'node:assert';\nimport { pay } from './coupon.mjs';\n");
+    for (const args of [["init", "-q"], ["add", "-A"], ["commit", "-qm", "init"]]) sh("git", ["-C", repo, ...args]);
+    service = spawn(bin, ["serve"], { env, cwd: home, stdio: "inherit" });
+    for (let i = 0; !/主对话就绪/.test(await new Promise((r) => setTimeout(r, 300)).then(() => { try { return sh(bin, ["status"], { stdio: ["ignore", "pipe", "ignore"] }); } catch { return ""; } })); i++) if (i > 100) throw new Error("pi-bot did not start");
+    sh(bin, ["project", "add", repo, "--check", "node test.mjs"]);
+    await recordPiSession({
+      cols: 124, rows: 30, cwd: home, agentDir, env: { ...env, HERDR_ENV: "", HERDR_SOCKET_PATH: "", HERDR_PANE_ID: "" },
+      command: "env", piArgs: ["-u", "HERDR_ENV", "-u", "HERDR_SOCKET_PATH", "-u", "HERDR_PANE_ID", "-u", "HERDR_WORKSPACE_ID", "-u", "HERDR_TAB_ID", "-u", "PI_CODING_AGENT_DIR", "herdr", "session", "attach", "bot"],
+      readyText: "gpt-6.3-astra", outDir: join(REPO_ROOT, "packages/pi-bot/docs"),
+      async run(s) {
+        await s.hold(900);
+        await s.type("优惠券叠加算错了，看下", { chunkSize: 2, delayMs: 90 });
+        await s.waitFor("等你合入", { timeoutMs: 60_000 });
+        await s.hold(1500);
+        await s.type("/pending", { chunkSize: 3, delayMs: 80 });
+        await s.key("\r", 300);
+        await s.waitFor("/merge 1");
+        await s.snap("screenshot", 1600);
+        await s.type("/merge 1", { chunkSize: 3, delayMs: 80 });
+        await s.key("\r", 300);
+        await s.waitFor("已合入 main", { timeoutMs: 20_000 });
+        await s.hold(1800);
+      },
+    });
+  } finally {
+    service?.kill("SIGTERM");
+    try { sh("herdr", ["--session", "bot", "server", "stop"], { timeout: 10_000 }); } catch { /* it never started */ }
+    await pause(800);
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+  }
+}
+
 export const SCENARIOS = {
   "agy-account-pool": recordAgyPool,
   acp: recordAcp,
@@ -1199,6 +1270,7 @@ export const SCENARIOS = {
   "claude-cage": recordClaudeCage,
   "cache-export": recordCacheExport,
   "herdr-subagents": recordHerdrClean,
+  "pi-bot": recordPiBot,
   toolkit: recordToolkit,
 };
 

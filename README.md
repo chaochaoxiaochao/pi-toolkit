@@ -75,6 +75,7 @@ These packages are **not included** in the full toolkit. Install them on their o
 | [AGY Account Pool](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/agy-account-pool/README.md) | Switch Linux `agy` logins manually with `agy-pool` or `/agy_pool`. Pi ACP reconnects on the next turn. | `pi install npm:@maxiaochao/pi-agy-account-pool` |
 | [Claude Cage](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/claude-cage/README.md) | Run Claude Code in a Linux Cage VM with tools on the host. Requires Pi 1.6+ and Node.js 22.19+. See the VM setup guide before installing. | `pi install npm:@maxiaochao/pi-claude-cage` |
 | [OpenAI Account Pool](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/openai-account-pool/README.md) | Enroll ChatGPT Plus/Pro accounts with `/codex_pool` for automatic `openai-codex` failover. Check quota and subscription expiry with `/codex_pool status`. | `pi install npm:@maxiaochao/pi-openai-account-pool` |
+| [Pi Bot](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/README.md) | One bot for all your projects: say a sentence, it dispatches visible Pi partners, checks their work and asks you only to decide. Requires Linux, Herdr and a review persona. Start with `/pi-bot install`. | `pi install npm:@maxiaochao/pi-bot` |
 
 ## Update or switch installations
 
