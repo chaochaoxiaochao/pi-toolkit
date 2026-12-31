@@ -52,6 +52,7 @@ test("the phone gets words and steps, not reasons to work something out", async 
 	const { service, dispatch, put, tool } = await world(t), id = await dispatch("修登录"), partner = () => service.partner(service.task(id));
 	const view = () => service.taskView(service.task(id)).view, overview = () => service.phone("bot.overview", {}), steps = () => view().plan.map(({ name, state }) => name + (state && `:${state}`));
 	assert.equal(view().words, "刚开始");
+	assert.deepEqual(view().plan.map((step) => step.state), ["now", "", "", ""].slice(0, view().plan.length), "it starts at the first step, so that the bar never goes back once the agent names its steps");
 	service.links.set(partner().id, { peer: { notify() {} } });
 	await service.fromAgent(partner(), "plan", { steps: ["找页面", "改颜色", "测试"], at: 1 });
 	assert.deepEqual(steps(), ["找页面:done", "改颜色:now", "测试", "合入"]);

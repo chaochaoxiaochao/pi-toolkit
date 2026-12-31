@@ -128,7 +128,7 @@ export function taskWords(task, { answered, pushing }) {
 	const { status, report } = task, over = ["done", "merged"].includes(status), merges = !!task.project && !task.readonly;
 	const steps = task.steps.length ? task.steps : ["开始", "在做", "交付"];
 	const names = merges ? [...steps.filter((name) => name !== "合入"), "合入"] : steps, last = names.length - 1;
-	const at = over ? names.length : status === "queued" && !task.started ? -1 : status === "awaiting_merge" ? last : status === "reviewing" ? last - (merges ? 1 : 0) : Math.min(task.steps.length ? task.at : 1, last - (merges ? 1 : 0));
+	const at = over ? names.length : status === "queued" && !task.started ? -1 : status === "awaiting_merge" ? last : status === "reviewing" ? last - (merges ? 1 : 0) : Math.min(task.at, last - (merges ? 1 : 0));
 	const now = status === "awaiting_merge" && !task.merging || status === "awaiting_user" && !answered ? "wait" : ["stopped", "unconfirmed", "queued"].includes(status) ? "" : "now";
 	const words = {
 		queued: "排队中", running: task.doing || (task.steps[task.at] ? `在${task.steps[task.at].replace(/^在/, "")}` : "刚开始"), reviewing: "做完了，在核对", awaiting_user: answered ? "按你选的接着做" : "在等你回话",
