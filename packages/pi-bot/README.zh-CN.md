@@ -16,7 +16,7 @@
 ## 需要什么
 
 - 带 systemd 用户会话的 Linux，Node.js 22.19+，Git 2.31+，Pi 1.11+，[Herdr](https://herdr.dev) 0.9.5+
-- [Heeler Android 版](https://github.com/chaochaoxiaochao/HeelerAndroid)，用来跟 bot 说话
+- [Heeler Android 版（Bot 手机端界面）](https://github.com/chaochaoxiaochao/HeelerAndroid/blob/main/README-zh.md#bot)，用来跟 bot 对话和管理任务
 - 可选：Pi 里装 [Herdr Subagents](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/README.zh-CN.md) 或完整工具包，想让人审查时用
 - 定时和只读伙伴的 shell 需要 [bubblewrap](https://github.com/containers/bubblewrap)，例如 `sudo apt install bubblewrap`
 - 一个在 Pi 里登录过的模型。默认是 `openai-codex/gpt-6.3-astra`，思考强度 medium。扩展提供的模型和账号池也能用。
@@ -51,12 +51,12 @@ pi install npm:@maxiaochao/pi-bot
 
 ## 快速开始
 
-在 Heeler 里用 SSH 添加这台电脑，加一次就行。电脑上有 Pi 和 Herdr、但没有 bot 时，App 会显示“安装 Bot”。装好后 bot 在 Agent 页最上面。电脑不用对外开端口。
+Pi Bot 的手机端界面集成在 **[Heeler Android 版（Bot 功能说明与截图）](https://github.com/chaochaoxiaochao/HeelerAndroid/blob/main/README-zh.md#bot)**。在 Heeler 里用 SSH 添加一次这台电脑（无需对外开端口）；电脑上有 Pi 和 Herdr、但没有 bot 时，App 会显示一键“安装 Bot”，装好后固定在 Agent 页最上面。
 
-- “做一个鹈鹕骑车html”：直接做，做完点一下文件，就在 App 里看到网页。
+- “做一个鹈鹕骑车html”：直接做，做完点一下文件，在 Heeler 的隔离预览页里打开。
 - “管 ~/code/shop”：把项目加进它能动的名单。它不会自己在电脑里找。然后说“商城的优惠券叠加算错了，看下”。
-- 有卡片等你时，点一下合入本地 `main`、做选择，或者退回。推送永远另外问你。
-- “以后说短点”：它会记住。它是什么性格、你有什么偏好，在手机上都能看能改。
+- 有卡片等你时，点一下合入本地 `main`、做选择、允许推送/删除，或者退回。
+- “以后说短点”：它会记住。在 [Heeler Android 版](https://github.com/chaochaoxiaochao/HeelerAndroid/blob/main/README-zh.md#bot) 的「Bot 的动态」里还能编辑 `SOUL.md` / `USER.md` / `AGENTS.md`、开关或左滑删除定时与已结束任务记录，并在锁屏和超级岛实时看 Bot 进度。
 
 [使用、设置与排错](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/usage.zh-CN.md) · [手机接口](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/protocol.md) · [实测结论](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/measurements.md) · [模拟器试用记录](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/emulator-log.md)
 

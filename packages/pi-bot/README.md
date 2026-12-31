@@ -18,7 +18,7 @@ The bot's conversation and messages are in Chinese.
 ## Requirements
 
 - Linux with a systemd user session, Node.js 22.19+, Git 2.31+, Pi 1.11+ and [Herdr](https://herdr.dev) 0.9.5+
-- [Heeler for Android](https://github.com/chaochaoxiaochao/HeelerAndroid) to talk to the bot
+- [Heeler for Android (Bot UI)](https://github.com/chaochaoxiaochao/HeelerAndroid#bot) as the phone client for Pi Bot
 - Optional: [Herdr Subagents](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/README.md) or the full toolkit in Pi, for tasks you want reviewed
 - For schedules and for the shell of read-only partners: [bubblewrap](https://github.com/containers/bubblewrap), for example `sudo apt install bubblewrap`
 - A model you are signed in to in Pi. The default is `openai-codex/gpt-6.3-astra` with medium thinking. Providers and account pools from your extensions work too.
@@ -53,12 +53,12 @@ Update with `pi update npm:@maxiaochao/pi-bot`, then run `/pi-bot install` again
 
 ## Quick start
 
-Add the computer once in Heeler over SSH. When Pi and Herdr are there and the bot is not, the app offers **Install Bot**. Then the bot is at the top of the Agent page. No port is opened on the computer.
+Pi Bot's mobile UI lives in **[Heeler for Android (Bot)](https://github.com/chaochaoxiaochao/HeelerAndroid#bot)**. Add your computer once in Heeler over SSH; no port is opened on the computer. When Pi and Herdr are present and the bot is not, the app offers one-tap **Install Bot**, then pins the bot at the top of the Agent page.
 
-- “Make a pelican riding a bicycle in HTML” is done right away. Tap the file to see the page in the app.
+- “Make a pelican riding a bicycle in HTML” is done right away. Tap the file to open it in Heeler's isolated in-app preview.
 - “Manage ~/code/shop” puts a project on the bot's list. It never searches your computer. Then say “the coupon total in shop is wrong, take a look”.
-- When a card waits for you, tap to merge into your local `main`, choose, or send it back. Pushing is always a separate question.
-- “From now on, keep it short” is remembered. You can read and change who the bot is and what you like on the phone.
+- When a card waits for you, tap to merge into your local `main`, choose, allow a push/delete, or send it back.
+- “From now on, keep it short” is remembered. Open **Bot Activity → Persona & Preferences** in [Heeler for Android](https://github.com/chaochaoxiaochao/HeelerAndroid#bot) to edit `SOUL.md`, `USER.md`, and `AGENTS.md` on your phone, manage schedules, swipe-delete finished task records or schedules, and track live Bot tasks on the lockscreen and Super Island.
 
 [Usage, settings & troubleshooting](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/usage.md) · [Phone protocol](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/protocol.md) · [Measurements](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/measurements.md) · [Emulator log](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/emulator-log.md)
 
