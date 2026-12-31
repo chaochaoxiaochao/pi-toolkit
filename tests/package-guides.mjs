@@ -16,6 +16,7 @@ const json = path => JSON.parse(read(path));
 const repo = 'https://github.com/chaochaoxiaochao/pi-toolkit';
 const examples = 'examples/personal-setup';
 const configs = ['acp', 'claude-cage', 'codex-edit', 'goal', 'herdr-subagents'];
+const sharedConfigs = ['mcp', 'models', 'settings', 'web-search'];
 const packages = readdirSync('packages').filter(name => existsSync(`packages/${name}/package.json`));
 const docs = new Set();
 
@@ -47,6 +48,9 @@ for (const suffix of ['.md', '.zh-CN.md']) {
   for (const page of [usage, config, setup]) {
     docs.add(page);
     assert.ok(read(index).includes(`/main/${page})`), `${index}: missing ${page}`);
+  }
+  for (const name of sharedConfigs) {
+    assert.ok(read(setup).includes(`/main/${examples}/${name}.json)`), `${setup}: missing ${name}.json`);
   }
   for (const slug of packages) {
     const dir = `packages/${slug}`;
@@ -100,10 +104,20 @@ try {
   const { ModelRuntime } = await import('@earendil-works/pi-coding-agent');
   const { readGoalConfig } = await import('../packages/goal/extensions/goal.ts');
   const { parseGoalFile } = await import('../packages/goal/src/goal-file.ts');
-  const names = ['settings', ...configs].map(name => `${name}.json`).sort();
+  const names = [...sharedConfigs, ...configs].map(name => `${name}.json`).sort();
   assert.deepEqual(readdirSync(examples).sort(), [...names, 'README.md', 'README.zh-CN.md'].sort());
   for (const name of names) copyFileSync(join(examples, name), join(agent, name));
-  assert.deepEqual(json(join(agent, 'settings.json')), { theme: 'dark' });
+  const agentSettings = json(join(agent, 'settings.json'));
+  assert.equal(agentSettings.theme, 'dark');
+  assert.ok(Array.isArray(agentSettings.packages) && agentSettings.packages.includes('npm:@maxiaochao/pi-toolkit'));
+  for (const privateKey of ['deviceId', 'lastChangelogVersion', 'extensionChangelogVersions']) {
+    assert.equal(privateKey in agentSettings, false, `settings.json must omit machine state key: ${privateKey}`);
+  }
+  assert.deepEqual(json(join(agent, 'web-search.json')), { toolActivation: 'eager' });
+  const mcp = json(join(agent, 'mcp.json'));
+  assert.deepEqual(Object.keys(mcp.mcpServers).sort(), ['rea', 'tldraw']);
+  const models = json(join(agent, 'models.json'));
+  assert.deepEqual(Object.keys(models.providers).sort(), ['claude-cage', 'openai-codex']);
   const edit = await loadSettings(agent);
   assert.deepEqual(edit, json(join(agent, 'codex-edit.json')));
   assert.equal(modelIsAllowed({ api: 'openai-responses', id: 'gpt-example' }, edit), true);
@@ -114,9 +128,14 @@ try {
   assert.deepEqual(loadProfile(agent), { executable: '/opt/example/cage', config: '/etc/example/cage.json', servicePath: '/example/guest-home/.local/share/pi-claude-cage/service.mjs' });
   const herdr = loadSubagentConfiguration(cwd, 'packages/herdr-subagents/agents', undefined, { globalConfig: join(agent, 'herdr-subagents.json') });
   assert.deepEqual(herdr.diagnostics, []);
+  assert.equal(herdr.settings.exposure, 'model-only');
   assert.equal(herdr.settings.defaultConcurrency, 1);
   assert.equal(herdr.settings.maxConcurrency, 3);
-  assert.deepEqual(herdr.personas.find(p => p.name === 'worker').extensions, ['@maxiaochao/pi-codex-edit:codex-edit']);
+  assert.equal(herdr.settings.defaultModel, 'agy/gemini-4-neon');
+  assert.equal(herdr.settings.defaultThinking, 'high');
+  assert.ok(herdr.personas.find(p => p.name === 'worker').packages.includes('@maxiaochao/pi-codex-edit'));
+  assert.equal(herdr.personas.find(p => p.name === 'reviewer').model, 'openai-codex/gpt-6.3-astra');
+  assert.equal(herdr.personas.find(p => p.name === 'explorer').model, 'claude-cage/claude-sonnet-5-6');
   const review = json('packages/herdr-subagents/docs/examples/review.json');
   assert.equal(validateRunParams(review), undefined);
   assert.ok(review.concurrency <= herdr.settings.maxConcurrency);
@@ -130,7 +149,9 @@ try {
   const runtime = await ModelRuntime.create({
     authPath: join(agent, 'test-auth.json'), modelsPath: join(agent, 'models.json'), refreshOnCreate: false,
   });
-  assert.ok(runtime.getModel(...goal.judgeModel.split('/')), 'Example model is absent from the offline Pi catalog');
+  const judge = runtime.getModel(...goal.judgeModel.split('/'));
+  assert.ok(judge, 'Example model is absent from the offline Pi catalog');
+  assert.equal(judge.contextWindow, 512000);
   assert.equal(goal.check, 'bash "$GOAL_DIR/check.sh"');
   const check = () => spawnSync('bash', ['-c', goal.check], { cwd, env: { ...process.env, GOAL_DIR: goalDir }, encoding: 'utf8', timeout: 5000 });
   assert.equal(check().status, 1);

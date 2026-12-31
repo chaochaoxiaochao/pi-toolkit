@@ -6,19 +6,67 @@ Example: [`herdr-subagents.json`](https://github.com/chaochaoxiaochao/pi-toolkit
 
 ```json
 {
-  "defaultConcurrency": 1,
+  "exposure": "model-only",
   "maxConcurrency": 3,
+  "defaultModel": "agy/gemini-4-neon",
+  "defaultThinking": "high",
   "personas": {
-    "worker": {
+    "reviewer": {
+      "model": "openai-codex/gpt-6.3-astra",
+      "thinking": "high",
+      "packages": [
+        "@maxiaochao/pi-openai-account-pool",
+        "@maxiaochao/pi-claude-cage",
+        "@maxiaochao/pi-acp",
+        "pi-web-access"
+      ],
       "extensions": [
-        "@maxiaochao/pi-codex-edit:codex-edit"
+        "rtk"
+      ],
+      "skills": [
+        "web-browser",
+        "prune-redundant-logic",
+        "anti-slop-comments"
+      ]
+    },
+    "worker": {
+      "model": "claude-cage/claude-sonnet-5-6",
+      "thinking": "medium",
+      "packages": [
+        "@maxiaochao/pi-openai-account-pool",
+        "@maxiaochao/pi-claude-cage",
+        "@maxiaochao/pi-acp",
+        "pi-web-access",
+        "@maxiaochao/pi-codex-edit"
+      ],
+      "extensions": [
+        "rtk"
+      ],
+      "skills": [
+        "web-browser"
+      ]
+    },
+    "explorer": {
+      "model": "claude-cage/claude-sonnet-5-6",
+      "thinking": "medium",
+      "packages": [
+        "@maxiaochao/pi-openai-account-pool",
+        "@maxiaochao/pi-claude-cage",
+        "@maxiaochao/pi-acp",
+        "pi-web-access"
+      ],
+      "extensions": [
+        "rtk"
+      ],
+      "skills": [
+        "web-browser"
       ]
     }
   }
 }
 ```
 
-The example runs one task at a time by default and allows up to three concurrent read-only tasks. The `worker` selector requires Codex Edit enabled in the parent. Remove the selector if you do not use it.
+The example uses `model-only` exposure, defaults to one task at a time (`defaultConcurrency: 1`), and allows up to three concurrent read-only tasks. Every package, extension, and skill selector listed under `personas` must exist and be enabled in the parent Pi session; remove optional selectors (such as `rtk`, `pi-web-access`, or provider packages) that you do not install.
 
 | Setting | Default | Meaning |
 |---|---|---|

@@ -1,8 +1,8 @@
 ---
 check: bash "$GOAL_DIR/check.sh"
 publish: forbidden
-judge_model: openai/gpt-4.1
-judge_thinking: high
+judge_model: openai-codex/gpt-6.3-astra
+judge_thinking: medium
 judge: |
   The script uses its first argument as the name, not a hard-coded list of examples.
   The README shows both the default greeting and a named greeting.

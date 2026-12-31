@@ -6,8 +6,8 @@ Example: [`goal.json`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/
 
 ```json
 {
-  "judgeModel": "openai/gpt-4.1",
-  "judgeThinking": "high"
+  "judgeModel": "openai-codex/gpt-6.3-astra",
+  "judgeThinking": "medium"
 }
 ```
 

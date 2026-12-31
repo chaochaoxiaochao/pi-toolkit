@@ -1,3 +1,43 @@
 {
-  "theme": "dark"
+  "theme": "dark",
+  "defaultProvider": "agy",
+  "defaultModel": "gemini-4-neon",
+  "defaultThinkingLevel": "high",
+  "compaction": {
+    "enabled": true,
+    "reserveTokens": 76800
+  },
+  "retry": {
+    "enabled": true,
+    "maxRetries": 29,
+    "provider": {
+      "maxRetries": 0
+    }
+  },
+  "packages": [
+    "npm:pi-web-access",
+    "npm:@plannotator/pi-extension",
+    "npm:pi-provider-volcengine-codingplan",
+    "npm:@maxiaochao/pi-toolkit",
+    "npm:@maxiaochao/pi-openai-account-pool",
+    "npm:@maxiaochao/pi-claude-cage",
+    "npm:@maxiaochao/pi-acp",
+    "npm:@maxiaochao/pi-agy-account-pool"
+  ],
+  "terminal": {
+    "showTerminalProgress": true
+  },
+  "hideThinkingBlock": false,
+  "markdown": {
+    "mermaid": "streaming"
+  },
+  "defaultTools": [
+    "+codemode"
+  ],
+  "notices": {
+    "cacheMisses": true,
+    "cacheWarming": true,
+    "compactionCosts": true,
+    "reasoningDrops": true
+  }
 }

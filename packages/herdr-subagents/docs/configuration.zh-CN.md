@@ -6,19 +6,67 @@
 
 ```json
 {
-  "defaultConcurrency": 1,
+  "exposure": "model-only",
   "maxConcurrency": 3,
+  "defaultModel": "agy/gemini-4-neon",
+  "defaultThinking": "high",
   "personas": {
-    "worker": {
+    "reviewer": {
+      "model": "openai-codex/gpt-6.3-astra",
+      "thinking": "high",
+      "packages": [
+        "@maxiaochao/pi-openai-account-pool",
+        "@maxiaochao/pi-claude-cage",
+        "@maxiaochao/pi-acp",
+        "pi-web-access"
+      ],
       "extensions": [
-        "@maxiaochao/pi-codex-edit:codex-edit"
+        "rtk"
+      ],
+      "skills": [
+        "web-browser",
+        "prune-redundant-logic",
+        "anti-slop-comments"
+      ]
+    },
+    "worker": {
+      "model": "claude-cage/claude-sonnet-5-6",
+      "thinking": "medium",
+      "packages": [
+        "@maxiaochao/pi-openai-account-pool",
+        "@maxiaochao/pi-claude-cage",
+        "@maxiaochao/pi-acp",
+        "pi-web-access",
+        "@maxiaochao/pi-codex-edit"
+      ],
+      "extensions": [
+        "rtk"
+      ],
+      "skills": [
+        "web-browser"
+      ]
+    },
+    "explorer": {
+      "model": "claude-cage/claude-sonnet-5-6",
+      "thinking": "medium",
+      "packages": [
+        "@maxiaochao/pi-openai-account-pool",
+        "@maxiaochao/pi-claude-cage",
+        "@maxiaochao/pi-acp",
+        "pi-web-access"
+      ],
+      "extensions": [
+        "rtk"
+      ],
+      "skills": [
+        "web-browser"
       ]
     }
   }
 }
 ```
 
-示例默认串行，允许最多三个只读任务并行。示例的 `worker` 要求父会话已启用 Codex Edit；未使用时删除该选择器。
+示例启用 `model-only` 暴露模式，默认串行（`defaultConcurrency` 默认为 1），允许最多三个只读任务并行。`personas` 中列出的每个包、扩展和技能选择器都必须在父会话已安装并启用；未安装的可选项（如 `rtk`、`pi-web-access` 或独立选装的 provider 包）请按需删除。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
