@@ -18,7 +18,7 @@
 | `chat.move` | `{message, from?, task?}` | 把一句话改到另一件任务；不给 `task` 就是新的事。分成几件的话要给 `from` |
 | `task.message` | `{id, text}` | 直达任务的 Agent，不会当成提问的答案。已结束的任务会接着做，返回新的编号 |
 | `task.merge`、`task.sendBack` | `{id, report?}`、`{id, reason, report?}` | 合入或退回。`report` 是用户看到的那次汇报，已有更新的就拒绝 |
-| `task.stop` | `{id}` 或 `{all: true}` | 停下，改动保留 |
+| `task.stop` | `{id}`、`{ids}` 或 `{all: true}` | 停下，改动保留。`ids` 是用户确认时看到的那几件，之后新开的不受影响 |
 | `task.session` | `{id, action}` | `compact` 整理会话，`new` 换一段新会话 |
 | `task.open`、`task.diff`、`task.get`、`task.list`、`task.delete` | `{id}` | 重开终端、看改动、读任务、删掉已结束任务的记录 |
 | `decision.answer` | `{id, option?, text?}` | 回答卡片 |
