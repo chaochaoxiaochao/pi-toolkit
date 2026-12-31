@@ -58,14 +58,19 @@ try {
 	partner.deliver('call bash {"command":"git push origin main"}');
 	await until("held push", () => partner.calls.some(([method]) => method === "confirm"));
 	await until("one reminder, then missing", () => partner.calls.some(([method]) => method === "missing"));
-	partner.deliver('call task_report {"status":"done","summary":"s","verification":"v","decisions":[],"deviations":"","handoff":""}');
+	partner.deliver('call task_report {"status":"done","headline":"h","summary":"s","verification":"v","deviations":""}');
 	await until("report", () => partner.calls.some(([method]) => method === "report"));
 	assert.ok(readdirSync(join(home, "partner-attempts")).some((name) => name.endsWith(".report.json")));
+	// What the phone shows of its work: the steps, and its first words after each message.
+	partner.deliver('call task_plan {"steps":["看","改"],"at":1}');
+	const plan = await until("plan", () => partner.calls.find(([method]) => method === "plan"));
+	assert.deepEqual(plan[1], { steps: ["看", "改"], at: 1 });
+	await until("its words", () => partner.calls.some(([method, params]) => method === "said" && params.text === "echo"));
 	partner.close();
 	// The user's default model is listed late, and another provider is there from the start: Pi starts with the wrong one.
 	writeFileSync(join(home, "agent", "settings.json"), JSON.stringify({ defaultProvider: "late", defaultModel: "echo" }));
 	const late = await session("late", "extensions/task.ts", { id: 9, title: "late" }, []);
-	late.deliver('call task_report {"status":"done","summary":"s","verification":"v","decisions":[],"deviations":"","handoff":""}');
+	late.deliver('call task_report {"status":"done","headline":"h","summary":"s","verification":"v","deviations":""}');
 	await until("late report", () => late.calls.some(([method]) => method === "report"));
 	assert.deepEqual([...new Set(late.log().filter((entry) => entry.message?.role === "assistant").map((entry) => entry.message.provider))], ["late"], "the work is done by the configured model only");
 	late.close();

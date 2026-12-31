@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- **Breaking:** the phone protocol is 3. Update Heeler for Android together with this version; each side offers the update when the other is newer.
+- Coming from 0.2.0 or earlier: persona files, projects and schedules stay. Tasks and the conversation start empty, and the old files are kept in `backup-0.2/`.
+- Give every task one agent and its own page. What you say there reaches the agent directly, and its questions reach you directly, with the reason and what each choice leads to.
+- Never take an extra wish for the answer to an open question, and never finish or merge a task whose agent has not read your last words.
+- Stop only what your own words name. An unclear “stop” stops nothing and asks which one.
+- Show where a sentence went, and move it to another task with one tap. Ask when it is unclear.
+- Go on with a finished or stopped task: it keeps its goal, your decisions, the result and its session.
+- Keep words that the model failed on visible, and answer them on request, whatever was said since.
+- Ask for a push on a card of its own after a merge, and hold writes through `gh api`.
+- Put all tasks of a project into one Herdr workspace, one tab each, also when two start at once.
+- Remember things for one project only, and take back what was just remembered.
+- Tell the phone the steps of a task, its helpers, the time it was worked on and how full its session is. Sum up or renew a session, also the bot's.
+- Remove steps by several partners, the conversations of large tasks and decisions of the bot on your behalf.
+
 ## 2026-12-31 - v0.2.0
 
 - Pi Bot 0.2 on pi-durable with persona files, swipe-to-delete and openai-cache-12h, ACP startup model fix and supervisor mode, Goal live log widget and background-job check deferral

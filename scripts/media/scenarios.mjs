@@ -1214,14 +1214,15 @@ async function recordPiBot() {
         const turn = context.messages.slice(at + 1).filter((m) => m.role === "assistant").length;
         const call = (name, args) => emitToolCalls(stream, [{ id: name + Date.now(), name, arguments: args }]);
         const report = /任务 #(\\d+)[\\s\\S]*汇报 #(\\d+)/.exec(last);
-        if (last === "优惠券叠加算错了，看下") return turn ? streamText(stream, "好，在 shop-api 里开始查了。") : call("task_dispatch", { project: "shop-api", name: "fix-coupon", title: "优惠券叠加算错", goal: "满减和折扣同时用时金额不对。找到原因并修复，补上测试，不改接口。" });
+        if (last.startsWith("优惠券叠加算错了，看下\\n")) return turn ? streamText(stream, "好，在 shop-api 里开始查了。") : call("task_dispatch", { project: "shop-api", name: "fix-coupon", title: "优惠券叠加算错", goal: "满减和折扣同时用时金额不对。找到原因并修复，补上测试，不改接口。" });
         if (report && !turn) await new Promise((r) => setTimeout(r, 5000)); // the partner's terminal closes once its work is accepted
-        if (report) return turn ? streamText(stream, "修好了，检查也过了，等你合入。") : call("task_judge", { task: Number(report[1]), report: Number(report[2]), verdict: "pass", reason: "符合要求" });
+        if (report) return turn ? streamText(stream, "好。") : call("task_judge", { task: Number(report[1]), report: Number(report[2]), verdict: "pass", reason: "符合要求" });
         if (last.startsWith("任务 #")) {
           await new Promise((r) => setTimeout(r, 900));
           return [
+            () => call("task_plan", { steps: ["找原因", "改算法", "补测试"], at: 1 }),
             () => call("bash", { command: "sed -i 's/price \\\\* rate - off/(price - off) * rate/' coupon.mjs && echo 'assert.equal(pay(100, 20, 0.5), 40);' >> test.mjs && node test.mjs && git commit -qam '先满减再打折'" }),
-            () => call("task_report", { status: "done", summary: "满减和折扣的计算顺序写反了，已改正。", verification: "node test.mjs 通过", decisions: [], deviations: "", handoff: "" }),
+            () => call("task_report", { status: "done", headline: "优惠券叠加算对了", summary: "满减和折扣的计算顺序写反了。", points: ["先满减，再打折", "补了一条测试"], verification: "node test.mjs 通过", deviations: "" }),
           ][turn]();
         }
         streamText(stream, "好。");` });
@@ -1246,6 +1247,7 @@ async function recordPiBot() {
         await s.hold(900);
         await call("chat.send", { text: "优惠券叠加算错了，看下", key: "demo" });
         for (let partner; !partner; await pause(100)) {
+          // The bot makes one workspace for the project, beside the shell of this recording.
           partner = herdr("workspace", "list").workspaces.find((item) => item.workspace_id !== shell);
           if (partner) herdr("workspace", "focus", partner.workspace_id);
         }
@@ -1256,7 +1258,7 @@ async function recordPiBot() {
         await s.hold(700);
         await s.type("pi-bot status", { chunkSize: 3, delayMs: 80 });
         await s.key("\r", 300);
-        await s.waitFor("等你合入", { timeoutMs: 20_000 });
+        await s.waitFor("等你点", { timeoutMs: 20_000 });
         await s.hold(1500);
         await s.type("pi-bot merge 1 && sleep 2 && git log --oneline", { chunkSize: 3, delayMs: 60 });
         await s.key("\r", 300);

@@ -12,7 +12,7 @@ import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 import { danger, leavesTaskBranch } from "../service/guard.mjs";
 import { sandboxedCommand } from "../service/sandbox.mjs";
-import { doing } from "../service/texts.mjs";
+import { ASK, doing } from "../service/texts.mjs";
 import { connectSession } from "../src/session.ts";
 
 const ATTEMPT_ENTRY = "pi-bot-attempt";
@@ -43,7 +43,6 @@ const PlanParameters = Type.Object({
 });
 
 const REPORT = "交活：汇报这次做的结果。只有调用它才算完成，调用后这一轮就结束。自己建的临时文件不用清理：删除目录要等用户点头，会一直停在那里。";
-const ASK = "直接问用户一个 AGENTS.md 和代码里都找不到答案、做错了又不好改的问题，手机上会弹出卡片。好改的自己定，不要问。调用后这一轮结束，答案会作为新消息送来。";
 const PLAN = "告诉用户分几步做、做到哪一步。开始时报一次，每换一步再报一次。";
 const OWN_TOOLS = /\bpi-bot\s+(merge|project|install|uninstall)\b|\b(bot|agents)\.sock\b|\bherdr\b.*\b(agent|pane)\s+(prompt|send-keys|send-text|run)\b/;
 

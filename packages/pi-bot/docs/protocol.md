@@ -2,39 +2,48 @@
 
 `~/.pi/agent/pi-bot/bot.sock` 是权限 0600 的 unix socket，每行一个 JSON-RPC 2.0 消息。手机用 SSH 的 stream-local 转发连接。一条连接可以发多个请求。
 
-| 方法 | 参数 | 结果 |
+现在的协议编号是 `3`，在 `bot.main` 和 `bot.overview` 里。编号不同就不要再调别的方法，只提示更新较旧的那一边。
+
+会改东西的方法都可以带 `key`。同一个 `key` 只生效一次，再发不会报错，所以断线后可以放心重试。
+
+| 方法 | 参数 | 作用 |
 |---|---|---|
-| `bot.main` | | `{ready, conversation, herdrSession}` |
-| `bot.overview` | | 列表页要的全部数据：`{version, projects, tasks, decisions, waiting, line, mood, schedules, ready, busy, last, herdrSession, seq, chat}` |
-| `chat.list` | `{task?}` | 主对话或任务对话的消息：`{messages, forwards, busy}` |
-| `chat.send` | `{text, key}` | 对主对话说话。同一个 `key` 只送一次，断线后可以放心重试 |
-| `chat.retry` | | 模型报错后再试一次，不用重说 |
-| `persona.list`、`persona.save` | `{name, text, before?}` | 三个性格文件。给了 `before` 而电脑上的内容已经变了时拒绝保存 |
-| `project.add`、`project.list`、`project.remove` | `{name, dir, aliases?, check?, setup?}` 等 | 管理项目 |
-| `task.list`、`task.get` | `{id}` | 任务 |
-| `task.message` | `{id, text, key?}` | 送给负责该任务的对话 |
-| `task.merge` | `{id, report?}` | 排队合入，重复调用不会合第二次。`report` 是用户看到的那次汇报的编号，已有更新的汇报时拒绝 |
-| `task.sendBack` | `{id, reason, report?}` | 退回，`report` 同上 |
-| `task.stop` | `{id}` 或 `{all: true}` | 停下，做过的改动保留 |
-| `task.open` | `{id}` | 重新打开伙伴的终端，返回带 `paneId` 的任务 |
-| `task.diff` | `{id}` | `{diff, truncated}`，最多 1 MB |
-| `decision.list`、`decision.answer`、`decision.overturn` | `{status?}`、`{id, option?, text?, always?}`、`{id, text}` | 决定 |
-| `schedule.list`、`schedule.toggle` | `{id, enabled}` | 定时 |
-| `events.watch` | `{since?}` | 先返回 `{cursor}`，再持续推送 `event`；`since` 之后的先补发 |
-| `events.wait` | `{since, chat, ms?}` | 有变化或超时后返回 `{seq, chat}`，给一次只发一个请求的客户端用 |
+| `bot.main` | | `{ready, protocol, herdrSession}` |
+| `bot.overview` | | 各页面要的数据：`{protocol, version, now, tasks, decisions, cards, waiting, line, mood, busy, answering, last, schedules, projects, herdrSession, seq, chat}` |
+| `chat.list` | | 主对话：`{messages, routes, busy}` |
+| `chat.list` | `{task}` | 任务页：`{task, log, helpers}`。`task` 是它最新一版的编号 |
+| `chat.send` | `{text, key, project?}` | 对 bot 说话。文字和唯一一张卡片的唯一一个选项完全相同时，就是选它 |
+| `chat.stop` | | 停止 bot 正在说的回答，不影响任务 |
+| `chat.retry` | `{id}` | 模型报错没处理的那句，再处理一次 |
+| `chat.move` | `{message, from?, task?}` | 把一句话改到另一件任务；不给 `task` 就是新的事。分成几件的话要给 `from` |
+| `task.message` | `{id, text}` | 直达任务的 Agent，不会当成提问的答案。已结束的任务会接着做，返回新的编号 |
+| `task.merge`、`task.sendBack` | `{id, report?}`、`{id, reason, report?}` | 合入或退回。`report` 是用户看到的那次汇报，已有更新的就拒绝 |
+| `task.stop` | `{id}` 或 `{all: true}` | 停下，改动保留 |
+| `task.session` | `{id, action}` | `compact` 整理会话，`new` 换一段新会话 |
+| `task.open`、`task.diff`、`task.get`、`task.list`、`task.delete` | `{id}` | 重开终端、看改动、读任务、删掉已结束任务的记录 |
+| `decision.answer` | `{id, option?, text?}` | 回答卡片 |
+| `decision.change` | `{id, option?, text?}` | Agent 还在做时改答案，`change` 为真才行 |
+| `memory.undo`、`memory.forget` | `{id}`、`{text, project?}` | 撤回刚记住的，删掉一条 |
+| `bot.context`、`bot.compact` | | `{percent, summary}`；马上整理主对话 |
+| `persona.list`、`persona.save`、`persona.tone` | | 三个文件、说话方式和记住的事；保存时带 `before`，电脑上改过就拒绝 |
+| `project.list`、`project.get`、`project.add`、`project.remove` | `{name, …}` | 项目。`project.get` 还有 `memory` 和 `AGENTS.md` 里的 `rules` |
+| `schedule.list`、`schedule.toggle`、`schedule.delete` | `{id, …}` | 定时 |
+| `events.watch` | `{since?}` | 先返回 `{cursor}`，再持续推送 `event` |
+| `events.wait` | `{since, chat, ms?}` | 有变化或超时后返回 `{seq, chat}` |
 
-事件是 `{seq, type, taskId?, decisionId?, …}`。`type` 有 `task`、`decision`、`forwarded`、`schedule`、`project`。事件只说明哪里变了，内容要重新读。
-
-错误码：`-32601` 没有这个方法，`-32602` 参数不对，`-32000` 现在不能这样做，`message` 是可以直接给用户看的原因。
+事件只说明哪里变了，内容要重新读。错误码：`-32601` 没有这个方法，`-32602` 参数不对，`-32000` 现在不能这样做，`message` 可以直接给用户看。
 
 ## 显示
 
 手机不自己推算，只显示服务给的内容：
 
-- `task.view`：`name`、`tone`（颜色）、`face`（表情）、`words`（现在怎样）、`notes`（没人查过的事）、`track`（进度条）、`card`（要不要合入卡片）、`outcome`（对话里留下的那一行）、`terminal`（终端能不能打开）、`live`。
-- `waiting`：等用户处理的事，通知直接用它的 `title` 和 `text`。`key` 不变就是同一件事。
-- `line` 和 `mood`：状态行，和服务能判断的表情。断线、刚发出、正在打字由手机自己决定，优先级更高。
-
-没有 `waiting` 的是 0.1.0，手机只提示更新。
+- `task.view`：`name`、`tone`（颜色）、`live`、`words`（现在怎样）、`plan`（每步的名字和状态：`done`、`now`、`wait` 或空）、`terminal`（终端能不能打开）。
+- `task.clock`：`{worked, since}`，毫秒。`since` 有值才在走；等用户时不走。
+- `decisions`：`kind` 是 `choice`、`confirm`、`push` 或 `memory`；`type` 是 `stop`、`which`、`error`、`limit`、`judge`，Agent 自己问的没有 `type`。`closed` 表示没等到回答就不用答了。
+- `cards`：做完的结果。`kind` 是 `merge` 或 `done`，`outcome` 是 `merged`、`again`、`stopped` 或空。
+- `routes`：用户的每句话算在哪件任务里，`how` 是 `continue` 或 `new`。
+- 没得到回答的那条用户消息带 `error`，之后别的回答成功也还在。
+- `waiting`：等用户处理的事，通知用它的 `title` 和 `text`。`key` 不变就是同一件事。
+- `mood`：`think`、`ask`、`busy`、`idle`。断线和刚做完由手机自己决定。
 
 `agents.sock` 只给服务自己启动的伙伴用，每个伙伴有自己的随机令牌。

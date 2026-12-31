@@ -23,7 +23,7 @@ async function ready(t) {
 		const agent = service.partner(service.task(id)), review = join(service.task(id).worktree, ".pi/herdr-subagents/runs/r/tasks/t");
 		mkdirSync(review, { recursive: true });
 		writeFileSync(join(review, "task.json"), JSON.stringify({ agent: "reviewer", status: "completed", completedAt: new Date(Date.now() + 5000) }));
-		service.accept(agent, String(Math.random()), "report", { status: "done", summary: "ok", verification: "", decisions: [], ...extra });
+		service.accept(agent, String(Math.random()), "report", { status: "done", summary: "ok", verification: "", ...extra });
 		const row = service.db.get("SELECT MAX(id) AS id FROM reports WHERE task_id=?", id).id;
 		await service.verify(row);
 		return service.report(service.db.get("SELECT * FROM reports WHERE id=?", row));
