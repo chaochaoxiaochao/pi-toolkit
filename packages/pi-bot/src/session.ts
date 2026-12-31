@@ -16,6 +16,8 @@ export interface BotSession {
 interface Options {
 	hello?(): Record<string, unknown>;
 	beforeDelivery?(delivery: Delivery): void;
+	/** The first thing the session says after a delivery: its reply to the user. */
+	onReply?(text: string, key: string): void;
 	/** True while something in the background, such as a reviewer, will wake this session by itself. */
 	waiting?(): boolean;
 }
@@ -27,10 +29,10 @@ const nameOf = (model: { provider: string; id: string } | undefined) => model &&
  * model when the configured one is not listed yet (earendil-works/pi#8810).
  */
 function expectedModel(ctx: ExtensionContext): string | undefined {
-	const used = ctx.sessionManager.getBranch().findLast((entry: any) => entry.type === "message" && entry.message.role === "assistant" && entry.message.provider !== "unknown") as any;
-	if (used) return `${used.message.provider}/${used.message.model}`;
 	// Pi itself refuses to start when a model named on its command line is missing.
 	if (process.env.PI_BOT_MODEL_GIVEN) return;
+	const used = ctx.sessionManager.getBranch().findLast((entry: any) => entry.type === "message" && entry.message.role === "assistant" && entry.message.provider !== "unknown") as any;
+	if (used) return `${used.message.provider}/${used.message.model}`;
 	const settings = SettingsManager.create(ctx.cwd);
 	const [provider, model] = [settings.getDefaultProvider(), settings.getDefaultModel()];
 	if (!provider || !model || settings.getEnabledModels()?.length && ctx.model?.provider !== "unknown") return;
@@ -43,7 +45,7 @@ export function connectSession(pi: ExtensionAPI, options: Options = {}): BotSess
 	if (!token || !socket) throw new Error("这个扩展由 bot 服务加载，不能单独使用");
 	let link: ServiceLink | undefined, context: ExtensionContext | undefined, lastError: string | undefined, lastText: string | undefined, info: any, activityAt = 0;
 	const unconfirmed = new Set<number>();
-	let modelChecked = false, opening = 0, deliveries = Promise.resolve();
+	let modelChecked = false, opening = 0, deliveries = Promise.resolve(), compactLater = false, replyTo: number | undefined;
 
 	/** True once the session has its model. Checked until it is right, then never again: the user may switch in the terminal. */
 	const modelReady = async (ctx: ExtensionContext): Promise<boolean> => {
@@ -75,7 +77,18 @@ export function connectSession(pi: ExtensionAPI, options: Options = {}): BotSess
 		options.beforeDelivery?.(delivery);
 		const message = { customType: MESSAGE_TYPE, content: delivery.text, display: true, details: { id: delivery.id, kind: delivery.kind, taskId: delivery.taskId } };
 		unconfirmed.add(delivery.id);
+		replyTo = delivery.id;
 		pi.sendMessage(message, { triggerTurn: true, deliverAs: "steer" });
+	};
+	/** Sums the session up while it rests. Deliveries wait for the end of it. */
+	const compact = () => {
+		compactLater = !!context && !context.isIdle();
+		if (compactLater) return;
+		deliveries = deliveries.then(() => new Promise<void>((resolve) => {
+			const done = (ok: boolean) => { link?.tell("compacted", { ok }); resolve(); };
+			if (!context) return resolve();
+			context.compact({ onComplete: () => done(true), onError: () => done(false) });
+		}));
 	};
 
 	pi.on("session_start", (_event, ctx) => { context = ctx; });
@@ -92,6 +105,7 @@ export function connectSession(pi: ExtensionAPI, options: Options = {}): BotSess
 			delivered: [...storedIds(), ...unconfirmed], model: nameOf(ctx.model), last: lastText, ...options.hello?.(),
 		}), (method, params) => {
 			if (method === "ready") info = params;
+			else if (method === "compact") compact();
 			else if (method === "deliver") deliveries = deliveries.then(() => deliver(params)).catch((error) => console.error(error));
 		});
 	};
@@ -101,6 +115,8 @@ export function connectSession(pi: ExtensionAPI, options: Options = {}): BotSess
 		if (message.role === "assistant") {
 			lastError = message.stopReason === "error" ? message.errorMessage || "模型报错" : undefined;
 			lastText = message.content.filter((part: any) => part.type === "text").map((part: any) => part.text).join("\n") || lastText;
+			const said = message.content.filter((part: any) => part.type === "text").map((part: any) => part.text).join("\n").trim();
+			if (said && replyTo !== undefined && !lastError) { options.onReply?.(said, String(replyTo)); replyTo = undefined; }
 		}
 		if (message.role === "custom" && message.customType === MESSAGE_TYPE && unconfirmed.delete(message.details?.id)) link?.tell("delivered", { id: message.details.id });
 	});
@@ -108,7 +124,7 @@ export function connectSession(pi: ExtensionAPI, options: Options = {}): BotSess
 	const active = () => {
 		if (Date.now() - activityAt < ACTIVITY_MS) return;
 		activityAt = Date.now();
-		link?.report("activity");
+		link?.report("activity", { context: context?.getContextUsage()?.percent ?? undefined });
 	};
 	pi.on("tool_execution_start", active);
 	pi.on("tool_execution_end", active);
@@ -121,7 +137,8 @@ export function connectSession(pi: ExtensionAPI, options: Options = {}): BotSess
 			// Escape clears queued messages. The service sends them again.
 			const lost = [...unconfirmed];
 			unconfirmed.clear();
-			link.report("activity", { busy: false, waiting: options.waiting?.() ?? false, aborted: event.aborted === true, lost, last: lastText });
+			link.report("activity", { busy: false, waiting: options.waiting?.() ?? false, aborted: event.aborted === true, lost, last: lastText, context: ctx.getContextUsage()?.percent ?? undefined });
+			if (compactLater) compact();
 		}, 0);
 	});
 	return {

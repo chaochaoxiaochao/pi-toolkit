@@ -1,4 +1,4 @@
-// The bot's conversations on pi-durable with a scripted model: once per message, order, failure, compaction, branches.
+// The bot's conversation on pi-durable with a scripted model: once per message, order, failure, compaction.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,7 +21,7 @@ async function ready(t, answer) {
 	faux.setResponses([next]);
 	const open = () => Bot.open({
 		file: join(home, "c.db"), config: { model: "faux/one", thinking: "off" }, pi: { models, readOnlyTools: [] }, persona: { read: (name) => `FILE-${name}` },
-		host: { tool: async (call) => { calls.push(call); return "ok"; }, memory: (id) => `MEMORY-${id}`, changed() {} },
+		host: { tool: async (call) => { calls.push(call); return "ok"; }, changed() {} },
 	});
 	let bot = await open();
 	t.after(async () => { await bot.close(); rmSync(home, { recursive: true, force: true }); });
@@ -42,52 +42,60 @@ test("a message is answered once, also after the service starts again; the file 
 	for (const name of ["SOUL.md", "USER.md", "AGENTS.md"]) assert.match(w.requests[0].text, new RegExp(`FILE-${name}`));
 });
 
-test("a tool learns what the bot is at; what the service says is no message of the user", async (t) => {
-	const w = await ready(t, ({ last }, message) => message.role === "toolResult" ? fauxAssistantMessage("done") : fauxAssistantMessage([fauxToolCall("task_list", {})], { stopReason: "toolUse" }));
-	await w.bot.answered(await w.bot.say(w.bot.main, { id: 1, kind: "wake", text: "report", taskId: 7 }));
-	await w.bot.answered(await w.bot.say(w.bot.main, { id: 2, kind: "said", text: "hi" }));
-	assert.deepEqual(w.calls.map(({ spoke, tasks }) => [spoke, tasks]), [[false, [7]], [true, []]]);
+test("a tool learns what the bot is at; words about a report are not for the user, a card is", async (t) => {
+	const w = await ready(t, ({ last }, message) => message.role === "toolResult" ? fauxAssistantMessage(`done ${last}`) : fauxAssistantMessage([fauxToolCall("task_list", {})], { stopReason: "toolUse" }));
+	await w.bot.answered(await w.bot.say(w.bot.main, { id: 1, kind: "wake", text: "report", taskId: 7, quiet: true }));
+	await w.bot.answered(await w.bot.say(w.bot.main, { id: 2, kind: "said", text: "hi\n——\nlist", words: "hi" }));
+	await w.bot.answered(await w.bot.say(w.bot.main, { id: 3, kind: "wake", text: "as new", message: 2 }));
+	assert.deepEqual(w.calls.map(({ spoke, tasks, said, message }) => [spoke, tasks, said, message]), [[false, [7], undefined, undefined], [true, [], "hi", 2], [false, [], undefined, 2]]);
 	assert.notEqual(w.calls[0].key, w.calls[1].key);
-	assert.deepEqual((await w.bot.messages(w.bot.main.id, 50)).map(({ text }) => text), ["done", "hi", "done"]);
-	await w.bot.say(w.bot.main, { id: 3, kind: "note", text: "FYI" });
-	assert.equal(w.requests.length, 4, "a note asks for no answer");
+	assert.deepEqual((await w.bot.messages(w.bot.main.id, 50)).map(({ text }) => text), ["hi", "done hi\n——\nlist", "done as new"]);
+	const count = w.requests.length;
+	await w.bot.say(w.bot.main, { id: 4, kind: "note", text: "FYI" });
+	await w.bot.say(w.bot.main, { id: 5, kind: "answered", text: "told", words: "甲" });
+	assert.equal(w.requests.length, count, "neither asks for an answer");
+	assert.equal((await w.bot.messages(w.bot.main.id, 50)).at(-1).text, "甲");
 });
 
-test("a failed answer is told and does not hold back the next message", async (t) => {
-	let broken = true;
-	const w = await ready(t, (request) => request.last === "bad" && broken ? fauxAssistantMessage("", { stopReason: "error", errorMessage: "invalid_request: no quota" }) : plain(request));
-	assert.match(await w.bot.answered(await w.bot.say(w.bot.main, { id: 1, kind: "said", text: "bad" })), /no quota/);
-	assert.match((await w.bot.messages(w.bot.main.id, 50)).at(-1).error, /额度用完了/, "the phone gets words it can act on");
-	broken = false;
-	await w.bot.retry();
-	await w.bot.main.waitForIdle({ abortSignal: undefined, value() {} });
-	assert.deepEqual((await w.bot.messages(w.bot.main.id, 50)).map(({ text }) => text), ["bad", "re: bad"], "answered without saying it again");
-	await w.bot.retry(); // nothing failed: does nothing
-	broken = true;
-	await w.bot.answered(await w.bot.say(w.bot.main, { id: 3, kind: "said", text: "bad" }));
-	assert.equal(await w.bot.answered(await w.bot.say(w.bot.main, { id: 2, kind: "said", text: "good" })), undefined);
-	const now = await w.bot.messages(w.bot.main.id, 50);
-	assert.equal(now.at(-1).text, "re: good");
-	assert.ok(!now.some((message) => message.error));
-});
-
-test("a large task's conversation branches off, shows only its own part and compacts from the ledger", async (t) => {
+test("two messages at once are two answers, so that one never slips into the other", async (t) => {
 	const w = await ready(t, plain);
-	await w.bot.answered(await w.bot.say(w.bot.main, { id: 1, kind: "said", text: "before" }));
-	const id = await w.bot.branch("ROLE"), talk = await w.bot.conversation(id);
-	for (let i = 2; i < 5; i++) await w.bot.answered(await w.bot.say(talk, { id: i, kind: "user", text: `${i} ${"long ".repeat(9000)}`, taskId: 3 }));
-	assert.match(w.requests[1].text, /before/);
-	assert.match(w.requests[1].text, /ROLE/);
-	assert.notEqual(w.requests[1].session, w.requests[0].session);
-	assert.ok(!(await w.bot.messages(id, 50)).some((message) => /before/.test(message.text)));
-	assert.equal((await w.bot.messages(w.bot.main.id, 50)).length, 2, "and the main one does not see it");
-	const names = (await talk.agent({ abortSignal: undefined, value() {} })).tools.map((tool) => tool.name);
-	assert.ok(names.includes("task_judge") && !names.includes("task_dispatch"));
-	for (let i = 5; i < 9; i++) await w.bot.answered(await w.bot.say(talk, { id: i, kind: "user", text: `${i} ${"long ".repeat(9000)}`, taskId: 3 }));
-	assert.match(w.requests.at(-1).text, new RegExp(`MEMORY-${id}`), "no model writes that summary");
-	assert.ok(w.requests.at(-1).text.length < 260_000);
+	await Promise.all((await Promise.all([[1, "A"], [2, "B"]].map(([id, text]) => w.bot.say(w.bot.main, { id, kind: "said", text })))).map((submission) => w.bot.answered(submission)));
+	assert.deepEqual((await w.bot.messages(w.bot.main.id, 50)).map(({ text }) => text), ["A", "re: A", "B", "re: B"]);
 });
-
+test("words that got no answer stay marked until they get one, whatever is said meanwhile, also after a restart", async (t) => {
+	let broken = true;
+	const w = await ready(t, (request) => /bad/.test(request.last) && broken ? fauxAssistantMessage("", { stopReason: "error", errorMessage: "invalid_request: no quota" }) : plain(request));
+	assert.match(await w.bot.answered(await w.bot.say(w.bot.main, { id: 1, kind: "said", text: "bad" })), /no quota/);
+	assert.equal(await w.bot.answered(await w.bot.say(w.bot.main, { id: 2, kind: "said", text: "good" })), undefined);
+	await w.reopen();
+	const said = async () => (await w.bot.messages(w.bot.main.id, 50)).map(({ text, error }) => [text, !!error]);
+	assert.deepEqual(await said(), [["bad", true], ["good", false], ["re: good", false]]);
+	const [bad] = await w.bot.messages(w.bot.main.id, 50);
+	assert.match(bad.error, /额度用完了/, "the phone gets words it can act on");
+	await w.bot.retry(bad.id);
+	assert.equal((await said())[0][1], true, "a try that fails too");
+	broken = false;
+	await w.bot.retry(bad.id);
+	const now = await said();
+	assert.deepEqual(now[0], ["bad", false]);
+	assert.equal(now.length, 4, "answered without saying it again");
+	const count = w.requests.length;
+	await w.bot.retry(bad.id); // nothing failed: does nothing
+	assert.equal(w.requests.length, count);
+});
+test("the conversation tells how full it is and can be summed up; people still read everything", async (t) => {
+	const w = await ready(t, plain);
+	for (let i = 1; i < 7; i++) await w.bot.answered(await w.bot.say(w.bot.main, { id: i, kind: "said", text: `${i} ${"long ".repeat(1800)}` }));
+	const before = await w.bot.usage();
+	assert.ok(before.percent > 40 && before.percent <= 100, `${before.percent}%`);
+	assert.equal(before.summary, null);
+	assert.equal(await w.bot.compact(), true);
+	const after = await w.bot.usage(), read = await w.bot.messages(w.bot.main.id, 50);
+	assert.ok(after.percent < before.percent, `${after.percent}% after ${before.percent}%`);
+	assert.ok(after.summary.length > 0 && !/<\/?summary>/.test(after.summary));
+	assert.equal(read.filter(({ role }) => role === "user").length, 6);
+	assert.equal(read.filter(({ role }) => role === "event").length, 1);
+});
 test("bot rewrites openai gpt-6 30m cache ttl to 12h when PI_CACHE_RETENTION=long", async (t) => {
 	const model = { provider: "openai", api: "openai-responses", id: "gpt-6.3" };
 	const base = { model: "gpt-6.3", prompt_cache_options: { mode: "implicit", ttl: "30m" } };
@@ -113,7 +121,7 @@ test("bot rewrites openai gpt-6 30m cache ttl to 12h when PI_CACHE_RETENTION=lon
 	}]);
 	const bot = await Bot.open({
 		file: join(home, "c.db"), config: { model: "openai/gpt-6.3", thinking: "off" }, pi: { models, readOnlyTools: [] },
-		persona: { read: () => "" }, host: { tool: async () => "ok", memory: () => "", changed() {} },
+		persona: { read: () => "" }, host: { tool: async () => "ok", changed() {} },
 	});
 	t.after(async () => {
 		if (prev === undefined) delete process.env.PI_CACHE_RETENTION;

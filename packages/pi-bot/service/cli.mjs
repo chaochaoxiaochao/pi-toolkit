@@ -136,7 +136,7 @@ export async function main([command, ...args]) {
 			console.log(`看伙伴干活：herdr session attach ${herdrSession}`);
 			return;
 		}
-		if (command === "merge" && args.length === 1) { const { task } = await request(socket, "task.merge", { id: Number(args[0]) }); console.log(task.status === "merged" ? "已经合入" : "已排队合入，用 pi-bot status 看结果"); return; }
+		if (command === "merge" && args.length === 1) { await request(socket, "task.merge", { id: Number(args[0]) }); console.log("已排队合入，用 pi-bot status 看结果"); return; }
 		if (command === "project") {
 			const parsed = options(args.slice(1), ["name", "alias", "check", "setup"]);
 			if (args[0] === "add" && parsed.rest.length === 1) {

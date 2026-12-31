@@ -17,25 +17,34 @@ import { connectSession } from "../src/session.ts";
 
 const ATTEMPT_ENTRY = "pi-bot-attempt";
 /** All a read-only partner may use. Any other tool, also from an extension or MCP server, could change something. */
-const READ_TOOLS = new Set(["read", "grep", "find", "ls", "bash", "task_report", "task_ask", "web_search", "source_check", "fetch_content", "get_search_content"]);
+const READ_TOOLS = new Set(["read", "grep", "find", "ls", "bash", "task_report", "task_ask", "task_plan", "web_search", "source_check", "fetch_content", "get_search_content"]);
 
 const ReportParameters = Type.Object({
 	status: StringEnum(["done", "partial", "blocked"] as const, { description: "done 完成；partial 部分完成；blocked 做不了" }),
-	summary: Type.String({ minLength: 1, description: "做了什么。先说结果，用户在手机上看这段话" }),
+	headline: Type.String({ minLength: 1, maxLength: 60, description: "一句话的结论，例如“找到了：测试写死了年份”。用户在手机上先看到它" }),
+	summary: Type.String({ minLength: 1, description: "补充说明，一两句。不重复 headline 和 points" }),
+	points: Type.Optional(Type.Array(Type.String(), { description: "给用户看的改动要点，最多四条，每条十几个字。没有就不填" })),
+	code: Type.Optional(Type.Object({ file: Type.String({ description: "文件:行号" }), text: Type.String({ description: "最多八行。改动用 - 和 + 开头" }) }, { description: "一眼就能看懂结论的那几行代码。没有就不填" })),
+	next: Type.Optional(Type.String({ description: "只查不改时，建议的下一步，写成用户会说的一句话，例如“修一下 CI 的测试”" })),
 	verification: Type.String({ description: "怎么验证的：跑了什么命令，结果是什么" }),
-	decisions: Type.Array(Type.Object({ what: Type.String({ minLength: 1 }), why: Type.String() }), { description: "你自己定了哪些事，每件写依据。没有就填空数组" }),
 	check: Type.Optional(Type.Object({ command: Type.String({ minLength: 1, description: "一条 bash 命令，在只有已提交内容的干净目录里能跑通，出错时退出码不是 0。依赖也由它装" }), why: Type.String({ description: "从哪里找到的，或为什么这样检查" }) }, { description: "用户要求给项目加检查命令，或原来的坏了时才填。合入后每次都用它复查" })),
 	deviations: Type.String({ description: "和要求不同的地方。没有就填空字符串" }),
-	handoff: Type.String({ description: "交给下一步的内容。没有就填空字符串" }),
 	files: Type.Optional(Type.Array(Type.String(), { description: "做出来给用户看的文件，例如网页、图片、文档，他在手机上打开。改项目代码不用填" })),
 });
 const AskParameters = Type.Object({
-	question: Type.String({ minLength: 1, description: "一个问题，带上判断它需要的背景" }),
-	options: Type.Array(Type.String()), recommended: Type.String({ description: "你建议选哪个" }), reason: Type.String({ description: "依据" }),
+	question: Type.String({ minLength: 1, description: "一句话的问题，不看上下文也能懂" }),
+	reason: Type.String({ minLength: 1, description: "做到哪了，为什么现在要问。一两句" }),
+	options: Type.Array(Type.Object({ label: Type.String({ minLength: 1, description: "几个字" }), detail: Type.String({ description: "选了会怎样，一句话" }) }), { minItems: 2, maxItems: 4 }),
+	recommended: Type.String({ description: "你建议的那个 label" }),
+});
+const PlanParameters = Type.Object({
+	steps: Type.Array(Type.String({ minLength: 1, maxLength: 12 }), { minItems: 1, maxItems: 6, description: "每步两到四个字，例如 找页面、改颜色、测试" }),
+	at: Type.Integer({ minimum: 0, description: "现在做到第几步，从 0 开始" }),
 });
 
 const REPORT = "交活：汇报这次做的结果。只有调用它才算完成，调用后这一轮就结束。自己建的临时文件不用清理：删除目录要等用户点头，会一直停在那里。";
-const ASK = "问一个 AGENTS.md 和代码里都找不到答案、做错了又不好改的问题。好改的自己定，写进汇报的 decisions。调用后这一轮结束，答案会作为新消息送来。";
+const ASK = "直接问用户一个 AGENTS.md 和代码里都找不到答案、做错了又不好改的问题，手机上会弹出卡片。好改的自己定，不要问。调用后这一轮结束，答案会作为新消息送来。";
+const PLAN = "告诉用户分几步做、做到哪一步。开始时报一次，每换一步再报一次。";
 const OWN_TOOLS = /\bpi-bot\s+(merge|project|install|uninstall)\b|\b(bot|agents)\.sock\b|\bherdr\b.*\b(agent|pane)\s+(prompt|send-keys|send-text|run)\b/;
 
 export default function (pi: ExtensionAPI) {
@@ -44,10 +53,11 @@ export default function (pi: ExtensionAPI) {
 	const open = (attemptId: string): ReportAttempt => ({ attemptId, reportPath: join(directory, `${attemptId}.report.json`), reminderPath: join(directory, `${attemptId}.reminder`) });
 	const reported = () => !!current && !!readReport(current);
 	const reminded = () => !!current && existsSync(current.reminderPath);
-	const renew = () => { current = open(randomUUID()); pi.appendEntry(ATTEMPT_ENTRY, { attemptId: current.attemptId }); };
+	const renew = () => { current = open(randomUUID()); pi.appendEntry(ATTEMPT_ENTRY, { attemptId: current.attemptId, directory }); };
 
 	pi.on("session_start", (_event, ctx) => {
-		const entry = ctx.sessionManager.getEntries().findLast((item: any) => item.type === "custom" && item.customType === ATTEMPT_ENTRY) as any;
+		// A session copied from an earlier task still has the attempts of that one.
+		const entry = ctx.sessionManager.getEntries().findLast((item: any) => item.type === "custom" && item.customType === ATTEMPT_ENTRY && item.data.directory === directory) as any;
 		current = entry && open(entry.data.attemptId);
 	});
 	const jobs = bindSessionJobRuntime(pi as any, { cacheRefresh: cacheRefreshFromPi(piAi, piCodingAgent) });
@@ -56,6 +66,7 @@ export default function (pi: ExtensionAPI) {
 	const session = connectSession(pi, {
 		waiting,
 		hello: () => ({ missing: !!current && !reported() && reminded() }),
+		onReply: (text, key) => session.link().tell("said", { text, key }),
 		beforeDelivery: () => { if (!current || reported() || reminded()) renew(); },
 	});
 	const publish = (name: string, kind: "report" | "ask", params: object) => {
@@ -67,6 +78,8 @@ export default function (pi: ExtensionAPI) {
 
 	const report = (params: Static<typeof ReportParameters>) => { publish("task_report", "report", params); return "已汇报，等结果。"; };
 	const ask = (params: Static<typeof AskParameters>) => { publish("task_ask", "ask", params); return "已提问，等回答。回答会作为新消息送来，这一轮到此为止。"; };
+
+	const plan = (params: Static<typeof PlanParameters>) => { session.link().tell("plan", params); return "好。"; };
 
 	registerAgentReport(pi, {
 		name: "task_report", label: "汇报", description: REPORT, parameters: ReportParameters,
@@ -85,6 +98,11 @@ export default function (pi: ExtensionAPI) {
 		async execute(_id, params) {
 			return { content: [{ type: "text" as const, text: ask(params) }], details: undefined, terminate: true };
 		},
+	});
+
+	pi.registerTool({
+		name: "task_plan", label: "步骤", description: PLAN, parameters: PlanParameters,
+		async execute(_id, params) { return { content: [{ type: "text" as const, text: plan(params) }], details: undefined }; },
 	});
 
 	// What runs right now, for the phone. A blocked call never starts, and news that cannot be sent now is not worth sending later.
@@ -121,7 +139,7 @@ export default function (pi: ExtensionAPI) {
 		return { block: true, reason: await confirm(command, ctx.cwd, what, event.toolCallId, ctx.signal) };
 	});
 
-	// A model that brings its own tools (pi-acp) gets the two task tools and the same rules for its commands.
+	// A model that brings its own tools (pi-acp) gets the task tools and the same rules for its commands.
 	pi.events.on("acp:host-request", (request) => {
 		const tool = <T extends TSchema>(name: string, description: string, parameters: T, run: (params: Static<T>) => string) => ({
 			name, description, parameters,
@@ -131,7 +149,7 @@ export default function (pi: ExtensionAPI) {
 			},
 		});
 		(request as { bind(host: unknown): void }).bind({
-			tools: [tool("task_report", REPORT, ReportParameters, report), tool("task_ask", ASK, AskParameters, ask)],
+			tools: [tool("task_report", REPORT, ReportParameters, report), tool("task_ask", ASK, AskParameters, ask), tool("task_plan", PLAN, PlanParameters, plan)],
 			/** Undefined lets the command run. Otherwise it does not run there, and the text says what came of it. */
 			async command(command: string, cwd: string, key: string, signal: AbortSignal) {
 				if (session.info()?.task?.readonly) return "这是只读任务，不能用命令。";

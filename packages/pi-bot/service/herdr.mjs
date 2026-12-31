@@ -34,15 +34,15 @@ export class Herdr {
 		}
 		throw new Error(`Herdr 会话 ${this.session} 没有启动`);
 	}
-	async createPane({ workspaceId, cwd, label, env }) {
-		const args = workspaceId ? ["tab", "create", "--workspace", workspaceId] : ["workspace", "create"];
-		args.push("--cwd", cwd, "--label", label, "--no-focus");
+	/** A task is a tab. `workspace` names the workspace that is made when there is none yet: a project has one for all its tasks. */
+	async createPane({ workspaceId, workspace, cwd, label, env }) {
+		const args = workspaceId ? ["tab", "create", "--workspace", workspaceId, "--label", label] : ["workspace", "create", "--label", workspace ?? label];
+		args.push("--cwd", cwd, "--no-focus");
 		for (const [key, value] of Object.entries(env)) args.push("--env", `${key}=${value}`);
-		const result = await this.cli(args);
-		const paneId = result.root_pane?.pane_id;
-		const workspace = workspaceId ?? result.workspace?.workspace_id;
-		if (!paneId || !workspace) throw new Error("Herdr 没有返回新终端的编号");
-		return { paneId, workspaceId: workspace };
+		const result = await this.cli(args), paneId = result.root_pane?.pane_id, id = workspaceId ?? result.workspace?.workspace_id;
+		if (!paneId || !id) throw new Error("Herdr 没有返回新终端的编号");
+		if (!workspaceId && result.tab?.tab_id) await this.cli(["tab", "rename", result.tab.tab_id, label]);
+		return { paneId, workspaceId: id };
 	}
 	startPi(name, paneId, args) { return this.cli(["agent", "start", name, "--kind", "pi", "--pane", paneId, "--timeout", "60000", "--", ...args], 75_000); }
 	async closePane(paneId) {

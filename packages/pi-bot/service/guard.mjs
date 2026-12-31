@@ -84,6 +84,19 @@ function gitDanger(args) {
 	if (sub === "worktree" && options[0] === "remove") return "删除";
 }
 
+/** Whether `gh api` changes something: any method but a read, or fields, which make it a POST. GraphQL is always a POST, so only a mutation counts. */
+function ghApiWrites(args) {
+	let method, body = false, query = "";
+	for (let i = 0; i < args.length; i++) {
+		const [, short, attached] = /^-([XfF])(.+)?$/s.exec(args[i]) ?? [], [name, value] = args[i].startsWith("--") ? args[i].split(/=(.*)/s) : [];
+		if (short === "X" || name === "--method") method = (attached ?? value ?? args[++i] ?? "").toUpperCase();
+		else if (short || /^--(raw-)?field$/.test(name)) { body = true; query += ` ${attached ?? value ?? args[++i] ?? ""}`; }
+		else if (name === "--input") { body = true; query += " @"; if (value === undefined) i++; }
+	}
+	if (args.includes("graphql")) return /\bmutation\b|(^|[\s=])@/.test(query);
+	return method ? !/^(GET|HEAD)$/.test(method) : body;
+}
+
 /** "推送", "删除" or "对外发送" when the command needs the user's confirmation. */
 export function danger(command) {
 	for (const words of simpleCommands(command)) {
@@ -94,7 +107,9 @@ export function danger(command) {
 		else if (name === "rm" && recursive(args)) found = "删除";
 		else if (name === "find" && (args.includes("-delete") || args.some((arg, i) => /^-(exec|ok)(dir)?$/.test(arg) && base(args[i + 1]) === "rm" && recursive(args.slice(i + 2))))) found = "删除";
 		else if (/^(npm|pnpm|yarn)$/.test(name) && args.includes("publish")) found = "对外发送";
-		else if (name === "gh" && /^(pr|release|issue|repo)$/.test(args[0] ?? "") && !/^(view|list|status|diff|checks|checkout|clone|download)$/.test(args[1] ?? "")) found = "对外发送";
+		else if (name === "gh" && args[0] === "api" && ghApiWrites(args.slice(1))) found = "对外发送";
+		else if (name === "curl" && args.some((arg) => /\bapi\.github\.com\b/.test(arg)) && args.some((arg, i) => /^(-d|--data.*|-F|--form.*|-T|--upload-file|--json)$/.test(arg) || /^-X(?!$|GET|HEAD)/.test(arg) || /^(-X|--request)$/.test(arg) && !/^(GET|HEAD)$/.test(args[i + 1] ?? ""))) found = "对外发送";
+		else if (name === "gh" && /^(pr|release|issue|repo|run|workflow)$/.test(args[0] ?? "") && !/^(view|list|status|diff|checks|checkout|clone|download|watch)$/.test(args[1] ?? "")) found = "对外发送";
 		else if (/^(ba|z|da)?sh$/.test(name)) { const at = args.findIndex((arg) => /^-[a-z]*c$/.test(arg)); if (at >= 0) found = danger(args[at + 1] ?? ""); }
 		else if (name === "eval") found = danger(args.join(" "));
 		if (found) return found;

@@ -1,4 +1,4 @@
-// A service on a temporary ledger, without the bot's conversations. Nothing here starts Herdr, Pi or a model.
+// A service on a temporary ledger, without the bot's conversation. Nothing here starts Herdr, Pi or a model.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,7 +13,7 @@ export async function world(t) {
 	const service = new BotService({ home: join(home, "bot"), config: { maxPartners: 3, bot: {} }, session: "unused" });
 	service.pump = () => {}; // no side effects: only the ledger's decisions are under test
 	service.talk = async () => {}; // messages stay in the ledger
-	service.bot = { main: { id: 1 }, state: () => ({ busy: false }), abort: async () => {}, withdraw: async () => {}, close: async () => {} };
+	service.bot = { main: { id: 1 }, state: () => ({ busy: false }), messages: async () => [], abort: async () => {}, withdraw: async () => {}, close: async () => {} };
 	await service.addProject({ name: "shop", dir: repo });
 	t.after(() => { service.stopped = true; service.db.close(); rmSync(home, { recursive: true, force: true }); });
 	let key = 0;

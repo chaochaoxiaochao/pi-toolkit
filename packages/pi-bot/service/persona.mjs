@@ -7,7 +7,10 @@ import { refuse } from "./rpc.mjs";
 
 const TEMPLATES = fileURLToPath(new URL("../prompts/", import.meta.url));
 const MAX = 64 * 1024;
+const TONES = { 短句: "- 说话方式：短句，能一句说完就一句。", 详细点: "- 说话方式：详细点，把原因和经过也讲清楚。", 活泼: "- 说话方式：活泼，可以开玩笑。" };
 export const NAMES = ["SOUL.md", "USER.md", "AGENTS.md"];
+
+export const oneLine = (text) => text.replace(/\s*\n\s*/g, " ").trim();
 
 export class Persona {
 	constructor(home) {
@@ -30,9 +33,22 @@ export class Persona {
 		this.write(name, text);
 		return { name, text };
 	}
+	/** What the user asked to remember: the list items of USER.md. */
+	memory() { return this.read("USER.md").split("\n").filter((line) => line.startsWith("- ")).map((line) => line.slice(2)); }
+	forget(item) {
+		const lines = this.read("USER.md").split("\n"), at = lines.indexOf(`- ${item}`);
+		if (at >= 0) { lines.splice(at, 1); this.write("USER.md", lines.join("\n")); }
+	}
+	/** How the bot talks is one line of SOUL.md, so the file and the buttons on the phone never disagree. */
+	tone() { return Object.keys(TONES).find((name) => this.read("SOUL.md").includes(TONES[name])) ?? null; }
+	setTone(name) {
+		if (!Object.hasOwn(TONES, name)) throw refuse(`没有说话方式 ${name}`);
+		const rest = this.read("SOUL.md").split("\n").filter((line) => !Object.values(TONES).includes(line)).join("\n").trimEnd();
+		this.write("SOUL.md", `${rest}\n${TONES[name]}\n`);
+	}
 	/** Adds one line to USER.md. The same line is not added twice. */
 	remember(line) {
-		const item = `- ${line.replace(/\s*\n\s*/g, " ").trim()}`, text = this.read("USER.md");
+		const item = `- ${oneLine(line)}`, text = this.read("USER.md");
 		if (text.split("\n").includes(item)) return;
 		this.write("USER.md", `${text.trimEnd()}\n${item}\n`);
 	}

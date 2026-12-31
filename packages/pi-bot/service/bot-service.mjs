@@ -1,8 +1,8 @@
-// The bot service: the only writer of the ledger. It records, schedules, checks and merges. The bot's own conversations run
-// in this process too, on pi-durable (bot.mjs); partners are Pi sessions in Herdr terminals.
+// The bot service: the only writer of the ledger. It records, schedules, checks and merges. The bot's conversation runs in
+// this process too, on pi-durable (bot.mjs). Every task has one agent: a Pi session in a Herdr tab of its project's workspace.
 //
-// Every request changes the ledger in one synchronous transaction, messages to the bot and to partners included. `pump()`
-// then compares the ledger with the outside world (Herdr panes, connected partners, the bot's conversations, Git) and does
+// Every request changes the ledger in one synchronous transaction, messages to the bot and to agents included. `pump()`
+// then compares the ledger with the outside world (Herdr panes, connected agents, the bot's conversation, Git) and does
 // what is missing. After a crash the next pump continues.
 import { randomBytes, randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -11,10 +11,12 @@ import { fileURLToPath } from "node:url";
 import { Bot } from "./bot.mjs";
 import { addWorktree, branchExists, branchHead, checkoutOf, fastForward, git, head, ignored, isAncestor, mergeBase, numstat, openRepository, rebasing, removeWorktree, trackedChanges, uncommitted, untracked, withCheckout } from "./git.mjs";
 import { NO_PUSH_ENV, noRealCheck, notACheck } from "./guard.mjs";
+import { helpers } from "./helpers.mjs";
 import { Herdr } from "./herdr.mjs";
 import { Ledger } from "./ledger.mjs";
+import { names, namesAny, realName, saysAll } from "./names.mjs";
 import { findReview } from "./review.mjs";
-import { Persona } from "./persona.mjs";
+import { oneLine, Persona } from "./persona.mjs";
 import { openPi } from "./pi.mjs";
 import { createProject, expand, nestedRepositories, nestedWork, usualPlace } from "./projects.mjs";
 import { listen, Peer, refuse, RpcError } from "./rpc.mjs";
@@ -29,16 +31,21 @@ const PACKAGE = fileURLToPath(new URL("..", import.meta.url));
 const MINUTE = 60_000;
 const CHECK_TIMEOUT = 20 * MINUTE;
 const COMMAND_TIMEOUT = 10 * MINUTE;
-/** A partner that shows no activity this long is stuck. */
+/** An agent that shows no activity this long is stuck. */
 const SILENT_LIMIT = 30 * MINUTE;
-/** A partner that sits idle or blocked this long without a report is stuck. */
+/** An agent that sits idle or blocked this long without a report is stuck. */
 const IDLE_LIMIT = 3 * MINUTE;
 const AUTO_RETURN_LIMIT = 5;
 /** How often one merge starts over because main moved during its check. */
 const MERGE_ATTEMPTS = 5;
 const DOING_INTERVAL = 3000;
 const VERSION = JSON.parse(readFileSync(join(PACKAGE, "package.json"), "utf8")).version;
-const FOR_TASKS = new Set(BOT_TOOLS.filter((tool) => tool.everywhere).map((tool) => tool.name));
+/** What the phone and the service say to each other. The phone offers an update when its own number differs. */
+const PROTOCOL = 3;
+/** How much the phone gets at once: finished tasks, settled cards. */
+const RECENT = { tasks: 60, cards: 60, decisions: 100 };
+/** "OK" is no answer to a question with choices, even when a choice is called that. */
+const YES = /^(可以|好|好的|行|嗯|是|同意|确认|ok|yes|合入|合并|推送|允许)$/i;
 const json = (text, fallback) => text ? JSON.parse(text) : fallback;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const need = (value, message) => { if (!value) throw refuse(message); return value; };
@@ -56,7 +63,7 @@ export class BotService {
 		this.db = new Ledger(join(home, "ledger.db"));
 		this.persona = new Persona(home);
 		this.herdr = new Herdr(session);
-		this.links = new Map(); // partner id -> { peer, busy, idleSince, activeAt, last }
+		this.links = new Map(); // agent id -> { peer, busy, idleSince, activeAt, last }
 		this.watchers = new Set();
 		this.waiters = new Set(); // phones waiting for the next change
 		this.chatRevision = 0;
@@ -64,6 +71,7 @@ export class BotService {
 		this.repairs = new Map(); // agent id -> recent restart times
 		this.jobs = new Set(); // running side effects, by key
 		this.holds = new Map(); // decision id -> resolve functions of blocked commands
+		this.locks = new Map(); // project -> the last piece of work on its workspace
 	}
 
 	// ---- start and stop ----
@@ -76,13 +84,18 @@ export class BotService {
 			if (!known) await this.addProject({ name: basename(dir), ...project, dir }).catch((error) => console.error(`项目 ${dir}：${error.message}`));
 		}
 		await this.herdr.ensureServer();
-		await this.leaveTerminals();
+		// Terminals of tasks that an update put aside.
+		for (const { pane_id: pane } of this.db.all("SELECT pane_id FROM leftovers")) {
+			await this.herdr.closePane(pane);
+			this.db.run("DELETE FROM leftovers WHERE pane_id=?", pane);
+		}
 		this.pi = await openPi(this.persona.dir);
 		await this.openBot({ file: join(this.home, "conversations.db"), config: this.config.bot, pi: this.pi });
-		// A confirmed command that was running when the service died is reported, never repeated.
-		for (const row of this.db.all("SELECT * FROM decisions WHERE kind='confirm' AND json_extract(source,'$.execute')='started'")) {
+		for (const row of this.db.all("SELECT * FROM decisions WHERE json_extract(source,'$.execute')='started'")) {
 			const source = JSON.parse(row.source);
-			this.db.tx(() => this.confirmDone(this.task(row.task_id), row, source, `bot 服务在执行时停了，不确定有没有做完，不会自动再执行：${source.command}`));
+			// Pushing the same commit again changes nothing. A command may: it is reported, never repeated.
+			if (row.kind === "push") this.db.update("decisions", row.id, { source: { ...source, execute: "wanted" } });
+			else this.db.tx(() => this.confirmDone(this.task(row.task_id), row, source, `bot 服务在执行时停了，不确定有没有做完，不会自动再执行：${source.command}`));
 		}
 		this.agentServer = await listen(join(this.home, "agents.sock"), (socket) => this.agentPeer(socket));
 		this.server = await listen(join(this.home, "bot.sock"), (socket) => {
@@ -95,28 +108,9 @@ export class BotService {
 		this.pump();
 	}
 	async openBot(options) {
-		this.bot = await Bot.open({
-			...options, persona: this.persona,
-			host: { tool: (call) => this.tool(call), memory: (conversation) => this.memory(this.speaker(conversation)), changed: () => { this.chatChanged(); this.pump(); } },
-		});
+		this.bot = await Bot.open({ ...options, persona: this.persona, host: { tool: (call) => this.tool(call), changed: () => { this.chatChanged(); this.pump(); } } });
 		// Without its storage the bot cannot go on. The service manager starts the service again.
 		void this.bot.failed.then((error) => { console.error(error); process.exit(1); });
-	}
-	/** 0.1.0 ran the bot as Pi in terminals. Closes those, and keeps what the user taught the bot and what it was not told yet. */
-	async leaveTerminals() {
-		this.db.tx(() => {
-			this.db.run("INSERT OR IGNORE INTO messages(for_task, kind, text, task_id, report_id, state, dedupe, created_at) SELECT CASE agents.role WHEN 'conversation' THEN agents.task_id END, outbox.kind, outbox.text, outbox.task_id, outbox.report_id, CASE outbox.state WHEN 'sent' THEN 'pending' ELSE outbox.state END, outbox.dedupe, outbox.created_at FROM outbox JOIN agents ON agents.id=outbox.agent_id WHERE agents.role<>'partner' ORDER BY outbox.id");
-			this.db.run("DELETE FROM outbox WHERE agent_id IN (SELECT id FROM agents WHERE role<>'partner')");
-			this.db.run("UPDATE tasks SET notice=? WHERE notice='催过一次，伙伴仍没有汇报'", say.SILENT);
-		});
-		for (const { id, pane_id: pane } of this.db.all("SELECT id, pane_id FROM agents WHERE role<>'partner'")) {
-			if (pane) await this.herdr.closePane(pane);
-			this.db.run("DELETE FROM agents WHERE id=?", id);
-		}
-		for (const { id, text: rule } of this.db.all("SELECT id, text FROM rules ORDER BY id")) {
-			this.persona.remember(rule);
-			this.db.run("DELETE FROM rules WHERE id=?", id);
-		}
 	}
 	async stop() {
 		this.stopped = true;
@@ -131,67 +125,86 @@ export class BotService {
 	// ---- reading the ledger ----
 	task(id) { return need(this.db.get("SELECT * FROM tasks WHERE id=?", Number(id)), `没有任务 #${id}`); }
 	project(name) { return this.db.get("SELECT * FROM projects WHERE name=?", name); }
-	steps(id) { return this.db.all("SELECT * FROM steps WHERE task_id=? ORDER BY idx", id); }
-	partner(task) { return this.db.get("SELECT * FROM agents WHERE role='partner' AND task_id=? AND phase=? ORDER BY id DESC", task.id, task.phase); }
-	/** The conversation that looks after a task: a large one has its own. As a message's `for_task`; null is the main one. */
-	owner(task) { return task.big ? task.id : null; }
-	conversationId(task) { return task.big ? task.conversation : this.bot?.main.id ?? null; }
-	/** Who calls a bot tool: the main conversation, or the one of a large task. */
-	speaker(conversation) {
-		if (conversation === this.bot.main.id) return { task_id: null };
-		return { task_id: need(this.db.get("SELECT id FROM tasks WHERE conversation=?", conversation), "不认识这个对话").id };
+	agent(id) { return this.db.get("SELECT * FROM agents WHERE id=?", id); }
+	/** The agent of a task. A new session is a new row, so the last one counts. */
+	partner(task) { return this.db.get("SELECT * FROM agents WHERE task_id=? ORDER BY id DESC", task.id); }
+	/** A task and the ones it goes on from, newest first. */
+	chain(task) {
+		const all = [task];
+		for (let id = task.parent_id; id;) { const older = this.db.get("SELECT * FROM tasks WHERE id=?", id); if (older) all.push(older); id = older?.parent_id; }
+		return all;
 	}
-	/** Where the partner of a task works: its worktree, the project itself when it only reads, or a plain directory. */
-	place(task) { return task.dir ?? (task.readonly ? this.project(task.project).dir : task.worktree); }
+	/** The version of a task that the user means now. */
+	newest(task) { for (;;) { const later = this.db.get("SELECT * FROM tasks WHERE parent_id=? ORDER BY id DESC", task.id); if (!later) return task; task = later; } }
+	live() { return this.db.all("SELECT * FROM tasks ORDER BY id").filter((task) => isLive(task.status)).map((task) => ({ ...task, aliases: json(this.project(task.project)?.aliases, []) })); }
+	/** Where the agent of a task works: its worktree, the project itself when it only reads, or a plain directory. */
+	place(task) { return task.dir ?? (task.readonly ? this.project(task.project)?.dir : task.worktree); }
 	report(row) { return row && { ...row, payload: JSON.parse(row.payload), evidence: JSON.parse(row.evidence) }; }
 	waitingReport(task) { return this.report(this.db.get("SELECT * FROM reports WHERE task_id=? AND state='waiting' ORDER BY id DESC", task.id)); }
+	lastReport(task) { return this.report(this.db.get("SELECT * FROM reports WHERE task_id=? AND kind='report' ORDER BY id DESC", task.id)); }
 	pending(task, kind) { return this.db.all("SELECT * FROM decisions WHERE task_id=? AND status='pending' AND kind=? ORDER BY id", task.id, kind); }
-	/** What is settled about a task, also which commands the user allowed or refused: the bot must not ask a partner to try those again. */
+	/** What the user said that the agent has not read yet. Such a task is not finished, whatever it reports. */
+	unread(task) { return this.db.get("SELECT COUNT(*) AS n FROM outbox WHERE task_id=? AND words IS NOT NULL AND state IN ('pending','sent')", task.id).n > 0; }
+	/** What the user settled about a task, also which commands: nobody must try those again. */
 	decided(task) {
-		return this.db.all("SELECT kind, question, answer, options, by_whom FROM decisions WHERE task_id=? AND status='answered' AND kind IN ('choice','confirm') ORDER BY id", task.id)
-			.map((row) => ({ question: row.kind === "confirm" ? row.question.split("\n").slice(1).join(" ") : row.question, answer: this.answerLabel(row), by: row.by_whom }));
+		return this.db.all("SELECT * FROM decisions WHERE task_id=? AND status='answered' AND kind IN ('choice','confirm') ORDER BY id", task.id).filter((row) => !JSON.parse(row.source).type)
+			.map((row) => ({ question: row.kind === "confirm" ? row.question.split("\n").slice(1).join(" ") : row.question, answer: this.answerLabel(row) }));
 	}
+	wishes(task) { return this.db.all("SELECT words FROM outbox WHERE task_id=? AND words IS NOT NULL AND state<>'dropped' ORDER BY id", task.id).map((row) => row.words); }
 	answerLabel(row) { return json(row.options, []).find((option) => option.id === row.answer)?.label ?? row.answer; }
 
 	decisionView(row) {
-		return { id: row.id, taskId: row.task_id, kind: row.kind, question: row.question, options: json(row.options, []), recommended: row.recommended, reason: row.reason, by: row.by_whom, status: row.status, answer: row.answer, answerLabel: this.answerLabel(row), system: !!JSON.parse(row.source).type, createdAt: row.created_at, answeredAt: row.answered_at };
+		const source = JSON.parse(row.source), task = row.task_id && this.db.get("SELECT title, project, status FROM tasks WHERE id=?", row.task_id);
+		return {
+			id: row.id, taskId: row.task_id, title: task?.title ?? null, project: (task?.project ?? source.project) || null, kind: row.kind, type: source.type ?? null, question: row.question, options: json(row.options, []), recommended: row.recommended,
+			reason: row.reason, status: row.status, answer: row.answer, answerLabel: this.answerLabel(row), createdAt: row.created_at, answeredAt: row.answered_at,
+			change: row.kind === "choice" && row.status === "answered" && !!task && !source.type && !source.closed && isLive(task.status),
+		};
 	}
-	/** What a working partner does right now. Only in memory: after a restart the next tool call tells it again. */
-	doing(partner) { const link = partner?.state === "open" ? this.links.get(partner.id) : undefined; return link?.busy ? link.doing || "正在想" : link?.waiting ? "在等审查或后台命令" : null; }
+	/** What a working agent does right now. Only in memory: after a restart the next tool call tells it again. */
+	doing(partner) { const link = partner?.state === "open" ? this.links.get(partner.id) : undefined; return link?.busy ? link.doing ?? null : link?.waiting ? "在等帮手" : null; }
 	/** The phone names the report the user looked at. A newer one needs a look first. */
 	sameReport(id, seen) {
 		if (seen === undefined) return;
 		const last = this.db.get("SELECT MAX(id) AS id FROM reports WHERE task_id=? AND kind='report'", this.task(id).id).id;
 		need(last === seen, "刚有了新的结果，看过再定");
 	}
-	taskView(row) {
-		const partner = this.db.get("SELECT * FROM agents WHERE role='partner' AND task_id=? ORDER BY phase=? DESC, id DESC", row.id, row.phase);
-		const reports = this.db.all("SELECT * FROM reports WHERE task_id=? AND kind='report' ORDER BY id", row.id).map((item) => this.report(item));
-		const evidence = reports.at(-1)?.evidence ?? {}, steps = this.steps(row.id), project = row.project || null, base = this.project(row.project)?.base ?? "main";
-		const check = reports.findLast((item) => item.evidence.check)?.evidence.check ?? null, repos = evidence.repos ?? [], doing = this.doing(partner);
-		const task = {
-			id: row.id, title: row.title, goal: row.goal, status: row.status, project, branch: row.branch, worktree: row.worktree,
-			readonly: !!row.readonly, conversation: this.conversationId(row), partnerSession: partner?.session_file ?? null, model: partner?.model ?? row.model,
-			paneId: partner?.state === "open" ? partner.pane_id : null, started: !!partner?.started, doing, returns: row.returns,
-			steps: steps.map((step) => ({ index: step.idx + 1, text: step.text, status: step.status, result: step.result })),
-			reports: reports.map((item) => ({ id: item.id, ...item.payload, at: item.created_at, final: !!row.big && item.phase === steps.length })),
-			decisions: this.db.all("SELECT * FROM decisions WHERE task_id=? ORDER BY id", row.id).map((item) => this.decisionView(item)),
-			diff: JSON.parse(row.diff), notice: row.notice, merging: !!row.merge_requested, base,
-			big: !!row.big, finalReview: !!row.big && row.phase === steps.length, check, review: evidence.review ?? null, repos: repos.map(({ path, branch, commits, pushed }) => ({ path, branch, commits, pushed })),
-			files: (evidence.files ?? []).map((path) => existsSync(path) || !row.worktree ? path : path.replace(row.worktree, this.project(row.project)?.dir)).filter((path) => existsSync(path)).map((path) => ({ path })),
-			messages: this.db.all("SELECT text, created_at FROM messages WHERE task_id=? AND kind='user' ORDER BY id", row.id).map((item) => ({ text: json(item.text).words, at: item.created_at })),
-			createdAt: row.created_at, updatedAt: row.updated_at,
-		};
-		const answered = !task.decisions.some((item) => item.status === "pending");
-		return { ...task, view: { ...look(row.status, { merging: task.merging, answered }), live: isLive(row.status), ...say.taskWords(task, { answered }) } };
+	pushing(task) {
+		const row = this.db.get("SELECT * FROM decisions WHERE task_id=? AND kind='push' ORDER BY id DESC", task.id);
+		if (row?.status === "pending") return "wait";
+		return { wanted: "now", started: "now", done: "done" }[row && JSON.parse(row.source).execute];
 	}
-	/** What waits for the user, for the phone's list and its notifications. A new report on a returned task is a new thing. */
-	waiting(tasks, decisions) {
+	files(task, evidence) { return (evidence.files ?? []).map((path) => existsSync(path) || !task.worktree ? path : path.replace(task.worktree, this.project(task.project)?.dir)).filter((path) => existsSync(path)).map((path) => ({ path })); }
+	taskView(row) {
+		const partner = this.partner(row), last = this.lastReport(row), evidence = last?.evidence ?? {}, plan = JSON.parse(row.plan), base = this.project(row.project)?.base ?? "main";
+		const repos = (evidence.repos ?? []).map(({ path, branch, commits, pushed }) => ({ path, branch, commits, pushed })), decisions = this.db.all("SELECT * FROM decisions WHERE task_id=? AND kind<>'memory' ORDER BY id", row.id).map((item) => this.decisionView(item));
+		const task = {
+			id: row.id, parent: row.parent_id, versions: this.chain(row).length, title: row.title, goal: row.goal, status: row.status, project: row.project || null, base, branch: row.branch, worktree: row.worktree, readonly: !!row.readonly,
+			started: !!partner?.started, paneId: partner?.state === "open" ? partner.pane_id : null, model: partner?.model ?? row.model, context: partner?.context ?? null, session: { 1: "new", 2: "compact" }[row.fresh] ?? null, doing: this.doing(partner),
+			steps: plan.map((step) => step.name), at: row.plan_at, clock: { worked: row.worked, since: row.since }, returns: row.returns, report: last?.payload ?? null, decisions,
+			diff: JSON.parse(row.diff), notice: row.notice, merging: !!row.merge_requested, check: evidence.check ?? null, review: evidence.review ?? null, repos, files: this.files(row, evidence), createdAt: row.created_at, updatedAt: row.updated_at,
+		};
+		const answered = !decisions.some((item) => item.status === "pending" && item.kind !== "push");
+		return { ...task, view: { ...look(row.status, { merging: task.merging, answered }), live: isLive(row.status), ...say.taskWords(task, { answered, pushing: this.pushing(row) }) } };
+	}
+	/** What a task brought, as the phone keeps it in the chat: a card to merge, or the result. */
+	cardView(row) {
+		const report = this.report(row), task = this.task(row.task_id), { evidence, payload } = report, view = this.taskView(task), merges = !!task.project && !task.readonly && !(evidence.repos?.length && !evidence.diff?.files);
+		const { headline, summary: words, points = [], code = null, next: then = null, deviations } = payload;
+		return {
+			id: row.id, taskId: task.id, title: task.title, project: task.project || null, base: view.base, kind: merges ? "merge" : "done", headline: headline || oneLine(words ?? "").slice(0, 60), summary: headline ? words : "", points, code, next: then, deviations: deviations || null, readonly: !!task.readonly,
+			notes: row.outcome ? [] : view.view.notes, notice: row.outcome === "again" ? null : task.notice, check: evidence.check ?? null, review: evidence.review ?? null, diff: evidence.diff ?? view.diff, repos: view.repos, files: this.files(task, evidence),
+			clock: { worked: evidence.worked ?? task.worked }, at: row.shown_at, outcome: row.outcome, merging: !row.outcome && !!task.merge_requested,
+		};
+	}
+	cards(limit = RECENT.cards) { return this.db.all("SELECT * FROM reports WHERE shown_at IS NOT NULL ORDER BY shown_at DESC LIMIT ?", limit).reverse().map((row) => this.cardView(row)); }
+	/** What waits for the user, for the count on the phone and its notifications. */
+	waiting(cards, decisions) {
 		// The project in the title also keeps a short one clear of the bell Android draws after it, which takes taps.
-		const title = (task) => `${task.title} · ${task.project ?? "Bot"}`;
+		const title = (item) => item.title ? `${item.title} · ${item.project ?? "Bot"}` : "Bot";
 		return [
-			...tasks.filter((task) => task.view.card && !task.merging).map((task) => ({ key: `merge:${task.id}:${task.reports.at(-1)?.id ?? 0}`, target: `merge-${task.id}`, taskId: task.id, at: task.reports.at(-1)?.at ?? task.updatedAt, title: title(task), text: `等你合入 ${task.base}` })),
-			...decisions.map((item) => { const task = tasks.find(({ id }) => id === item.taskId); return { key: `decision:${item.id}`, target: `decision-${item.id}`, taskId: item.taskId, decisionId: item.id, at: item.createdAt, title: task ? title(task) : "Bot", text: `等你选：${item.question.split("\n")[0].slice(0, 160)}` }; }),
+			...cards.filter((card) => card.kind === "merge" && !card.outcome && !card.merging).map((card) => ({ key: `card:${card.id}`, target: `card-${card.id}`, taskId: card.taskId, at: card.at, title: title(card), text: `做好了，等你合入 ${card.base}` })),
+			...decisions.filter((item) => item.status === "pending").map((item) => ({ key: `decision:${item.id}`, target: `decision-${item.id}`, taskId: item.taskId, decisionId: item.id, at: item.createdAt, title: title(item), text: item.question.split("\n")[0].slice(0, 160) })),
 		].sort((a, b) => a.at - b.at);
 	}
 
@@ -226,45 +239,57 @@ export class BotService {
 		this.db.update("tasks", id, { ...fields, updated_at: Date.now() });
 		this.event("task", { taskId: id });
 	}
-	/** Something happened to a task. The table in states.mjs says what it is now; phones hear about it and read again. */
+	/** Something happened to a task. The table in states.mjs says what it is now. The clock runs while somebody works. */
 	move(id, happened, fields = {}) {
-		const status = next(this.task(id).status, happened);
-		this.db.update("tasks", id, { ...fields, status, updated_at: Date.now() });
+		const task = this.task(id), status = next(task.status, happened), now = Date.now(), works = ["running", "reviewing"].includes(status);
+		const clock = works ? { since: task.since ?? now } : { since: null, worked: task.worked + (task.since ? now - task.since : 0) };
+		this.db.update("tasks", id, { ...fields, ...clock, status, updated_at: now });
 		this.event("task", { taskId: id, status });
 	}
-	newPartner(taskId, phase) {
-		return this.db.insert("agents", { role: "partner", task_id: taskId, phase, session_id: randomUUID(), token: randomBytes(24).toString("hex"), created_at: Date.now() });
+	/** One effect per key, however often the phone sends it. */
+	once(method, key, work) {
+		if (key === undefined) return this.db.tx(work);
+		const mark = `${method}:${text(key, "key")}`;
+		this.db.tx(() => {
+			if (this.db.get("SELECT 1 FROM calls WHERE key=?", mark)) return;
+			work();
+			this.db.run("INSERT INTO calls(key, result, at) VALUES(?,'{}',?)", mark, Date.now());
+		});
 	}
-	/** Queues text for a partner. */
-	send(partner, body, taskId) { return this.db.insert("outbox", { agent_id: partner.id, kind: "partner", text: body, task_id: taskId, created_at: Date.now() }); }
-	/** Queues text for the bot. `kind`: said (the user's words), user (said on a task's page), wake (needs work), note (no answer). */
-	tell(forTask, kind, body, { taskId = null, reportId = null, dedupe = null } = {}) {
-		return this.db.insert("messages", { for_task: forTask, kind, text: body, task_id: taskId, report_id: reportId, dedupe, created_at: Date.now() });
+	newPartner(taskId, sessionFile = null) {
+		return this.db.insert("agents", { task_id: taskId, session_id: randomUUID(), session_file: sessionFile, token: randomBytes(24).toString("hex"), created_at: Date.now() });
+	}
+	/** Queues text for an agent. `words` are the user's own, when it has any. */
+	send(partner, body, taskId, words = null) { return this.db.insert("outbox", { agent_id: partner.id, kind: "partner", text: body, words, task_id: taskId, created_at: Date.now() }); }
+	/** Queues text for the bot. `kind`: said (the user's words), wake (needs work), note and answered (no reply). `origin` is the user's message it is about. */
+	tell(kind, body, { taskId = null, reportId = null, dedupe = null, project = null, origin = null } = {}) {
+		return this.db.insert("messages", { kind, text: body, task_id: taskId, report_id: reportId, dedupe, project, origin, created_at: Date.now() });
+	}
+	/** A line on the task's page. */
+	log(taskId, kind, body, dedupe = null) {
+		if (dedupe && this.db.get("SELECT 1 FROM says WHERE dedupe=?", dedupe)) return;
+		this.db.insert("says", { task_id: taskId, kind, text: body, dedupe, at: Date.now() });
+		this.chatChanged();
 	}
 	decide(task, fields) {
-		const id = this.db.insert("decisions", { task_id: task?.id ?? null, kind: "choice", status: "pending", by_whom: "user", created_at: Date.now(), ...fields });
+		const id = this.db.insert("decisions", { task_id: task?.id ?? null, kind: "choice", status: "pending", created_at: Date.now(), ...fields });
 		this.event("decision", { taskId: task?.id ?? null, decisionId: id });
 		return id;
 	}
-	agent(id) { return this.db.get("SELECT * FROM agents WHERE id=?", id); }
 
+	// ---- task state ----
 	// ---- task state ----
 	slots() {
 		return this.db.get(`SELECT COUNT(*) AS n FROM tasks WHERE status IN ('running','reviewing') OR (status='awaiting_user' AND EXISTS(SELECT 1 FROM decisions WHERE task_id=tasks.id AND kind='confirm' AND status='pending'))`).n;
 	}
-	/** Gives the partner more to do. The task waits in the queue when every slot is taken. */
-	activate(task, body, { round = false } = {}) {
-		let phase = task.phase;
-		if (task.big && body.fix) {
-			// The final reviewer is read-only, so the partner of the last step makes the change.
-			if (phase === this.steps(task.id).length) { phase--; this.closeAgent(this.partner(task)); }
-			this.db.run("UPDATE steps SET status='running' WHERE task_id=? AND idx=?", task.id, phase);
-		}
-		const current = this.partner({ ...task, phase });
-		this.send(current, body.text, task.id);
-		this.db.run("UPDATE reports SET state='handled' WHERE task_id=? AND state IN ('waiting','checking')", task.id);
-		this.move(task.id, "assign", { queued_at: Date.now(), phase, notice: null, merge_requested: null, ...(round ? { round_at: Date.now(), auto_returns: 0 } : {}) });
+	/** Gives the agent more to do. The task waits in the queue when every slot is taken. */
+	activate(task, body, { words, round = false } = {}) {
+		const id = this.send(this.partner(task), body, task.id, words);
+		this.db.run("UPDATE reports SET state='handled', outcome=CASE WHEN shown_at IS NOT NULL AND outcome IS NULL THEN 'again' ELSE outcome END WHERE task_id=?", task.id);
+		if (task.status !== "running") this.move(task.id, "assign", { queued_at: task.queued_at ?? Date.now(), notice: null, merge_requested: null });
+		if (round) this.db.update("tasks", task.id, { round_at: Date.now(), auto_returns: 0 });
 		this.fillSlots();
+		return id;
 	}
 	fillSlots() {
 		for (let free = this.config.maxPartners - this.slots(); free > 0; free--) {
@@ -279,7 +304,7 @@ export class BotService {
 	}
 	/** Keeps live partner terminals within maxPartners. An idle one that waits for the user is closed; its session reopens later. */
 	roomFor(task) {
-		const live = this.db.all("SELECT * FROM agents WHERE role='partner' AND (state='open' OR pane_id IS NOT NULL)");
+		const live = this.db.all("SELECT * FROM agents WHERE (state='open' OR pane_id IS NOT NULL)");
 		if (live.some((agent) => agent.id === this.partner(task).id) || live.length < this.config.maxPartners) return true;
 		// One is already on its way out; the pump that follows its close comes back here.
 		if (live.some((agent) => agent.state === "closed")) return false;
@@ -292,13 +317,80 @@ export class BotService {
 		const task = this.task(id), partner = this.partner(task);
 		need(isLive(task.status), `任务 #${id} 已经结束，终端不再打开`);
 		if (partner.state === "open") return true;
-		need(partner.started, `任务 #${id} 还在排队，伙伴还没开始`);
+		need(partner.started, `任务 #${id} 还在排队，还没开始`);
 		if (this.roomFor(task)) { this.db.update("agents", partner.id, { state: "open" }); return true; }
-		const closing = this.db.get("SELECT 1 FROM agents WHERE role='partner' AND state='closed' AND pane_id IS NOT NULL");
-		need(closing, `已经有 ${this.config.maxPartners} 个伙伴在干活，等一个空下来再打开`);
+		const closing = this.db.get("SELECT 1 FROM agents WHERE state='closed' AND pane_id IS NOT NULL");
+		need(closing, `已经有 ${this.config.maxPartners} 件在做，等一件空下来再打开`);
 		return false;
 	}
-	sendBack(task, reason) { this.activate(task, { text: say.returned(reason), fix: true }, { round: true }); }
+	/**
+	 * The user's words about a task, straight to its agent. They never answer a question: that one goes on waiting, and the
+	 * agent reads both once it is answered. A finished task goes on as a new version. Returns the task that got them.
+	 */
+	wish(named, words, { message } = {}) {
+		const task = this.newest(named);
+		if (!isLive(task.status)) return this.goOn(task, words, { message });
+		const open = this.db.all("SELECT * FROM decisions WHERE task_id=? AND status='pending'", task.id), asks = open.filter((row) => !JSON.parse(row.source).type);
+		let outbox;
+		if (task.status === "awaiting_user" && asks.length) outbox = this.send(this.partner(task), say.wish(words), task.id, words);
+		else {
+			for (const row of open) this.settleDecision(row, "你直接说了怎么做");
+			outbox = this.activate(this.task(task.id), say.wish(words), { words, round: task.status !== "running" });
+		}
+		this.log(task.id, "user", words);
+		this.route(message, task.id, "continue", { outbox });
+		this.event("task", { taskId: task.id });
+		return this.task(task.id);
+	}
+	route(message, taskId, how, { made = false, outbox = null } = {}) {
+		if (!message) return;
+		this.db.run("INSERT OR REPLACE INTO routes(message, task_id, how, made, outbox_id) VALUES(?,?,?,?,?)", message, taskId, how, made ? 1 : 0, outbox);
+		this.chatChanged();
+	}
+	/** Makes a task and its agent. `from` is the finished task it goes on from: its goal, decisions, result and session come along. */
+	create({ title, goal, project, dir = null, readonly = false, review = false, model = null, name, from, words = goal, message, how = "new" }) {
+		const now = Date.now();
+		const id = this.db.insert("tasks", { title, goal, status: "queued", project: project?.name ?? "", parent_id: from?.id, readonly, review: review && !!project && !readonly, model: model ?? from?.model, round_at: now, queued_at: now, created_at: now, updated_at: now });
+		const short = this.shortName(name ?? title, id);
+		this.db.update("tasks", id, project ? { branch: readonly ? null : `bot/${short}` } : { dir: dir ?? from?.dir ?? join(this.home, "files", short) });
+		mkdirSync(join(this.home, "tasks", String(id)), { recursive: true, mode: 0o700 });
+		const old = from && this.partner(from), kept = !!old?.session_file && from.fresh !== 1 && existsSync(old.session_file);
+		const before = from && say.story({ task: from, decisions: this.chain(from).reverse().flatMap((task) => this.decided(task)), report: this.lastReport(from)?.payload });
+		if (from?.fresh === 2 && kept) this.db.update("tasks", id, { fresh: 2 });
+		this.newPartner(id, kept ? old.session_file : null);
+		if (from) this.log(id, "event", kept ? "接着上次的会话" : "新会话，带上了之前的摘要");
+		else this.log(id, "event", project ? "新会话，读了项目规矩" : "新会话");
+		this.log(id, "user", words);
+		const outbox = this.activate(this.task(id), say.dispatchText(this.task(id), { before, resumed: kept, preferences: this.persona.memory(), memory: json(project?.memory, []) }));
+		this.route(message, id, how, { made: true, outbox });
+		return this.task(id);
+	}
+	goOn(task, words, { message } = {}) {
+		const project = task.project ? need(this.project(task.project), `项目 ${task.project} 已经移除，不能接着做`) : undefined;
+		return this.create({ title: task.title, goal: words, project, readonly: !!task.readonly && !!project, review: !!task.review, from: task, words, message, how: "continue" });
+	}
+	/** Moves the user's words to another task, or makes them a new one. The old agent never sees them, or is told to take them back. */
+	moveWords({ message, task: target, from }) {
+		const row = need(this.db.get("SELECT * FROM messages WHERE id=? AND kind='said'", Number(message)), "找不到这句话");
+		const routes = this.db.all("SELECT * FROM routes WHERE message=? ORDER BY task_id", row.id);
+		need(from !== undefined || routes.length <= 1, "这句话分成了几件事，先选要改哪一件");
+		const route = need(from === undefined ? routes[0] : routes.find((item) => item.task_id === Number(from)), "这句话没有交给哪件事");
+		const old = this.task(route.task_id), sent = route.outbox_id && this.db.get("SELECT * FROM outbox WHERE id=?", route.outbox_id);
+		const to = target ? this.newest(this.task(target)) : undefined, words = routes.length > 1 ? sent?.words ?? old.goal : row.text;
+		need(to?.id !== old.id, `它现在就算在「${old.title}」里`);
+		this.db.run("DELETE FROM routes WHERE message=? AND task_id=?", row.id, old.id);
+		const only = !this.db.get("SELECT 1 FROM routes WHERE task_id=?", old.id);
+		if (route.made && only) this.stopTask(old);
+		else if (sent?.state === "pending") this.db.update("outbox", sent.id, { state: "dropped" });
+		else if (isLive(this.task(old.id).status)) {
+			if (this.pending(old, "choice").length || this.pending(old, "confirm").length) this.send(this.partner(old), say.retracted(words), old.id);
+			else this.activate(this.task(old.id), say.retracted(words), { round: true });
+		}
+		this.log(old.id, "event", `这句不算这件事的：${words}`);
+		if (to) this.wish(to, words, { message: row.id });
+		else this.tell("wake", say.asNew(words, old.title), { origin: row.id });
+	}
+	sendBack(task, reason, words) { this.activate(task, say.returned(reason), { round: true, words }); }
 	autoReturn(task, reason, detail) {
 		if (task.auto_returns + 1 >= AUTO_RETURN_LIMIT) {
 			this.db.run("UPDATE reports SET state='handled' WHERE task_id=? AND state='checking'", task.id);
@@ -306,33 +398,25 @@ export class BotService {
 			return;
 		}
 		this.db.update("tasks", task.id, { auto_returns: task.auto_returns + 1 });
-		this.activate(task, { text: say.returned(detail ? `${reason}\n${detail}` : reason) });
+		this.activate(task, say.returned(detail ? `${reason}\n${detail}` : reason));
 	}
 	/** The bot has to look into it. The task keeps its branch and session. */
 	stuck(task, why) {
 		const last = this.links.get(this.partner(task)?.id)?.last;
 		this.move(task.id, "stuck", { notice: why });
-		this.tell(this.owner(task), "wake", say.stuckWake(task, why, last?.slice(-1500)), { taskId: task.id });
+		this.tell("wake", say.stuckWake(task, why, last?.slice(-1500)), { taskId: task.id });
 		this.fillSlots();
 	}
 	closeAgent(agent) { if (agent && agent.state !== "closed") this.db.update("agents", agent.id, { state: "closed" }); }
-	/** The task is over: close its partners and leave one line in the main conversation. */
+	/** The task is over: close its agent and leave one line in the conversation. */
 	finish(task, how) {
 		for (const agent of this.db.all("SELECT * FROM agents WHERE task_id=?", task.id)) this.closeAgent(agent);
-		this.tell(null, "note", say.finishedNote(task, how), { taskId: task.id });
-		this.fillSlots();
-	}
-	startStep(task, index) {
-		const steps = this.steps(task.id);
-		this.newPartner(task.id, index);
-		const reports = this.db.all("SELECT * FROM reports WHERE task_id=? AND kind='report' ORDER BY id", task.id).map((row) => this.report(row));
-		const last = (phase) => reports.findLast((report) => report.phase === phase)?.payload;
-		if (index === steps.length) {
-			const results = steps.map((step) => `${step.idx + 1}. ${step.text}：${step.result ?? ""}`).join("\n");
-			return this.activate({ ...task, phase: index }, { text: say.finalReviewText(task, results) }, { round: true });
+		this.tell("note", say.finishedNote(task, how, how.startsWith("已停下") ? undefined : this.lastReport(task)?.payload), { taskId: task.id });
+		// A card that asks which of several to stop has nothing left to ask when all of them are over.
+		for (const row of this.db.all("SELECT * FROM decisions WHERE status='pending' AND json_extract(source,'$.type')='stop'")) {
+			if (!json(row.options, []).some(({ id }) => id.startsWith("task-") && isLive(this.db.get("SELECT status FROM tasks WHERE id=?", Number(id.slice(5)))?.status ?? "done"))) this.settleDecision(row, "都已经结束了");
 		}
-		this.db.run("UPDATE steps SET status='running' WHERE task_id=? AND idx=?", task.id, index);
-		this.activate({ ...task, phase: index }, { text: say.dispatchText(task, { step: steps[index], count: steps.length, handoff: index > 0 && last(index - 1)?.handoff, history: steps.slice(0, index).map((step) => `- ${step.text}：${step.result ?? ""}`).join("\n") }) }, { round: true });
+		this.fillSlots();
 	}
 	/** Where the work is that lies in repositories inside the project, for the user. */
 	innerWork(task) {
@@ -340,21 +424,14 @@ export class BotService {
 		return repos?.length ? `改动在这些仓库的分支上：\n${repos.map((repo) => `${repo.path}：${repo.branch || repo.to.slice(0, 10)}${repo.pushed ? "，已推送" : "，还没推送"}`).join("\n")}\n目录保留在 ${task.worktree}` : null;
 	}
 	pass(task, report) {
-		this.db.update("reports", report.id, { state: "handled" });
+		need(!this.unread(task), "用户又补充了要求，它还没看到，先不能通过");
+		const finished = task.readonly || task.dir, where = this.innerWork(task), nothing = where && !JSON.parse(this.task(task.id).diff).files;
+		// Work in repositories inside the project has nothing to merge here. It stays on their branches, and the directory stays too.
+		this.move(task.id, finished || nothing ? "finish" : "pass", { notice: where });
+		this.db.update("reports", report.id, { state: "handled", shown_at: Date.now(), evidence: { ...report.evidence, worked: this.task(task.id).worked } });
 		this.closeAgent(this.partner(task));
-		const steps = this.steps(task.id);
-		if (task.big && task.phase < steps.length) {
-			this.db.run("UPDATE steps SET status='passed', result=? WHERE task_id=? AND idx=?", report.payload.summary, task.id, task.phase);
-			// The whole is reviewed at the end when the user asked for it.
-			if (task.phase + 1 < steps.length || task.review) return this.startStep(task, task.phase + 1);
-		}
-		if (task.readonly || task.dir) { this.move(task.id, "finish", { notice: null }); this.finish(task, "已完成"); }
-		else {
-			// Work in repositories inside the project has nothing to merge here. It stays on their branches, and the directory stays too.
-			const where = this.innerWork(task), merges = JSON.parse(this.task(task.id).diff).files > 0;
-			if (where && !merges) { this.move(task.id, "finish", { notice: where }); this.finish(task, "已完成"); }
-			else { this.move(task.id, "pass", { notice: where }); this.fillSlots(); }
-		}
+		if (finished || nothing) this.finish(this.task(task.id), "做完了");
+		else this.fillSlots();
 	}
 	giveBack(task, reason) {
 		if (task.returns < task.return_limit) {
@@ -363,21 +440,35 @@ export class BotService {
 		}
 		this.move(task.id, "ask_user");
 		this.decide(task, {
-			question: `「${task.title}」改了 ${task.returns} 次还没达到要求。怎么办？`,
-			options: [{ id: "again", label: "再改一次", detail: `还差：${reason}` }, { id: "accept", label: "就这样，可以了" }, { id: "stop", label: "停下这个任务", detail: "做过的改动会留着" }],
-			recommended: "again", reason, source: { type: "limit", reason },
+			question: `改了 ${task.returns} 次还没达到要求，怎么办？`,
+			options: [{ id: "again", label: "再改一次", detail: `还差：${reason}` }, { id: "accept", label: "就这样，可以了" }, { id: "stop", label: "停下", detail: "改动都留着" }],
+			recommended: "again", source: { type: "limit", reason },
 		});
 		this.fillSlots();
 	}
 	stopTask(task) {
 		if (!isLive(task.status)) return;
-		for (const row of this.db.all("SELECT * FROM decisions WHERE task_id=? AND status='pending'", task.id)) this.settleDecision(row, "任务已停下");
+		for (const row of this.db.all("SELECT * FROM decisions WHERE task_id=? AND status='pending'", task.id)) this.settleDecision(row, "已停下，不用选了");
 		for (const table of ["outbox", "messages"]) this.db.run(`UPDATE ${table} SET state='dropped' WHERE state='pending' AND task_id=?`, task.id);
 		for (const { id } of this.db.all("SELECT id FROM messages WHERE state='sent' AND task_id=?", task.id)) if (this.submissions.has(id)) void this.bot.withdraw(this.submissions.get(id)).catch((error) => console.error(error));
-		if (task.conversation) void this.bot.abort(task.conversation).catch((error) => console.error(error));
-		this.db.run("UPDATE reports SET state='handled' WHERE task_id=?", task.id);
+		this.db.run("UPDATE reports SET state='handled', outcome=CASE WHEN shown_at IS NOT NULL AND outcome IS NULL THEN 'stopped' ELSE outcome END WHERE task_id=?", task.id);
 		this.move(task.id, "stop", { queued_at: null, merge_requested: null, notice: null });
-		this.finish(task, `已停下，做过的改动都留着`);
+		this.log(task.id, "event", "停下了，改动都留着");
+		this.finish(this.task(task.id), "已停下，改动都留着");
+	}
+	/** Asks which task to stop. One card at a time, however often the user says it. */
+	askStop() {
+		const live = this.live(), options = [...live.map((task) => ({ id: `task-${task.id}`, label: task.title, detail: [task.project, this.taskView(task).view.words].filter(Boolean).join(" · ") })), { id: "all", label: "全部停下", detail: "改动都留着" }];
+		const open = this.db.get("SELECT * FROM decisions WHERE status='pending' AND json_extract(source,'$.type')='stop'");
+		if (open) { this.db.update("decisions", open.id, { options }); this.event("decision", { decisionId: open.id }); }
+		else this.decide(null, { question: "停哪件？", reason: "停下的改动会留着，随时能接着做。", options, source: { type: "stop" } });
+	}
+	askWhich(ids, { message, said }) {
+		const tasks = [...new Set(ids.map((id) => this.newest(this.task(id)).id))].map((id) => this.task(id));
+		this.decide(null, {
+			question: "这句说的是哪件？", reason: `“${said}”`, source: { type: "which", message, words: said },
+			options: [...tasks.map((task) => ({ id: `task-${task.id}`, label: task.title, detail: [task.project, this.taskView(task).view.words].filter(Boolean).join(" · ") })), { id: "new", label: "新的事" }],
+		});
 	}
 	settleDecision(row, answer) {
 		this.db.update("decisions", row.id, { status: "answered", answer, answered_at: Date.now() });
@@ -403,7 +494,7 @@ export class BotService {
 		this.db.run("INSERT INTO projects(name, dir, store, aliases, check_cmd, setup_cmd, check_by, base) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET dir=excluded.dir, store=excluded.store, aliases=excluded.aliases, check_cmd=excluded.check_cmd, setup_cmd=excluded.setup_cmd, check_by=excluded.check_by, check_since=CASE WHEN excluded.check_by='user' THEN NULL ELSE check_since END, base=excluded.base",
 			name, dir, store, JSON.stringify(aliases), command, setup || null, check ? "user" : known?.check_by ?? null, base);
 		this.event("project");
-		return projectView(this.project(name));
+		return this.projectView(this.project(name));
 	}
 	async addProject({ name, dir, aliases = [], check = null, setup = null }) {
 		const { root, store, base } = await openRepository(text(dir, "dir")).catch((error) => { throw refuse(`${dir} 不是能用的 Git 仓库：${error.message}`); });
@@ -415,30 +506,35 @@ export class BotService {
 	requestMerge(id) {
 		const task = this.task(id);
 		if (task.status === "merged") return task;
-		need(task.status === "awaiting_merge", `任务 #${id} 现在是“${stateName(task.status)}”，不能合入`);
+		need(task.status === "awaiting_merge", `「${task.title}」现在是“${stateName(task.status)}”，不能合入`);
+		need(!this.unread(task), "你又补充了要求，改完再合入");
 		if (!task.merge_requested) this.setTask(task.id, { merge_requested: Date.now(), notice: null });
 		return this.task(id);
 	}
+	/** The user's choice on a card. `always` also remembers it, for the project when the task has one. */
 	answer({ id, option, text: words, always }) {
 		const row = need(this.db.get("SELECT * FROM decisions WHERE id=?", Number(id)), `没有决定 ${id}`);
 		need(row.status === "pending", "这件事已经定了");
-		const options = json(row.options, []), source = JSON.parse(row.source);
-		const chosen = option === undefined ? undefined : need(options.find((item) => item.id === option), `没有选项 ${option}`);
-		if (!chosen) text(words, "option 或 text");
-		if (row.kind === "confirm" && !chosen) throw new RpcError(-32602, "确认卡片只能选 allow 或 deny");
-		const task = row.task_id ? this.task(row.task_id) : undefined;
-		const reply = chosen ? chosen.label : words.trim();
+		const { chosen, reply } = this.choice(row, option, words), source = JSON.parse(row.source), task = row.task_id ? this.task(row.task_id) : undefined;
+		if (["confirm", "push"].includes(row.kind)) need(chosen, "这张卡片要点按钮");
 		this.db.update("decisions", row.id, { status: "answered", answer: chosen ? chosen.id : reply, answered_at: Date.now() });
 		this.event("decision", { taskId: row.task_id, decisionId: row.id });
-		if (always) this.persona.remember(`${row.question} → ${reply}`);
-		if (row.kind === "confirm") {
+		if (always && task) this.remember(`${row.question} → ${reply}`, task.project || undefined);
+		if (row.kind === "push") this.db.update("decisions", row.id, { source: { ...source, execute: chosen.id === "allow" ? "wanted" : "denied" } });
+		else if (row.kind === "confirm") {
 			this.db.update("decisions", row.id, { source: { ...source, execute: chosen.id === "allow" ? "wanted" : "denied" } });
 			if (chosen.id === "deny") this.confirmDone(task, row, source, `用户拒绝了，没有执行：${source.command}`);
+		} else if (source.type === "stop") {
+			need(chosen, "点一下要停哪件");
+			for (const item of chosen.id === "all" ? this.live() : [this.task(chosen.id.slice(5))]) this.stopTask(item);
+		} else if (source.type === "which") {
+			if (chosen && chosen.id !== "new") this.wish(this.task(chosen.id.slice(5)), source.words, { message: source.message });
+			else this.tell("wake", say.asNew(chosen ? source.words : `${source.words}（他补充：${reply}）`), { origin: source.message });
 		} else if (source.type === "error" && chosen?.id === "retry") {
 			if (source.messageId) {
 				// The bot has given up on that message, so it gets a new one with the same text.
-				const { for_task: forTask, kind, text: body, report_id: reportId } = this.db.get("SELECT * FROM messages WHERE id=?", source.messageId);
-				this.tell(forTask, kind, body, { taskId: task.id, reportId });
+				const { kind, text: body, report_id: reportId, origin } = this.db.get("SELECT * FROM messages WHERE id=?", source.messageId);
+				this.tell(kind, body, { taskId: task.id, reportId, origin });
 			} else this.db.update("outbox", source.outboxId, { state: "pending" });
 			this.goBack(task, source.status);
 		} else if (chosen?.id === "stop" && source.type) this.stopTask(task);
@@ -447,16 +543,36 @@ export class BotService {
 			this.db.update("tasks", task.id, { returns: task.returns + 1, return_limit: task.returns + 1 });
 			this.sendBack(this.task(task.id), source.reason);
 		} else if (source.type === "judge" && chosen?.id === "pass") this.pass(task, this.lastReport(task));
-		else if (task && isLive(task.status)) this.activate(task, { text: say.decidedText(row.question, chosen ? [chosen.label, chosen.detail].filter(Boolean).join("。") : reply), fix: true });
+		else if (task && isLive(task.status)) {
+			const outbox = this.activate(task, say.decidedText(row.question, [chosen?.label ?? reply, chosen?.detail].filter(Boolean).join("。")));
+			this.db.update("decisions", row.id, { source: { ...source, outbox } });
+		}
 		return this.db.get("SELECT * FROM decisions WHERE id=?", row.id);
 	}
-	lastReport(task) { return this.report(this.db.get("SELECT * FROM reports WHERE task_id=? AND kind='report' ORDER BY id DESC", task.id)); }
+	choice(row, option, words) {
+		const chosen = option === undefined ? undefined : need(json(row.options, []).find((item) => item.id === option), `没有选项 ${option}`);
+		return { chosen, reply: chosen ? chosen.label : text(words, "option 或 text") };
+	}
+	/** Another answer to a question of an agent that is still at it. */
+	changeAnswer({ id, option, text: words }) {
+		const row = need(this.db.get("SELECT * FROM decisions WHERE id=?", Number(id)), `没有决定 ${id}`), source = JSON.parse(row.source);
+		need(this.decisionView(row).change, "这个答案不能再改了，直接说要改什么就行");
+		const { chosen, reply } = this.choice(row, option, words), answer = chosen ? chosen.id : reply;
+		if (answer === row.answer) return;
+		const task = this.task(row.task_id), told = source.outbox && this.db.get("SELECT state FROM outbox WHERE id=?", source.outbox)?.state !== "pending", full = [chosen?.label ?? reply, chosen?.detail].filter(Boolean).join("。");
+		if (!told) this.db.update("outbox", source.outbox, { state: "dropped" });
+		const body = (told ? say.changedText : say.decidedText)(row.question, full);
+		// Another question may wait by now; it goes on waiting.
+		const outbox = this.pending(task, "choice").length || this.pending(task, "confirm").length ? this.send(this.partner(task), body, task.id, reply) : this.activate(task, body, { round: true, words: reply });
+		this.db.update("decisions", row.id, { answer, answered_at: Date.now(), source: { ...source, outbox } });
+		this.event("decision", { taskId: task.id, decisionId: row.id });
+	}
 	/** Back to where the task was before a card, unless another card still waits or the task has gone on. */
 	goBack(task, status) {
 		if (this.task(task.id).status !== "awaiting_user" || status === "awaiting_user" || this.db.get("SELECT 1 FROM decisions WHERE task_id=? AND status='pending'", task.id)) return;
 		this.move(task.id, `back:${status}`, { notice: null });
 	}
-	/** The command ran or was refused. A partner still waiting on it gets the result as its tool result. */
+	/** The command ran or was refused. An agent still waiting on it gets the result as its tool result. */
 	confirmDone(task, row, source, message) {
 		this.db.update("decisions", row.id, { source: { ...JSON.parse(this.db.get("SELECT source FROM decisions WHERE id=?", row.id).source), ...(source.execute ? { execute: "done" } : {}), result: message } });
 		this.goBack(task, source.status);
@@ -464,35 +580,49 @@ export class BotService {
 		if (["running", "reviewing"].includes(this.task(task.id).status)) this.send(this.partner(task), message, task.id);
 		else this.setTask(task.id, { notice: message.slice(0, 300) });
 	}
-	overturn({ id, text: words }) {
-		const row = need(this.db.get("SELECT * FROM decisions WHERE id=?", Number(id)), `没有决定 ${id}`);
-		need(row.by_whom === "bot" && row.status === "answered", "只能推翻 bot 定的事，而且只能推翻一次");
-		const task = this.task(row.task_id);
-		need(isLive(task.status), `任务 #${task.id} 已经结束，不能再推翻`);
-		text(words, "text");
-		this.db.update("decisions", row.id, { status: "overturned", answered_at: Date.now() });
-		this.event("decision", { taskId: task.id, decisionId: row.id });
-		this.sendBack(task, `用户推翻了“${row.question}”，改成：${words.trim()}`);
-		return this.db.get("SELECT * FROM decisions WHERE id=?", row.id);
+	/** One short line, for one project or for all. The phone shows a card with a way back. */
+	remember(words, name) {
+		const line = oneLine(words), project = name ? need(this.findProject(name), `没有项目“${name}”`) : undefined;
+		if (project) {
+			const memory = JSON.parse(project.memory);
+			if (!memory.includes(line)) this.db.run("UPDATE projects SET memory=? WHERE name=?", JSON.stringify([...memory, line]), project.name);
+		} else this.persona.remember(line);
+		this.decide(null, { kind: "memory", question: line, status: "answered", answered_at: Date.now(), source: { project: project?.name ?? null } });
+	}
+	forget(line, name) {
+		if (!name) this.persona.forget(line);
+		else { const memory = JSON.parse(need(this.project(name), `没有项目 ${name}`).memory); this.db.run("UPDATE projects SET memory=? WHERE name=?", JSON.stringify(memory.filter((item) => item !== line)), name); }
+		this.event("memory");
+	}
+	findProject(name) { return this.project(name) ?? this.db.all("SELECT * FROM projects").find((row) => JSON.parse(row.aliases).includes(name)); }
+	/** The page of a task: what the user and the agent said, and the questions between them. Earlier versions stand above. */
+	taskTalk(id) {
+		const newest = this.newest(this.task(id)), all = this.chain(newest).reverse();
+		const log = all.flatMap((task) => [
+			...this.db.all("SELECT * FROM says WHERE task_id=? ORDER BY id", task.id).map((row) => ({ id: `s${row.id}`, kind: row.kind, text: row.text, at: row.at })),
+			...this.db.all("SELECT * FROM decisions WHERE task_id=? AND kind IN ('choice','confirm') ORDER BY id", task.id).map((row) => ({ id: `d${row.id}`, kind: "ask", at: row.created_at, decision: this.decisionView(row) })),
+			...this.db.all("SELECT * FROM reports WHERE task_id=? AND shown_at IS NOT NULL ORDER BY id", task.id).map((row) => ({ id: `r${row.id}`, kind: "result", at: row.shown_at, card: this.cardView(row) })),
+		]).sort((a, b) => a.at - b.at);
+		const place = this.place(newest), plan = JSON.parse(newest.plan), found = place && existsSync(place) ? helpers(place, newest.created_at) : [];
+		return { task: newest.id, log: log.slice(-200), helpers: found.map((item) => ({ ...item, step: Math.max(0, plan.findLastIndex((step) => step.began && step.began <= item.at)) })) };
 	}
 	async chat({ task: id, limit = 200 }) {
-		const task = id ? this.task(id) : undefined;
-		// A small task has no conversation of its own.
-		const conversation = task ? task.conversation : this.bot.main.id;
-		const messages = conversation ? await this.bot.messages(conversation, limit) : [];
-		const forwards = this.db.all("SELECT * FROM events WHERE type='forwarded' AND (? IS NULL OR task_id=?) ORDER BY seq DESC LIMIT 50", task?.id ?? null, task?.id ?? null).reverse().map((row) => ({ taskId: row.task_id, title: json(row.data, {}).title, at: row.at }));
+		if (id) return this.taskTalk(id);
+		const messages = await this.bot.messages(this.bot.main.id, limit);
 		// What the user said and the bot has not got to yet. Once it has, the message is in the conversation.
-		const reached = (row) => messages.some((item) => item.role === "user" && item.text === row.text && item.at >= row.created_at);
-		const waiting = task ? [] : this.db.all("SELECT id, text, created_at FROM messages WHERE for_task IS NULL AND kind='said' AND state IN ('pending','sent') ORDER BY id").filter((row) => !reached(row)).map((row) => ({ id: `waiting-${row.id}`, role: "user", text: row.text, at: row.created_at }));
-		return { messages: [...messages, ...waiting], forwards, busy: !!conversation && this.bot.state(conversation).busy };
+		const waiting = this.db.all("SELECT * FROM messages WHERE kind IN ('said','answered') AND state IN ('pending','sent') ORDER BY id").filter((row) => !messages.some((item) => item.message === row.id)).map((row) => ({ id: `waiting-${row.id}`, role: "user", text: row.kind === "answered" ? json(row.about).words : row.text, at: row.created_at, message: row.id }));
+		const routes = this.db.all("SELECT routes.*, tasks.title, tasks.project FROM routes JOIN tasks ON tasks.id=routes.task_id ORDER BY message DESC, task_id DESC LIMIT 300").reverse().map((row) => ({ message: row.message, taskId: row.task_id, title: row.title, project: row.project || null, how: row.how }));
+		return { messages: [...messages, ...waiting], routes, busy: this.bot.state().busy };
 	}
+	/** Whether the bot is at the user's own words, so that the user can cut it short. */
+	answering() { return this.db.all("SELECT id FROM messages WHERE kind='said' AND state='sent'").some(({ id }) => this.submissions.has(id)); }
 
-	// ---- requests from partners (agents.sock) ----
+	// ---- requests from agents (agents.sock) ----
 	agentPeer(socket) {
 		let agentId;
 		const peer = new Peer(socket, async (method, params) => {
 			if (method === "hello") {
-				const agent = this.db.get("SELECT * FROM agents WHERE role='partner' AND token=?", String(params.token));
+				const agent = this.db.get("SELECT * FROM agents WHERE token=?", String(params.token));
 				if (!agent) throw refuse("不认识这个会话");
 				agentId = agent.id;
 				return this.hello(agent, params, peer);
@@ -518,14 +648,16 @@ export class BotService {
 		this.links.set(agent.id, { peer, pid, last, busy: !idle, waiting, activeAt: Date.now(), idleSince: idle && !waiting ? Date.now() : undefined });
 		this.collectReports(agent);
 		if (missing && idle) this.db.tx(() => this.missing(this.agent(agent.id)));
-		peer.afterReply = () => this.pump();
+		peer.afterReply = () => {
+			if (this.db.get("SELECT fresh FROM tasks WHERE id=?", agent.task_id)?.fresh === 2) peer.notify("compact", {});
+			this.pump();
+		};
 		return { agentId: agent.id, task: this.taskIntro(agent) };
 	}
 	taskIntro(agent) {
-		const task = this.task(agent.task_id), readonly = !!task.readonly || !!task.big && agent.phase === this.steps(task.id).length;
-		const cwd = this.place(task), places = this.protectedPlaces();
-		// Without a sandbox a read-only partner has no shell; it can still read and search.
-		const sandbox = readonly && this.canSandbox ? sandboxArgs({ ...places, readOnly: [...places.readOnly, cwd], cwd, ...(task.readonly && !task.dir ? {} : { shown: cwd }) }) : null;
+		const task = this.task(agent.task_id), readonly = !!task.readonly, cwd = this.place(task), places = this.protectedPlaces();
+		// Without a sandbox a read-only agent has no shell; it can still read and search.
+		const sandbox = readonly && this.canSandbox ? sandboxArgs({ ...places, readOnly: [...places.readOnly, cwd], cwd, ...(task.dir ? { shown: cwd } : {}) }) : null;
 		const branch = readonly ? null : { base: this.project(task.project)?.base ?? "", worktree: cwd, projects: places.readOnly };
 		return { id: task.id, title: task.title, readonly, sandbox, branch };
 	}
@@ -542,12 +674,13 @@ export class BotService {
 		link.activeAt = Date.now();
 		if (method === "activity") {
 			if (params.model && params.model !== agent.model) this.db.update("agents", agent.id, { model: params.model });
+			if (Number.isFinite(params.context) && Math.round(params.context) !== agent.context) { this.db.update("agents", agent.id, { context: Math.round(params.context) }); this.doingChanged(); }
 			if (params.busy !== undefined) {
 				link.busy = params.busy;
 				if (!params.busy) link.doing = undefined;
 				if (params.last) link.last = params.last;
 				this.doingChanged();
-				// After Escape the user is at the terminal: leave the partner alone for longer.
+				// After Escape the user is at the terminal: leave the agent alone for longer.
 				link.waiting = params.waiting === true;
 				link.idleSince = params.busy || params.aborted || params.waiting ? undefined : Date.now();
 			}
@@ -562,24 +695,32 @@ export class BotService {
 			return;
 		}
 		if (method === "doing") {
-			const next = String(params.text ?? "").slice(0, 100);
-			if (next !== link.doing) { link.doing = next; this.doingChanged(); }
+			const doing = String(params.text ?? "").slice(0, 100);
+			if (doing !== link.doing) { link.doing = doing; this.doingChanged(); }
 			return;
 		}
+		if (method === "said") return void this.db.tx(() => this.log(agent.task_id, "agent", text(params.text, "text").slice(0, 4000), `agent-${agent.id}-${params.key}`));
+		if (method === "plan") return void this.db.tx(() => this.plan(agent, params));
+		if (method === "compacted") return void this.db.tx(() => { this.setTask(agent.task_id, { fresh: 0 }); this.log(agent.task_id, "event", params.ok ? "整理过上下文" : "内容不多，不用整理"); });
 		if (method === "report") return this.collectReports(agent);
 		if (method === "missing") return this.db.tx(() => this.missing(agent));
 		if (method === "error") return this.db.tx(() => this.modelError(agent, params.message));
 		if (method === "confirm") return this.confirm(agent, params);
 		throw new RpcError(-32601, `没有方法 ${method}`);
 	}
+	/** The steps the agent works by, and the one it is at. Each remembers when it began, so a helper finds its step. */
+	plan(agent, { steps, at = 0 }) {
+		const now = Date.now(), old = JSON.parse(this.task(agent.task_id).plan);
+		const list = steps.slice(0, 6).map((name, index) => ({ name: oneLine(String(name)).slice(0, 12), began: old[index]?.began ?? (index <= at ? now : null) }));
+		this.setTask(agent.task_id, { plan: list, plan_at: Math.max(0, Math.min(at, list.length - 1)) });
+	}
 	/**
 	 * Does what a bot tool asks. A key is done once: after a crash pi-durable may run the call again, and gets the first result.
-	 * `spoke` and `tasks` tell what the bot is at: whether the user said something, and which tasks it was woken for.
+	 * The call tells what the bot is at: `said` and `message` are the user's words in this turn, `tasks` the ones it was woken for.
 	 */
-	async tool({ name, args, key, conversation, spoke, tasks }) {
-		const caller = { ...this.speaker(conversation), spoke, tasks };
-		need(!caller.task_id || FOR_TASKS.has(name), `这个对话不能用 ${name}`);
-		const known = () => this.db.get("SELECT result FROM calls WHERE key=?", key), store = (text) => { this.db.run("INSERT INTO calls(key, result, at) VALUES(?,?,?)", key, JSON.stringify({ text }), Date.now()); return text; };
+	async tool({ name, args, key, spoke, tasks, said = "", message }) {
+		const caller = { spoke, tasks, said, message }, mark = `tool:${key}`;
+		const known = () => this.db.get("SELECT result FROM calls WHERE key=?", mark), store = (text) => { this.db.run("INSERT INTO calls(key, result, at) VALUES(?,?,?)", mark, JSON.stringify({ text }), Date.now()); return text; };
 		if (name === "herdr_agents") return this.otherAgents();
 		try {
 			if (name === "project_add") return known() ? JSON.parse(known().result).text : store(await this.addByBot(caller, args));
@@ -604,12 +745,6 @@ export class BotService {
 		const lines = (await this.herdr.others()).map(({ session, agent, status, cwd, title }) => `- ${session}：${agent}，${{ working: "在忙", blocked: "在等人", done: "做完了", idle: "闲着" }[status] ?? status}，${cwd}${title ? `，${title}` : ""}`);
 		return lines.join("\n") || "没有别的 agent 开着。";
 	}
-	/** The task a bot tool names, checked against the conversation that calls it. */
-	owned(agent, id) {
-		const task = this.task(id);
-		need(!agent.task_id || agent.task_id === task.id, `这个对话只管任务 #${agent.task_id}，不能动任务 #${task.id}`);
-		return task;
-	}
 	/** Reads the reports a partner left on disk. They survive a service that was down when the partner finished. */
 	collectReports(agent) {
 		const dir = this.attemptDir(agent);
@@ -619,54 +754,59 @@ export class BotService {
 	}
 	attemptDir(agent) { return join(this.home, "tasks", String(agent.task_id), "attempts", String(agent.id)); }
 	accept(agent, attemptId, kind, payload) {
-		const task = this.task(agent.task_id);
-		const current = isLive(task.status) && this.partner(task)?.id === agent.id;
-		const id = this.db.insert("reports", { task_id: task.id, agent_id: agent.id, phase: agent.phase, attempt_id: attemptId, kind, payload, state: !current ? "handled" : kind === "ask" ? "waiting" : "checking", created_at: Date.now() });
-		if (!current) return;
+		const task = this.task(agent.task_id), current = isLive(task.status) && this.partner(task)?.id === agent.id;
+		// Written before the agent read what the user added: it goes on, and reports again.
+		const early = current && kind === "report" && this.unread(task);
+		const id = this.db.insert("reports", { task_id: task.id, agent_id: agent.id, attempt_id: attemptId, kind, payload, state: !current || early || kind === "ask" ? "handled" : "checking", created_at: Date.now() });
+		if (!current || early) return;
 		this.db.run("UPDATE reports SET state='handled' WHERE task_id=? AND id<? AND state IN ('waiting','checking')", task.id, id);
-		// The user may have answered in the partner's terminal instead of on the card.
-		for (const row of this.pending(task, "choice")) this.settleDecision(row, "用户在终端里直接说了");
-		if (kind === "ask") {
-			this.move(task.id, "ask", { notice: null });
-			const ask = this.report(this.db.get("SELECT * FROM reports WHERE id=?", id));
-			this.tell(this.owner(task), "wake", say.askWake(task, ask, { decisions: this.decided(task) }), { taskId: task.id, reportId: id });
-			return;
-		}
-		for (const item of payload.decisions ?? []) this.decide(task, { question: item.what, reason: item.why, answer: item.what, by_whom: "bot", status: "answered", answered_at: Date.now(), source: { reportId: id } });
-		this.move(task.id, "report", { queued_at: null, notice: null, merge_requested: null });
+		// The user may have answered in the terminal instead of on the card.
+		for (const row of this.pending(task, "choice")) this.settleDecision(row, "你在终端里直接说了");
+		if (kind === "report") return this.move(task.id, "report", { queued_at: null, notice: null, merge_requested: null });
+		// The question goes to the user as it is. The bot is not in between, so it cannot mix up two of them.
+		const options = (payload.options ?? []).map((item, index) => ({ id: `option-${index + 1}`, label: item.label ?? item, ...(item.detail ? { detail: item.detail } : {}) }));
+		this.move(task.id, "ask_user", { notice: null, queued_at: null });
+		this.decide(task, { question: payload.question, options, recommended: options.find((option) => option.label === payload.recommended)?.id, reason: payload.reason });
+		this.fillSlots();
 	}
 	/** It stopped without a report, also after a reminder. */
 	missing(agent) {
 		const task = this.task(agent.task_id);
-		if (task.status === "running" && this.partner(task)?.id === agent.id && !this.waitingReport(task)) this.stuck(task, say.SILENT);
+		if (task.status === "running" && this.partner(task)?.id === agent.id && !this.waitingReport(task) && !this.unread(task)) this.stuck(task, say.SILENT);
 	}
 	modelError(agent, message) {
 		const task = this.task(agent.task_id);
 		if (task.status !== "running" || this.partner(task)?.id !== agent.id) return;
-		const last = this.db.get("SELECT id FROM outbox WHERE agent_id=? ORDER BY id DESC", agent.id);
-		this.askAboutError(task, "伙伴", message, { outboxId: last.id, status: "running" });
+		const last = this.db.get("SELECT id FROM outbox WHERE agent_id=? AND state<>'dropped' ORDER BY id DESC", agent.id);
+		this.askAboutError(task, message, { outboxId: last.id, status: "running" });
 	}
-	askAboutError(task, who, message, source) {
+	askAboutError(task, message, source) {
 		// The phone gets what to do about it; the provider's own words are for the log.
-		console.error(`任务 #${task.id}，${who}的模型报错：${message}`);
+		console.error(`任务 #${task.id}，模型报错：${message}`);
 		const words = say.modelTrouble(message);
 		this.move(task.id, "ask_user", { notice: words });
 		this.decide(task, {
-			question: `${who}的模型现在用不了，「${task.title}」停在这里。怎么办？`,
-			options: [{ id: "retry", label: "再试一次", detail: "从停下的地方接着做" }, { id: "stop", label: "停下这个任务", detail: "做过的改动会留着" }],
-			recommended: "retry", reason: words, source: { type: "error", ...source },
+			question: "模型现在用不了，停在这里了。怎么办？", reason: words,
+			options: [{ id: "retry", label: "再试一次", detail: "从停下的地方接着做" }, { id: "stop", label: "停下", detail: "改动都留着" }],
+			recommended: "retry", source: { type: "error", ...source },
 		});
 		this.fillSlots();
 	}
-	/** Brings queued messages into one of the bot's conversations, in order, and sees each through. */
-	async talk(forTask) {
-		for (;;) {
-			const row = this.db.all("SELECT * FROM messages WHERE for_task IS ? AND state IN ('pending','sent') ORDER BY id", forTask).find(({ id }) => !this.submissions.has(id));
-			if (!row || this.stopped) return;
-			const submission = await this.bot.say(await this.bot.conversation(await this.talkIn(forTask)), { id: row.id, kind: row.kind, text: row.kind === "user" ? json(row.text).full : row.text, taskId: row.task_id });
+	/**
+	 * Brings queued messages into the bot's conversation and sees each through. The bot is at one thing at a time, so that
+	 * two of them never meet in one answer; the user's words go before everything else that waits.
+	 */
+	async talk() {
+		while (!this.stopped) {
+			const open = this.db.all("SELECT * FROM messages WHERE state IN ('pending','sent') ORDER BY id").filter(({ id }) => !this.submissions.has(id)), silent = (row) => ["note", "answered"].includes(row.kind);
+			const row = open.find(silent) ?? (this.submissions.size ? undefined : open.find(({ state }) => state === "sent") ?? open.find(({ kind }) => kind === "said") ?? open[0]);
+			if (!row) return;
+			if (row.kind === "said" && !row.about) this.db.update("messages", row.id, { about: row.about = this.aboutNow(row.project) });
+			const said = row.kind === "said", submission = await this.bot.say(this.bot.main, { id: row.id, kind: row.kind, text: said ? `${row.text}\n${row.about}` : row.text, words: said ? row.text : row.kind === "answered" ? json(row.about).words : undefined, taskId: row.task_id, message: row.origin ?? undefined, quiet: !!row.report_id });
 			if (this.db.get("SELECT state FROM messages WHERE id=?", row.id).state === "dropped") { await this.bot.withdraw(submission.id); continue; }
+			this.db.update("messages", row.id, { state: silent(row) ? "done" : "sent" });
+			if (silent(row)) continue;
 			this.submissions.set(row.id, submission.id);
-			this.db.update("messages", row.id, { state: "sent" });
 			this.bot.answered(submission).then((error) => {
 				if (this.stopped) return;
 				if (error) console.error(`Bot 的模型报错：${error}`);
@@ -674,24 +814,21 @@ export class BotService {
 					if (this.db.get("SELECT state FROM messages WHERE id=?", row.id).state === "sent") { this.db.update("messages", row.id, { state: "done" }); this.settled(row, error); }
 				});
 				this.submissions.delete(row.id);
+				this.chatChanged();
 				this.pump();
 			}).catch((error) => { if (!this.stopped) console.error(error); });
 		}
 	}
-	/** A large task's own conversation, made when it is first needed. */
-	async talkIn(forTask) {
-		if (!forTask) return this.bot.main.id;
-		const task = this.task(forTask);
-		if (task.conversation) return task.conversation;
-		const conversation = await this.bot.branch(say.conversationRole(task));
-		this.setTask(forTask, { conversation });
-		return conversation;
+	/** What the user's next words can be about: everything live, and the last things that ended. */
+	aboutNow(project) {
+		const newest = this.db.all("SELECT * FROM tasks WHERE NOT EXISTS(SELECT 1 FROM tasks AS later WHERE later.parent_id=tasks.id) ORDER BY id DESC");
+		return say.aboutNow([...newest.filter((task) => isLive(task.status)), ...newest.filter((task) => !isLive(task.status)).slice(0, 12)].map((task) => this.taskView(task)), project);
 	}
 	/** The bot is through with a message about a task. A report in it must have led to a tool call: ask again, then ask the user. */
 	settled(row, error) {
-		const task = row.task_id && row.kind !== "note" ? this.task(row.task_id) : undefined;
+		const task = row.task_id && row.kind === "wake" ? this.task(row.task_id) : undefined;
 		if (!task) return;
-		if (error && isLive(task.status)) return this.askAboutError(task, "Bot", error, { messageId: row.id, status: task.status });
+		if (error && isLive(task.status)) return this.askAboutError(task, error, { messageId: row.id, status: task.status });
 		const report = row.report_id && this.db.get("SELECT * FROM reports WHERE id=? AND state='waiting'", row.report_id);
 		if (report) this.chase(task, this.report(report));
 	}
@@ -700,32 +837,25 @@ export class BotService {
 		const dedupe = `nag-${report.id}`;
 		if (!this.db.get("SELECT 1 FROM messages WHERE dedupe=?", dedupe)) {
 			const first = this.db.get("SELECT text FROM messages WHERE report_id=? ORDER BY id", report.id);
-			return this.tell(this.owner(task), "wake", say.nagWake(first.text), { taskId: task.id, reportId: report.id, dedupe });
+			return this.tell("wake", say.nagWake(first.text), { taskId: task.id, reportId: report.id, dedupe });
 		}
 		this.move(task.id, "ask_user");
-		if (report.kind === "ask") {
-			const options = (report.payload.options ?? []).map((label, index) => ({ id: `option-${index + 1}`, label }));
-			this.decide(task, { question: report.payload.question, options, recommended: options.find((option) => option.label === report.payload.recommended)?.id, reason: report.payload.reason });
-		} else this.decide(task, { question: `「${task.title}」做完了，我拿不准算不算过关。你来定？`, options: [{ id: "pass", label: "算通过" }, { id: "stop", label: "停下这个任务", detail: "做过的改动会留着" }], reason: report.payload.summary, source: { type: "judge" } });
+		this.decide(task, { question: "做完了，我拿不准算不算过关。你来定？", options: [{ id: "pass", label: "算通过" }, { id: "stop", label: "停下", detail: "改动都留着" }], reason: report.payload.summary, source: { type: "judge" } });
 		this.db.update("reports", report.id, { state: "handled" });
 		this.fillSlots();
 	}
-	memory(agent) {
-		const tasks = agent.task_id ? [this.task(agent.task_id)] : this.db.all("SELECT * FROM tasks ORDER BY id").filter((task) => isLive(task.status));
-		return [tasks.length ? "账本里的任务资料：" : "现在没有进行中的任务。", ...tasks.map((task) => say.taskMemory(this.taskView(task)))].join("\n\n");
-	}
-	/** Holds a push or delete until the user decides. The partner's tool call waits for the result. */
+	/** Holds a push or delete until the user decides. The agent's tool call waits for the result. */
 	confirm(agent, { command, cwd, danger: what, key }) {
 		const task = this.task(agent.task_id);
 		need(isLive(task.status) && this.partner(task)?.id === agent.id, "任务已经结束");
-		// After a reconnect the partner repeats the call. The same call never asks, or runs, twice.
+		// After a reconnect the agent repeats the call. The same call never asks, or runs, twice.
 		const same = this.db.get("SELECT * FROM decisions WHERE task_id=? AND kind='confirm' AND json_extract(source,'$.key')=?", task.id, key);
 		const result = same && JSON.parse(same.source).result;
 		if (result) return { text: result };
 		const id = same?.id ?? this.db.tx(() => {
 			const decision = this.decide(task, {
-				kind: "confirm", question: `伙伴要${what}，允许吗？\n${command}`, options: [{ id: "allow", label: "允许这一次" }, { id: "deny", label: "不允许" }],
-				reason: `允许后只执行这一次。目录：${cwd}`, source: { command, cwd, key, status: task.status === "awaiting_user" ? "running" : task.status },
+				kind: "confirm", question: `它要${what}，允许吗？\n${command}`, options: [{ id: "allow", label: "允许这一次" }, { id: "deny", label: "不允许" }],
+				reason: `只执行这一次。目录：${cwd}`, source: { command, cwd, key, status: task.status === "awaiting_user" ? "running" : task.status },
 			});
 			this.move(task.id, "ask_user");
 			return decision;
@@ -733,6 +863,7 @@ export class BotService {
 		return new Promise((resolve) => { this.holds.set(id, [...this.holds.get(id) ?? [], (message) => resolve({ text: message })]); });
 	}
 
+	// ---- side effects ----
 	// ---- side effects ----
 	pumpSoon(ms) { setTimeout(() => this.pump(), ms); }
 	/** Starts whatever the ledger wants and the outside world does not have yet. Safe to call any time. */
@@ -743,11 +874,11 @@ export class BotService {
 			if (agent.state === "open" ? !this.links.has(agent.id) : true) void this.job(`agent-${agent.id}`, () => this.syncAgent(agent.id));
 		}
 		for (const [id] of this.links) this.deliver(id);
-		if (this.bot) for (const { for_task: id } of this.db.all("SELECT DISTINCT for_task FROM messages WHERE state IN ('pending','sent')")) void this.job(`talk-${id}`, () => this.talk(id), { quiet: true });
+		if (this.bot && this.db.get("SELECT 1 FROM messages WHERE state IN ('pending','sent')")) void this.job("talk", () => this.talk(), { quiet: true });
 		for (const row of this.db.all("SELECT id FROM reports WHERE state='checking'")) void this.job(`report-${row.id}`, () => this.verify(row.id));
 		// One merge at a time per repository, whatever names or worktrees it is registered under. The oldest request goes first.
 		for (const row of this.db.all("SELECT tasks.id, projects.store FROM tasks JOIN projects ON projects.name=tasks.project WHERE merge_requested IS NOT NULL AND status='awaiting_merge' ORDER BY merge_requested, tasks.id")) void this.job(`merge-${row.store}`, () => this.merge(row.id));
-		for (const row of this.db.all("SELECT id FROM decisions WHERE kind='confirm' AND json_extract(source,'$.execute')='wanted'")) void this.job(`confirm-${row.id}`, () => this.execute(row.id));
+		for (const row of this.db.all("SELECT id FROM decisions WHERE json_extract(source,'$.execute')='wanted'")) void this.job(`execute-${row.id}`, () => this.execute(row.id));
 	}
 	/** `quiet`: what it does comes back here by itself, so another round right after it finds nothing new. */
 	async job(key, work, { quiet = false } = {}) {
@@ -760,9 +891,10 @@ export class BotService {
 		} finally { this.jobs.delete(key); }
 		if (again && !quiet) this.pump();
 	}
+	/** While a question waits, everything else for that agent waits with it. */
 	deliver(agentId) {
-		const link = this.links.get(agentId);
-		if (this.task(this.agent(agentId).task_id).status !== "running") return;
+		const link = this.links.get(agentId), agent = this.agent(agentId);
+		if (!agent || agent.state !== "open" || this.task(agent.task_id).status !== "running") return;
 		for (const row of this.db.all("SELECT * FROM outbox WHERE agent_id=? AND state='pending' ORDER BY id", agentId)) {
 			this.db.update("outbox", row.id, { state: "sent" });
 			link.busy = true;
@@ -770,19 +902,26 @@ export class BotService {
 			link.peer.notify("deliver", { id: row.id, kind: "partner", text: row.text, taskId: row.task_id });
 		}
 	}
+	/** One at a time per project: two tasks that start together must not both make its workspace, nor meet one that closes. */
+	locked(name, work) {
+		const turn = (this.locks.get(name) ?? Promise.resolve()).catch(() => {}).then(work);
+		this.locks.set(name, turn);
+		return turn;
+	}
+	closePane(agent, pane) { return this.locked(this.db.get("SELECT project FROM tasks WHERE id=?", agent.task_id)?.project || `agent-${agent.id}`, () => this.herdr.closePane(pane)); }
 	/** Brings one agent's pane in line with the ledger: close it, wait for it, or start it with its own session. */
 	async syncAgent(id) {
 		let agent = this.agent(id);
 		if (agent.state === "closed") {
-			if (agent.pane_id) await this.herdr.closePane(agent.pane_id);
+			if (agent.pane_id) await this.closePane(agent, agent.pane_id);
 			for (let i = 0; i < 50 && this.links.has(id); i++) await sleep(100);
 			// Still connected, so the process is alive and the number is still its own.
 			const { pid } = this.links.get(id) ?? {};
 			if (Number.isInteger(pid) && pid > 1) try { process.kill(pid, "SIGKILL"); } catch (error) { if (error.code !== "ESRCH") throw error; }
 			this.db.update("agents", id, { pane_id: null, workspace_id: null });
-			const task = this.task(agent.task_id), repo = this.project(task.project)?.dir;
+			const task = this.db.get("SELECT * FROM tasks WHERE id=?", agent.task_id), repo = task && this.project(task.project)?.dir;
 			// Ignored repositories inside may hold work that exists nowhere else. Git would delete them without a word.
-			if (task.status === "merged" && repo && task.worktree && existsSync(task.worktree) && !nestedRepositories(task.worktree).length) await removeWorktree(repo, task.worktree);
+			if (task?.status === "merged" && repo && task.worktree && existsSync(task.worktree) && !nestedRepositories(task.worktree).length) await removeWorktree(repo, task.worktree);
 			this.event("task", { taskId: agent.task_id });
 			return;
 		}
@@ -795,7 +934,7 @@ export class BotService {
 				await sleep(500);
 			}
 			if (this.links.has(id) || this.stopped) return;
-			await this.herdr.closePane(agent.pane_id);
+			await this.closePane(agent, agent.pane_id);
 			this.db.update("agents", id, { pane_id: null, workspace_id: null });
 		}
 		agent = this.agent(id);
@@ -803,7 +942,7 @@ export class BotService {
 		const recent = (this.repairs.get(id) ?? []).filter((at) => at > Date.now() - 5 * MINUTE);
 		if (recent.length >= 4) {
 			if (this.task(agent.task_id).status === "running") {
-				this.db.tx(() => { this.closeAgent(agent); this.stuck(this.task(agent.task_id), "伙伴的终端总是自己退出，没法干活"); });
+				this.db.tx(() => { this.closeAgent(agent); this.stuck(this.task(agent.task_id), "终端总是自己退出，没法干活"); });
 				return;
 			}
 			return void await sleep(30_000);
@@ -820,38 +959,44 @@ export class BotService {
 		}
 	}
 	async openAgent(agent) {
-		const task = this.task(agent.task_id), project = this.project(task.project), resuming = !!agent.started && !!agent.session_file && existsSync(agent.session_file);
-		const attempts = this.attemptDir(agent), final = !!task.big && agent.phase === this.steps(task.id).length;
+		const task = this.task(agent.task_id), project = this.project(task.project), kept = !!agent.session_file && existsSync(agent.session_file), resuming = !!agent.started && kept;
+		const attempts = this.attemptDir(agent);
 		mkdirSync(attempts, { recursive: true, mode: 0o700 });
 		if (task.dir) mkdirSync(task.dir, { recursive: true });
-		const cwd = task.dir ?? (task.readonly ? project.dir : await this.worktree(task, project)), label = `#${task.id} ${task.title}`.slice(0, 40);
-		const shared = task.readonly && !task.dir, workspaceId = shared ? await this.liveWorkspace(project.workspace_id) : undefined;
-		const args = ["--approve", "-e", join(PACKAGE, "extensions", "task.ts"), "--session-id", agent.session_id, "--name", label];
+		const cwd = task.dir ?? (task.readonly ? project.dir : await this.worktree(task, project)), label = task.title.slice(0, 40);
+		// A session that comes from an earlier task is copied, so the old one stays as it was.
+		const args = ["--approve", "-e", join(PACKAGE, "extensions", "task.ts"), ...(kept && !resuming ? ["--fork", agent.session_file] : []), "--session-id", agent.session_id, "--name", label];
 		if (!resuming) {
 			const model = task.model ?? this.pi.defaultModel(cwd);
 			// Nobody can hold a model that brings its own tools to reading only.
-			if ((task.readonly || final) && model && this.pi.usesOwnTools(model)) args.push("--model", this.config.bot.model, "--thinking", this.config.bot.thinking);
+			if (task.readonly && model && this.pi.usesOwnTools(model)) args.push("--model", this.config.bot.model, "--thinking", this.config.bot.thinking);
 			else if (task.model) args.push("--model", task.model);
 		}
-		const pane = await this.herdr.createPane({ workspaceId, cwd, label, env: { PI_BOT_TOKEN: agent.token, PI_BOT_AGENT_SOCK: join(this.home, "agents.sock"), PI_BOT_ATTEMPTS: attempts, ...(args.includes("--model") ? { PI_BOT_MODEL_GIVEN: "1" } : {}), ...NO_PUSH_ENV } });
-		this.db.update("agents", agent.id, { pane_id: pane.paneId, workspace_id: pane.workspaceId });
-		if (shared && !workspaceId) this.db.run("UPDATE projects SET workspace_id=? WHERE name=?", pane.workspaceId, project.name);
-		// Herdr returns once Pi is idle, but a partner is at work as soon as it connects.
+		const env = { PI_BOT_TOKEN: agent.token, PI_BOT_AGENT_SOCK: join(this.home, "agents.sock"), PI_BOT_ATTEMPTS: attempts, ...(args.includes("--model") ? { PI_BOT_MODEL_GIVEN: "1" } : {}), ...NO_PUSH_ENV };
+		const pane = await this.locked(project?.name ?? `agent-${agent.id}`, async () => {
+			const workspaceId = project && await this.liveWorkspace(this.project(project.name)?.workspace_id);
+			const made = await this.herdr.createPane({ workspaceId, workspace: project?.name, cwd, label, env });
+			this.db.update("agents", agent.id, { pane_id: made.paneId, workspace_id: made.workspaceId });
+			if (project && !workspaceId) this.db.run("UPDATE projects SET workspace_id=? WHERE name=?", made.workspaceId, project.name);
+			return made;
+		});
+		// Herdr returns once Pi is idle, but an agent is at work as soon as it connects.
 		let failure;
 		this.herdr.startPi(`partner-${agent.id}-${Date.now().toString(36)}`, pane.paneId, args).catch((error) => { failure = error; });
 		for (let i = 0; i < 700 && !this.links.has(agent.id) && !this.stopped; i++) { if (failure) throw failure; await sleep(100); }
-		for (let i = 0; i < 100 && !this.links.has(agent.id); i++) await sleep(100);
+		if (this.stopped) return;
 		if (!this.links.has(agent.id)) throw new Error(`${label} 的 pi 启动后没有连上 bot 服务`);
 		if (resuming && this.interrupted(agent, task)) this.db.tx(() => this.send(agent, say.resumeText(task), task.id));
 		this.event("task", { taskId: task.id });
 	}
+	/** True when a restarted agent sits idle in the middle of its work and nothing else is on its way to it. */
 	/** True when a restarted partner sits idle in the middle of its work and nothing else is on its way to it. */
 	interrupted(agent, task) {
 		return this.task(task.id).status === "running" && !this.links.get(agent.id).busy && !this.links.get(agent.id).waiting && !this.waitingReport(task)
 			&& !this.db.get("SELECT 1 FROM outbox WHERE agent_id=? AND state IN ('pending','sent')", agent.id);
 	}
 	async liveWorkspace(id) { return id && (await this.herdr.snapshot()).workspaces.some((workspace) => workspace.workspace_id === id) ? id : undefined; }
-	/** The task's own checkout: 项目/.worktrees/<name>, on branch bot/<name>. */
+	/** The task's own checkout: 项目/.worktrees/<name>, on branch bot/<name>. One that goes on after a stop begins with what was committed then. */
 	async worktree(task, project) {
 		const there = () => existsSync(join(path, ".git"));
 		let { branch, worktree: path } = task;
@@ -873,52 +1018,50 @@ export class BotService {
 			mkdirSync(join(project.store, "info"), { recursive: true });
 			appendFileSync(join(project.store, "info", "exclude"), "\n/.worktrees/\n");
 		}
-		const base = task.base_commit ?? await head(project.dir, project.base);
-		if (!there()) await addWorktree(project.dir, path, branch, base);
+		let from;
+		for (const older of this.chain(task).slice(1)) {
+			if (older.status !== "stopped") break;
+			if (older.base_commit && await branchExists(project.dir, older.branch)) { from = older; break; }
+		}
+		const base = task.base_commit ?? from?.base_commit ?? await head(project.dir, project.base);
+		if (!there()) await addWorktree(project.dir, path, branch, from?.branch ?? base);
 		this.setTask(task.id, { base_commit: base });
-		if (task.big) this.db.run("UPDATE steps SET base_commit=? WHERE task_id=? AND idx=0 AND base_commit IS NULL", base, task.id);
 		return path;
 	}
 	/** Checks a report against the worktree before the bot sees it. */
 	async verify(id) {
 		const report = this.report(this.db.get("SELECT * FROM reports WHERE id=?", id));
-		const task = this.task(report.task_id), project = this.project(task.project), steps = this.steps(task.id);
-		const final = !!task.big && task.phase === steps.length;
-		const evidence = {}, notes = [];
+		if (report.state !== "checking") return;
+		const task = this.task(report.task_id), project = this.project(task.project), evidence = {}, notes = [];
 		let problem;
 		const files = (report.payload.files ?? []).map((path) => path.startsWith("~/") ? expand(path) : resolve(this.place(task), path));
 		evidence.files = files.filter((path) => existsSync(path) && statSync(path).isFile());
 		if (report.payload.status === "done") {
 			if (evidence.files.length < files.length) problem = [`汇报里的文件不存在：${files.filter((path) => !evidence.files.includes(path)).join("、")}`];
-			else if (project && !task.readonly && !final) problem = await this.inspect(task, project, report, evidence, notes);
+			else if (project && !task.readonly) problem = await this.inspect(task, project, report, evidence, notes);
 		}
 		if (this.stopped) return;
-		const diff = task.worktree ? await numstat(task.worktree, task.base_commit, "HEAD") : undefined;
-		const at = task.worktree && await head(task.worktree);
+		if (task.worktree) evidence.diff = await numstat(task.worktree, task.base_commit, "HEAD");
 		if (this.stopped) return;
 		this.db.tx(() => {
 			if (this.db.get("SELECT state FROM reports WHERE id=?", id).state !== "checking") return;
-			if (diff) this.db.update("tasks", task.id, { diff });
+			if (evidence.diff) this.db.update("tasks", task.id, { diff: evidence.diff });
 			this.db.update("reports", id, { evidence });
 			if (problem) return this.autoReturn(this.task(task.id), ...problem);
 			this.db.update("reports", id, { state: "waiting" });
 			this.db.update("tasks", task.id, { auto_returns: 0 });
-			if (task.big && !final && at) this.db.run("UPDATE steps SET base_commit=? WHERE task_id=? AND idx=?", at, task.id, task.phase + 1);
 			this.event("task", { taskId: task.id });
-			const stage = final ? "全部步骤做完后的总审。" : task.big ? `第 ${task.phase + 1} 步，共 ${steps.length} 步：${steps[task.phase].text}` : undefined;
-			this.tell(this.owner(task), "wake", say.reportWake(task, { ...report, id }, { decisions: this.decided(task), evidence: notes.length ? `bot 服务核对：${notes.join("；")}` : undefined, stage }), { taskId: task.id, reportId: id });
+			this.tell("wake", say.reportWake({ ...task, wishes: this.wishes(task) }, { ...report, id }, { decisions: this.decided(task), evidence: notes.length ? `bot 服务核对：${notes.join("；")}` : undefined }), { taskId: task.id, reportId: id });
 		});
 	}
 	async inspect(task, project, report, evidence, notes) {
-		const from = task.big ? this.steps(task.id)[task.phase].base_commit ?? task.base_commit : task.base_commit;
-		const dirty = await trackedChanges(task.worktree);
+		const from = task.base_commit, dirty = await trackedChanges(task.worktree);
 		if (dirty) return ["没有提交，工作区还有改动。", dirty.slice(0, 1000)];
-		const nested = await nestedWork(task.worktree, task.created_at);
-		const loose = nested.filter((repo) => repo.dirty);
+		const nested = await nestedWork(task.worktree, task.created_at), loose = nested.filter((repo) => repo.dirty);
 		if (loose.length) return [`里面的仓库还有没提交的改动：${loose.map((repo) => repo.path).join("、")}`];
 		if (nested.length) {
 			evidence.repos = nested;
-			notes.push(`改动在里面的仓库：${nested.map((repo) => `${repo.path}（${repo.branch || "没有分支"}，${repo.commits} 个提交，${repo.pushed ? "已推送" : "没有推送"}）`).join("；")}。服务没有替这些仓库跑检查，看伙伴写的验证够不够`);
+			notes.push(`改动在里面的仓库：${nested.map((repo) => `${repo.path}（${repo.branch || "没有分支"}，${repo.commits} 个提交，${repo.pushed ? "已推送" : "没有推送"}）`).join("；")}。服务没有替这些仓库跑检查，看它写的验证够不够`);
 		}
 		const only = nested.length > 0 && await head(task.worktree) === from;
 		if (!nested.length && await head(task.worktree) === from) return ["没有提交。这个分支上还没有新的提交。"];
@@ -926,13 +1069,11 @@ export class BotService {
 		if (branch !== task.branch) return [`没有提交到任务分支。现在在 ${branch || "游离的提交"} 上，应该在 ${task.branch} 上。`];
 		const failed = !only && await this.runCheck(task, project, report, evidence, notes);
 		if (failed) return failed;
-		if (!task.big) {
-			const commits = (await git(task.worktree, "log", "--format=%ct", `${from}..HEAD`)).split("\n").map((value) => Number(value) * 1000);
-			const review = findReview(task.worktree, Math.max(task.round_at, commits.at(-1)));
-			if (!review && task.review) return ["没有审查。用 herdr_subagents 叫 reviewer 审一遍，审完再汇报。"];
-			evidence.review = review;
-			if (review) notes.push(`审查跑过了${review.summary ? `（${review.summary}）` : ""}`);
-		}
+		const commits = (await git(task.worktree, "log", "--format=%ct", `${from}..HEAD`)).split("\n").map((value) => Number(value) * 1000);
+		const review = findReview(task.worktree, Math.max(task.round_at, commits.at(0)));
+		if (!review && task.review) return ["没有审查。用 herdr_subagents 叫 reviewer 审一遍，审完再汇报。"];
+		evidence.review = review;
+		if (review) notes.push(`审查跑过了${review.summary ? `（${review.summary}）` : ""}`);
 		const extra = await untracked(task.worktree);
 		if (extra.length) notes.push(`有 ${extra.length} 个没加进 Git 的文件：${extra.slice(0, 5).join("、")}`);
 	}
@@ -999,7 +1140,7 @@ export class BotService {
 				if (await isAncestor(project.dir, tip, project.base)) {
 					// Either the service died right after main moved, or there is nothing to merge. Only the ledger can tell.
 					const last = json(task.merging, {});
-					if (last.tip === tip && await isAncestor(project.dir, last.checked, project.base)) return this.merged(id, project, tip);
+					if (last.tip === tip && await isAncestor(project.dir, last.checked, project.base)) return this.merged(id, project, tip, last.checked);
 					return refuseMerge(`任务分支 ${task.branch} 上没有 ${project.base} 还没有的提交，没有可以合入的内容。`);
 				}
 				const before = await inUse(await checkoutOf(project.dir, project.base));
@@ -1018,7 +1159,7 @@ export class BotService {
 					return true;
 				});
 				if (problem) return refuseMerge(problem);
-				if (outcome === "merged") return this.merged(id, project, tip);
+				if (outcome === "merged") return this.merged(id, project, tip, checked);
 				if (!wanted()) return;
 			}
 			refuseMerge(`检查的时候 ${project.base} 一直有新的提交，试了 ${MERGE_ATTEMPTS} 次都没有合入。稍后再点合入。`);
@@ -1047,22 +1188,40 @@ export class BotService {
 		return { end: { back: `检查没过。${hint}`, detail: `${command} ${output(result)}` } };
 	}
 	/** Git has the merge now, so the ledger says so, even if the user stopped the task in that very moment. */
-	async merged(id, project, tip) {
-		const { worktree } = this.task(id), inside = this.innerWork(this.task(id));
+	async merged(id, project, tip, commit) {
+		const { worktree } = this.task(id), inside = this.innerWork(this.task(id)), remote = await this.remoteOf(project);
 		// Uncommitted work is not part of the merge. Say so; the directory stays because Git does not remove it.
 		const left = existsSync(join(worktree, ".git")) ? await uncommitted(worktree).catch(() => "") : "";
+		const count = remote && Number(await git(project.dir, "rev-list", "--count", commit, "--not", `--remotes=${remote}`).catch(() => 0));
 		if (this.stopped) return;
 		this.db.tx(() => {
-			this.move(id, "merge", { merge_requested: null, merged_commit: tip, notice: left ? `已合入。任务目录里还有没提交的内容，没有合入，保留在 ${worktree}\n${left.split("\n").slice(0, 5).join("\n")}` : inside });
+			this.move(id, "merge", { merge_requested: null, merged_commit: tip, notice: left ? `任务目录里还有没提交的内容，没有合入，保留在 ${worktree}\n${left.split("\n").slice(0, 5).join("\n")}` : inside });
+			this.db.run("UPDATE reports SET outcome='merged' WHERE task_id=? AND shown_at IS NOT NULL AND outcome IS NULL", id);
 			// From here on every task of this project is checked with what this one brought, unless the user chose otherwise.
 			const { check_cmd: command, merging } = this.task(id);
 			if (command) this.db.run("UPDATE projects SET check_cmd=?, check_by='bot', check_since=? WHERE name=? AND check_by IS NOT 'user'", command, json(merging, {}).checked ?? tip, project.name);
 			this.finish(this.task(id), `已合入 ${project.base}`);
+			if (remote) this.askPush(this.task(id), { remote, commit, count, base: project.base, dir: project.dir, store: project.store });
 		});
 	}
-	/** Runs a confirmed command once. It is marked first: after a crash it is reported, never repeated. */
+	/** Where the base branch is pushed to: what Git is set up for, or the only remote there is. */
+	async remoteOf(project) {
+		const all = (await git(project.dir, "remote")).split("\n").filter(Boolean), set = await git(project.dir, "config", `branch.${project.base}.remote`).catch(() => "");
+		return all.includes(set) ? set : all.includes("origin") ? "origin" : all.length === 1 ? all[0] : undefined;
+	}
+	/** A push is a decision of its own, about one commit. A later merge of the same repository brings the earlier one along. */
+	askPush(task, { problem, count, ...source }) {
+		for (const row of this.db.all("SELECT * FROM decisions WHERE kind='push' AND status='pending' AND json_extract(source,'$.store')=?", source.store)) this.settleDecision(row, "和后来的一起推");
+		this.decide(task, {
+			kind: "push", question: "推送到远端吗？", options: [{ id: "allow", label: "推送" }, { id: "deny", label: "先不推" }], source,
+			reason: problem ?? `已在你电脑的 ${source.base} 上，远端还没有。${count > 1 ? `会推送 ${count} 个提交。` : ""}`,
+		});
+	}
+	/** Runs a confirmed command or push once. It is marked first: after a crash a command is reported, never repeated. */
 	async execute(id) {
 		const row = this.db.get("SELECT * FROM decisions WHERE id=?", id), source = JSON.parse(row.source);
+		if (source.execute !== "wanted") return;
+		if (row.kind === "push") return this.push(row, source);
 		if (!isLive(this.task(row.task_id).status)) return void this.db.tx(() => this.confirmDone(this.task(row.task_id), row, { ...source, execute: "denied" }, `任务已停下，没有执行：${source.command}`));
 		this.db.update("decisions", id, { source: { ...source, execute: "started" } });
 		const result = await run("bash", ["-c", source.command], { cwd: source.cwd, env: this.cleanEnv(), timeoutMs: COMMAND_TIMEOUT });
@@ -1071,6 +1230,20 @@ export class BotService {
 		this.db.tx(() => {
 			this.db.update("decisions", id, { source: { ...source, execute: "done", code: result.code } });
 			this.confirmDone(this.task(row.task_id), row, source, `用户允许了，bot 服务已执行一次，不要再执行：${source.command}\n退出码 ${result.code}${output ? `\n${output}` : ""}`);
+		});
+	}
+	/** Pushes exactly the commit the card was about. */
+	async push(row, source) {
+		this.db.update("decisions", row.id, { source: { ...source, execute: "started" } });
+		const result = await run("git", ["-C", source.dir, "push", source.remote, `${source.commit}:refs/heads/${source.base}`], { env: this.cleanEnv(), timeoutMs: COMMAND_TIMEOUT });
+		if (this.stopped) return;
+		this.db.tx(() => {
+			const task = this.task(row.task_id), failed = result.code !== 0;
+			this.db.update("decisions", row.id, { source: { ...source, execute: failed ? "failed" : "done" } });
+			this.event("task", { taskId: task.id });
+			if (!failed) return this.tell("note", `${say.taskName(task)}已推送。`, { taskId: task.id });
+			console.error(`推送失败：${result.stderr}`);
+			this.askPush(task, { ...source, execute: undefined, problem: `刚才没推上去：${/rejected|non-fast-forward|fetch first/.test(result.stderr) ? "远端有你电脑上没有的提交，先同步再推" : result.timedOut ? "超时了" : oneLine(result.stderr).slice(-200)}` });
 		});
 	}
 	async watchPartners() {
@@ -1086,14 +1259,15 @@ export class BotService {
 			if (!link || this.waitingReport(task) || this.task(task.id).status !== "running") continue;
 			const blocked = agents.find((item) => item.pane_id === agent.pane_id)?.agent_status === "blocked";
 			link.blockedSince = blocked ? link.blockedSince ?? now : undefined;
-			const why = link.blockedSince && now - link.blockedSince > IDLE_LIMIT ? "伙伴的终端在等人操作，点“进终端”看看"
+			const why = link.blockedSince && now - link.blockedSince > IDLE_LIMIT ? "终端在等人操作，进去看看"
 				: link.idleSince && now - Math.max(link.idleSince, link.activeAt) > IDLE_LIMIT ? say.SILENT
-					: now - link.activeAt > SILENT_LIMIT ? `伙伴 ${SILENT_LIMIT / MINUTE} 分钟没有动静` : undefined;
+					: now - link.activeAt > SILENT_LIMIT ? `${SILENT_LIMIT / MINUTE} 分钟没有动静` : undefined;
 			if (why) this.db.tx(() => this.stuck(this.task(task.id), why));
 		}
 		this.pump();
 	}
 
+	// ---- schedules ----
 	// ---- schedules ----
 	now() {
 		const file = process.env.PI_BOT_CLOCK_FILE;
@@ -1122,88 +1296,146 @@ export class BotService {
 		this.db.tx(() => {
 			if (!this.db.get("SELECT 1 FROM schedules WHERE id=?", id)) return;
 			this.db.update("schedules", id, { last: { at: now, time: clockText(now), summary, wokeBot, failed }, ...(ended ? { enabled: false } : {}) });
-			if (wokeBot) this.tell(null, "wake", say.scheduleWake(schedule, failed ? `${output}\n${result.stderr.trim().slice(-2000)}`.trim() : output, failed));
+			if (wokeBot) this.tell("wake", say.scheduleWake(schedule, failed ? `${output}\n${result.stderr.trim().slice(-2000)}`.trim() : output, failed));
 			this.event("schedule", { scheduleId: id });
 		});
 	}
 	scheduleView(row) { return { id: row.id, title: row.title, when: row.when_text, enabled: !!row.enabled, nextRunAt: row.next_run_at, nextTime: clockText(row.next_run_at), last: json(row.last, null), project: row.project, prompt: row.prompt }; }
+	projectView(row) {
+		return { name: row.name, dir: row.dir, aliases: JSON.parse(row.aliases), check: row.check_cmd, setup: row.setup_cmd, checkBy: row.check_by, base: row.base, tasks: this.db.get("SELECT COUNT(*) AS n FROM tasks WHERE project=? AND parent_id IS NULL", row.name).n };
+	}
 }
 
 const clockText = (at) => { const date = new Date(at); return `${date.getMonth() + 1}月${date.getDate()}日 ${date.getHours()}:${String(date.getMinutes()).padStart(2, "0")}`; };
-const projectView = (row) => ({ name: row.name, dir: row.dir, aliases: JSON.parse(row.aliases), check: row.check_cmd, setup: row.setup_cmd, checkBy: row.check_by, base: row.base });
 const eventView = (row) => ({ ...json(row.data, {}), seq: row.seq, type: row.type, at: row.at, ...(row.task_id ? { taskId: row.task_id } : {}), ...(row.decision_id ? { decisionId: row.decision_id } : {}) });
+/** The rules of a project as its AGENTS.md has them: the list items. */
+function rulesOf(dir) {
+	const file = join(dir, "AGENTS.md");
+	return !existsSync(file) ? [] : readFileSync(file, "utf8").split("\n").flatMap((line) => /^(?:[-*]|\d+\.)\s+(.+)/.exec(line)?.[1] ?? []).map((line) => line.replace(/\*\*|`/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").trim());
+}
 
-// `this` is the service.
+// `this` is the service. A `key` makes a request that is sent again harmless.
 const PHONE = {
-	"bot.main"() { return { ready: !!this.bot, conversation: this.bot?.main.id ?? null, herdrSession: this.herdr.session }; },
-	/** Everything the phone's lists need in one round trip. */
+	"bot.main"() { return { ready: !!this.bot, protocol: PROTOCOL, herdrSession: this.herdr.session }; },
+	/** Everything the phone's pages need in one round trip. */
 	"bot.overview"() {
-		const tasks = this.db.all("SELECT * FROM tasks ORDER BY id DESC").filter((row, index) => index < 100 || isLive(row.status)).map((row) => this.taskView(row));
-		const decisions = this.db.all("SELECT * FROM decisions WHERE status='pending' ORDER BY id").map((row) => this.decisionView(row));
-		const { busy, last } = this.bot.state(), sum = summary(tasks.filter((task) => task.view.live).map((task) => task.view));
+		const superseded = new Set(this.db.all("SELECT DISTINCT parent_id AS id FROM tasks WHERE parent_id IS NOT NULL").map(({ id }) => id));
+		const tasks = this.db.all("SELECT * FROM tasks ORDER BY id DESC").filter((row) => !superseded.has(row.id)).filter((row, index) => index < RECENT.tasks || isLive(row.status)).map((row) => this.taskView(row));
+		const decisions = this.db.all("SELECT * FROM decisions WHERE status='pending' UNION SELECT * FROM (SELECT * FROM decisions ORDER BY id DESC LIMIT ?) ORDER BY id", RECENT.decisions).map((row) => this.decisionView(row));
+		const cards = this.cards(), waiting = this.waiting(cards, decisions), { busy, last } = this.bot.state(), sum = summary(tasks.filter((task) => task.view.live).map((task) => task.view));
 		return {
-			tasks, decisions, waiting: this.waiting(tasks, decisions), line: sum.line, mood: busy ? "thinking" : sum.mood,
-			schedules: this.db.all("SELECT * FROM schedules ORDER BY id").map((row) => this.scheduleView(row)),
-			version: VERSION, projects: this.db.get("SELECT COUNT(*) AS n FROM projects").n, ready: true, busy, last: last ?? null, herdrSession: this.herdr.session, seq: this.lastSeq(), chat: this.chatRevision,
+			protocol: PROTOCOL, version: VERSION, now: Date.now(), ready: true, tasks, decisions, cards, waiting, line: sum.line, mood: busy ? "think" : waiting.length ? "ask" : sum.mood, busy, answering: this.answering(), last: last ?? null,
+			schedules: this.db.all("SELECT * FROM schedules ORDER BY id").map((row) => this.scheduleView(row)), projects: this.db.all("SELECT * FROM projects ORDER BY name").map((row) => this.projectView(row)),
+			herdrSession: this.herdr.session, seq: this.lastSeq(), chat: this.chatRevision,
 		};
 	},
 	"chat.list"(params) { return this.chat(params); },
-	/** Says something to the main conversation. The same key is sent once, however often the phone retries. */
-	"chat.send"({ text: words, key }) {
-		const dedupe = `said-${text(key, "key")}`;
-		if (!this.db.get("SELECT 1 FROM messages WHERE dedupe=?", dedupe)) { this.tell(null, "said", text(words, "text"), { dedupe }); this.chatChanged(); }
+	/** Says something to the bot. Words that are exactly one choice of exactly one card answer that card. */
+	"chat.send"({ text: words, key, project = null }) {
+		const body = text(words, "text"), dedupe = `said-${text(key, "key")}`;
+		if (this.db.get("SELECT 1 FROM messages WHERE dedupe=?", dedupe)) return { ok: true };
+		if (project) need(this.project(project), `没有项目 ${project}`);
+		const fits = YES.test(body) ? [] : this.db.all("SELECT * FROM decisions WHERE status='pending' AND kind='choice'").flatMap((row) => json(row.options, []).filter((option) => option.label === body).map((option) => ({ row, option })));
+		this.db.tx(() => {
+			if (fits.length !== 1) return this.tell("said", body, { dedupe, project });
+			const [{ row, option }] = fits, id = this.tell("answered", `用户在聊天里选了“${body}”，回答的是：${row.question}。已经转达，不用处理。`, { dedupe, taskId: row.task_id });
+			this.db.update("messages", id, { about: { words: body } });
+			this.answer({ id: row.id, option: option.id });
+		});
+		this.chatChanged();
 		return { ok: true };
 	},
-	/** Tries again after a model error. */
-	async "chat.retry"() { await this.bot.retry(); return { ok: true }; },
+	/** Cuts the bot's answer short. The agents go on. */
+	async "chat.stop"() { if (this.answering()) await this.bot.abort(); return { ok: true }; },
+	/** Answers the user's words again that the model failed on. */
+	"chat.retry"({ id }) { void this.bot.retry(id).then((error) => { if (error) console.error(`Bot 的模型报错：${error}`); this.chatChanged(); }).catch((error) => { if (!this.stopped) console.error(error); }); return { ok: true }; },
+	/** The user says a message belongs to another task. Without `task` it is a new one. */
+	"chat.move"({ key, ...params }) { this.once("chat.move", key, () => this.moveWords(params)); return { ok: true }; },
+	async "bot.context"() { return this.bot.usage(); },
+	async "bot.compact"() {
+		need(!this.bot.state().busy, "正在说话，等它说完再整理");
+		const before = (await this.bot.usage()).percent, done = await this.bot.compact(), after = await this.bot.usage();
+		this.chatChanged();
+		return { done, before, ...after };
+	},
+	"memory.undo"({ id }) {
+		const row = need(this.db.get("SELECT * FROM decisions WHERE id=? AND kind='memory'", Number(id)), "找不到这条");
+		if (row.status === "undone") return { ok: true };
+		this.db.tx(() => { this.forget(row.question, JSON.parse(row.source).project); this.db.update("decisions", row.id, { status: "undone" }); });
+		return { ok: true };
+	},
+	"memory.forget"({ text: line, project }) { this.forget(text(line, "text"), project); return { ok: true }; },
 	async "project.add"(params) { return { project: await this.addProject(params) }; },
-	"project.list"() { return { projects: this.db.all("SELECT * FROM projects ORDER BY name").map(projectView) }; },
+	"project.list"() { return { projects: this.db.all("SELECT * FROM projects ORDER BY name").map((row) => this.projectView(row)) }; },
+	"project.get"({ name }) { const row = need(this.project(name), `没有项目 ${name}`); return { ...this.projectView(row), memory: JSON.parse(row.memory), rules: rulesOf(row.dir) }; },
 	"project.remove"({ name }) {
 		need(this.project(name), `没有项目 ${name}`);
 		need(!this.db.all("SELECT status FROM tasks WHERE project=?", name).some((task) => isLive(task.status)), "这个项目还有没结束的任务");
 		this.db.run("DELETE FROM projects WHERE name=?", name);
+		this.event("project");
 		return { ok: true };
 	},
 	"task.list"() { return { tasks: this.db.all("SELECT * FROM tasks ORDER BY id").map((row) => this.taskView(row)) }; },
 	async "task.get"({ id }) {
 		const task = this.task(id);
-		if (isLive(task.status) && task.worktree && existsSync(task.worktree)) this.db.update("tasks", task.id, { diff: await numstat(task.worktree, task.base_commit, "HEAD") });
+		if (isLive(task.status) && task.base_commit && existsSync(task.worktree)) this.db.update("tasks", task.id, { diff: await numstat(task.worktree, task.base_commit, "HEAD") });
 		return { task: this.taskView(this.task(id)) };
 	},
+	/** From the page of a task: straight to its agent. A finished one goes on as a new version, whose number comes back. */
 	"task.message"({ id, text: words, key }) {
-		const task = this.task(id), dedupe = key ? `user-${key}` : null;
-		need(isLive(task.status), `任务 #${id} 已经结束`);
-		if (dedupe && this.db.get("SELECT 1 FROM messages WHERE dedupe=?", dedupe)) return { ok: true };
-		this.tell(this.owner(task), "user", JSON.stringify({ words: text(words, "text"), full: say.userWords(task, words.trim()) }), { taskId: task.id, dedupe });
-		this.event("task", { taskId: task.id });
+		const task = this.task(id), body = text(words, "text");
+		this.once("task.message", key, () => this.wish(task, body));
+		return { task: this.newest(task).id };
+	},
+	"task.merge"({ id, report, key }) { this.once("task.merge", key, () => { this.sameReport(id, report); this.requestMerge(id); }); return { ok: true }; },
+	"task.sendBack"({ id, reason, report, key }) {
+		this.once("task.sendBack", key, () => {
+			this.sameReport(id, report);
+			const task = this.task(id), words = text(reason, "reason");
+			need(["awaiting_merge", "unconfirmed"].includes(task.status), `「${task.title}」现在是“${stateName(task.status)}”，不能退回`);
+			this.sendBack(task, words, words);
+			this.log(task.id, "user", words);
+		});
 		return { ok: true };
 	},
-	"task.merge"({ id, report }) { this.sameReport(id, report); return { task: this.taskView(this.requestMerge(id)) }; },
-	"task.sendBack"({ id, reason, report }) {
-		this.sameReport(id, report);
-		const task = this.task(id);
-		need(["awaiting_merge", "unconfirmed"].includes(task.status), `任务 #${id} 现在是“${stateName(task.status)}”，不能退回`);
-		this.db.tx(() => this.sendBack(task, text(reason, "reason")));
-		return { task: this.taskView(this.task(id)) };
-	},
-	"task.stop"({ id, all }) {
-		const tasks = all ? this.db.all("SELECT * FROM tasks") : [this.task(id)];
-		this.db.tx(() => { for (const task of tasks) this.stopTask(task); });
+	"task.stop"({ id, all, key }) { this.once("task.stop", key, () => { for (const task of all ? this.live() : [this.task(id)]) this.stopTask(task); }); return { ok: true }; },
+	/** Its session: `compact` sums it up, `new` starts another one with what is known so far. Both also work ahead for a finished task. */
+	"task.session"({ id, action, key }) {
+		if (!["compact", "new"].includes(action)) throw new RpcError(-32602, "action 要是 compact 或 new");
+		this.once("task.session", key, () => {
+			const task = this.newest(this.task(id)), old = this.partner(task);
+			if (action === "compact" || !isLive(task.status) || !old.started) {
+				this.setTask(task.id, { fresh: action === "new" ? 1 : 2 });
+				if (action === "compact") this.links.get(old.id)?.peer.notify("compact", {});
+				return;
+			}
+			const waits = this.db.all("SELECT * FROM outbox WHERE agent_id=? AND state='pending' ORDER BY id", old.id);
+			this.closeAgent(old);
+			const partner = this.agent(this.newPartner(task.id)), project = this.project(task.project);
+			this.log(task.id, "event", "新会话，带上了之前的摘要");
+			this.send(partner, say.dispatchText(task, { before: `${say.story({ task, decisions: this.decided(task), report: this.lastReport(task)?.payload })}\n用户补充过：${this.wishes(task).join("；")}\n做到一半换了新会话。先看目录里已经做了什么，不要重做。`, preferences: this.persona.memory(), memory: json(project?.memory, []) }), task.id);
+			for (const row of waits) { this.db.update("outbox", row.id, { state: "dropped" }); this.db.run("UPDATE routes SET outbox_id=? WHERE outbox_id=?", this.send(partner, row.text, task.id, row.words), row.id); }
+			if (["running", "queued"].includes(task.status)) this.move(task.id, "assign", { queued_at: Date.now() });
+			this.event("task", { taskId: task.id });
+			this.fillSlots();
+		});
 		return { ok: true };
 	},
-	/** Removes a finished task's ledger entries without touching files, worktrees or Git branches on disk. */
+	/** Removes a finished task and its earlier versions from the ledger, without touching files, worktrees or Git branches on disk. */
 	"task.delete"({ id }) {
-		const task = this.task(id);
+		const task = this.newest(this.task(id));
 		need(!isLive(task.status), "任务还没结束，先停下再删");
 		this.db.tx(() => {
-			for (const table of ["steps", "reports", "decisions", "outbox", "agents", "events"]) this.db.run(`DELETE FROM ${table} WHERE task_id=?`, task.id);
-			this.db.run("DELETE FROM messages WHERE task_id=? OR for_task=?", task.id, task.id);
-			this.db.run("DELETE FROM tasks WHERE id=?", task.id);
+			for (const { id: old } of this.chain(task)) {
+				for (const table of ["reports", "decisions", "outbox", "agents", "events", "says", "routes"]) this.db.run(`DELETE FROM ${table} WHERE task_id=?`, old);
+				this.db.run("DELETE FROM messages WHERE task_id=?", old);
+				this.db.run("DELETE FROM tasks WHERE id=?", old);
+			}
 			this.event("task", { deleted: task.id });
 		});
 		return { ok: true };
 	},
-	/** Reopens the partner's terminal with its own session, so the user can take over. */
+	/** Reopens the agent's terminal with its own session, so the user can take over. */
 	async "task.open"({ id }) {
 		let opened = false;
 		for (let i = 0; i < 250; i++) {
@@ -1221,15 +1453,15 @@ const PHONE = {
 		const parts = [];
 		for (const repo of this.lastReport(task)?.evidence.repos ?? []) if (repo.from) parts.push(await git(join(task.worktree, repo.path), "diff", "--no-color", "--no-ext-diff", `--src-prefix=a/${repo.path}/`, `--dst-prefix=b/${repo.path}/`, repo.from, repo.to).catch(() => ""));
 		parts.unshift(await git(need(this.project(task.project), `项目 ${task.project} 已经移除，看不了改动`).dir, "diff", "--no-color", "--no-ext-diff", `${task.base_commit}...${task.merged_commit ?? task.branch}`));
-		const diff = parts.filter(Boolean).join("\n");
-		const limit = 1024 * 1024;
+		const diff = parts.filter(Boolean).join("\n"), limit = 1024 * 1024;
 		return { diff: diff.length > limit ? diff.slice(0, limit) : `${diff}\n`, truncated: diff.length > limit };
 	},
-	"decision.list"({ status }) { return { decisions: this.db.all("SELECT * FROM decisions WHERE ? IS NULL OR status=? ORDER BY id", status ?? null, status ?? null).map((row) => this.decisionView(row)) }; },
-	"decision.answer"(params) { return { decision: this.decisionView(this.db.tx(() => this.answer(params))) }; },
-	"decision.overturn"(params) { return { decision: this.decisionView(this.db.tx(() => this.overturn(params))) }; },
-	"persona.list"() { return { files: this.persona.list() }; },
+	"decision.answer"({ key, ...params }) { this.once("decision.answer", key, () => this.answer(params)); return { decision: this.decisionView(this.db.get("SELECT * FROM decisions WHERE id=?", Number(params.id))) }; },
+	/** Another answer, while the agent is still at it. */
+	"decision.change"({ key, ...params }) { this.once("decision.change", key, () => this.changeAnswer(params)); return { decision: this.decisionView(this.db.get("SELECT * FROM decisions WHERE id=?", Number(params.id))) }; },
+	"persona.list"() { return { files: this.persona.list(), tone: this.persona.tone(), memory: this.persona.memory() }; },
 	"persona.save"(params) { return { file: this.persona.save(params) }; },
+	"persona.tone"({ name }) { this.persona.setTone(name); return { tone: this.persona.tone() }; },
 	"schedule.list"() { return { schedules: this.db.all("SELECT * FROM schedules ORDER BY id").map((row) => this.scheduleView(row)) }; },
 	"schedule.toggle"({ id, enabled }) {
 		const row = need(this.db.get("SELECT * FROM schedules WHERE id=?", Number(id)), `没有定时 ${id}`);
@@ -1269,92 +1501,89 @@ const PHONE = {
 	},
 };
 
-// What the tools in tools.mjs do. `agent` is who calls: see `tool()`.
+// What the tools in tools.mjs do. The second argument tells what the bot is at: see `tool()`.
 const TOOLS = {
 	project_list() {
-		const rows = this.db.all("SELECT * FROM projects ORDER BY name").map(projectView);
+		const rows = this.db.all("SELECT * FROM projects ORDER BY name");
 		return [
-			rows.length ? rows.map((row) => `- ${row.name}${row.aliases.length ? `（也叫 ${row.aliases.join("、")}）` : ""}：${row.dir}${row.check ? `，检查命令 ${row.check}` : ""}`).join("\n") : "还没有项目。请用户说要管哪些目录，再用 project_add 加进来。",
+			rows.length ? rows.map((row) => `- ${row.name}${JSON.parse(row.aliases).length ? `（也叫 ${JSON.parse(row.aliases).join("、")}）` : ""}：${row.dir}${row.check_cmd ? `，检查命令 ${row.check_cmd}` : ""}${JSON.parse(row.memory).length ? `，记住的事：${JSON.parse(row.memory).join("；")}` : ""}`).join("\n") : "还没有项目。请用户说要管哪些目录，再用 project_add 加进来。",
 			`新项目默认建在 ${usualPlace(rows.map((row) => row.dir))}。`,
 		].join("\n");
 	},
-	task_list(_args, agent) { return this.memory(agent); },
-	task_dispatch({ project: named, dir, name, title, goal, steps = [], readonly = false, review = false, model }, { spoke, tasks }) {
+	task_list({ task: id }) {
+		const tasks = id ? [this.task(id)] : this.live();
+		return tasks.map((task) => say.taskMemory(this.taskView(this.task(task.id)))).join("\n\n") || "现在没有进行中的任务。";
+	},
+	task_dispatch({ project: named, dir, name, title, goal, continues, readonly = false, review = false, model }, { spoke, tasks, said, message }) {
 		// A report must never start new work by itself, or one task could breed others without end.
 		need(spoke || !tasks.length, `现在在处理任务 #${tasks[0]}，不能派新任务。只有用户说了，或定时有变化时才能派`);
-		const project = named ? need(this.project(named) ?? this.db.all("SELECT * FROM projects").find((row) => JSON.parse(row.aliases).includes(named)), `没有项目“${named}”。先用 project_list 看有哪些项目`) : undefined;
+		const from = continues ? this.task(continues) : undefined;
+		need(!from || !isLive(from.status), `任务 #${continues} 还没结束，用 task_reply 把话转过去`);
+		const project = named || from?.project ? need(this.findProject(named || from.project), `没有项目“${named || from?.project}”。先用 project_list 看有哪些项目`) : undefined;
 		need(!project || !dir, "填了 project 就不能填 dir");
 		if (model && !/^[^/\s]+\/\S+$/.test(model)) throw refuse("model 要写成 provider/id");
 		const place = dir && expand(dir), files = join(this.home, "files"), owner = place && this.db.all("SELECT * FROM projects").find((row) => `${place}/`.startsWith(`${row.dir}/`));
 		need(!place || !`${place}/`.startsWith(`${this.home}/`) || place.startsWith(files + sep), "这个目录是 Bot 自己用的，换一个");
 		need(!owner, `${place} 在项目 ${owner?.name} 里，填 project`);
-		const now = Date.now(), big = steps.length > 0;
-		const id = this.db.insert("tasks", { title: text(title, "title"), goal: text(goal, "goal"), status: "queued", project: project?.name ?? "", readonly, big, review: review && !!project && !readonly, model, round_at: now, queued_at: now, created_at: now, updated_at: now });
-		const short = this.shortName(name ?? title, id);
-		this.db.update("tasks", id, project ? { branch: readonly ? null : `bot/${short}` } : { dir: place ?? join(files, short) });
-		mkdirSync(join(this.home, "tasks", String(id)), { recursive: true, mode: 0o700 });
-		steps.forEach((step, idx) => this.db.insert("steps", { task_id: id, idx, text: text(step, "steps") }));
-		const task = this.task(id);
-		if (big) this.startStep(task, 0);
-		else { this.newPartner(id, 0); this.activate(task, { text: say.dispatchText(task) }); }
-		return `已派出任务 #${id}「${task.title}」${project ? `，项目 ${project.name}` : ""}。${this.task(id).status === "queued" ? "现在满员，正在排队。" : ""}有结果会叫醒你，不用等。`;
+		// The same words never start the same thing twice.
+		const twin = message && this.db.get("SELECT tasks.* FROM routes JOIN tasks ON tasks.id=routes.task_id WHERE message=? AND made=1 AND title=?", message, text(title, "title"));
+		if (twin) return `这件已经派出去了：任务 #${twin.id}「${twin.title}」。`;
+		const task = this.create({ title: text(title, "title"), goal: text(goal, "goal"), project, dir: place, readonly, review, model, name, from, words: said || goal, message });
+		return `已派出任务 #${task.id}「${task.title}」${project ? `，项目 ${project.name}` : ""}。${task.status === "queued" ? `手上已经有 ${this.config.maxPartners} 件，它在排队。` : ""}有结果会叫醒你，不用等。`;
 	},
-	task_reply({ task: id, text: words }, agent) {
-		const task = this.owned(agent, id);
-		need(isLive(task.status), `任务 #${id} 已经${stateName(task.status)}`);
+	task_reply({ task: id, text: words }, { spoke, message }) {
+		const task = this.newest(this.task(id));
 		text(words, "text");
-		if (!agent.task_id && task.big) {
-			this.tell(task.id, "wake", say.forwarded(task, words), { taskId: task.id });
-			this.event("forwarded", { taskId: task.id, title: task.title });
-			return `已转给任务 #${id} 的对话。`;
+		if (!spoke) {
+			// Woken for a stuck task: the bot's own words, never the user's.
+			need(["unconfirmed", "running", "reviewing"].includes(task.status), `任务 #${id} 现在是“${stateName(task.status)}”，不能替用户说话`);
+			if (this.waitingReport(task)) this.giveBack(task, words); else this.sendBack(task, words);
+			return `已告诉任务 #${task.id}。`;
 		}
-		const waiting = this.waitingReport(task);
-		if (waiting?.kind === "ask") {
-			const { question, options = [], reason } = waiting.payload;
-			this.decide(task, { question, options: options.map((label, index) => ({ id: `option-${index + 1}`, label })), reason, answer: words, by_whom: "bot", status: "answered", answered_at: Date.now(), source: { reportId: waiting.id } });
-			this.activate(task, { text: say.answerText(words), fix: true });
-			return `已回答任务 #${id}。`;
-		}
-		if (waiting) { this.giveBack(task, words); return `汇报 #${waiting.id} 还没判断，已按退回处理。`; }
-		if (task.status === "running") { this.send(this.partner(task), `补充要求：${words}`, task.id); return `已告诉任务 #${id} 的伙伴。`; }
-		if (task.status === "queued") { this.send(this.partner(task), `补充要求：${words}`, task.id); return `任务 #${id} 还在排队，开始后伙伴会看到。`; }
-		need(task.status !== "awaiting_user", `任务 #${id} 在等用户选`);
-		this.sendBack(task, words);
-		return `已交给任务 #${id} 的伙伴继续改。`;
+		if (message && this.db.get("SELECT 1 FROM routes WHERE message=? AND task_id=?", message, task.id)) return `这句已经转给任务 #${task.id} 了，不用再转。`;
+		const asks = this.pending(task, "choice").length > 0, got = this.wish(task, words.trim(), { message });
+		if (got.id !== task.id) return `「${task.title}」接着做了，现在是任务 #${got.id}。${got.status === "queued" ? "它在排队。" : ""}`;
+		return asks ? `已转给「${task.title}」。它问用户的问题还在等用户点卡片，提醒他一句。` : `已转给「${task.title}」。`;
 	},
-	task_judge({ task: id, report: reportId, verdict, reason }, agent) {
-		const task = this.owned(agent, id), waiting = this.waitingReport(task);
-		need(waiting?.kind === "report" && waiting.id === Number(reportId), waiting ? `任务 #${id} 等着判断的是编号 ${waiting.id}，不是 ${reportId}` : `任务 #${id} 现在没有等着判断的汇报`);
+	ask_which({ tasks: ids }, { spoke, said, message }) {
+		need(spoke && said && message, "只有用户刚说了话才能问");
+		need(!this.db.get("SELECT 1 FROM routes WHERE message=?", message), "这句已经转出去了，不用再问");
+		need(!this.db.get("SELECT 1 FROM decisions WHERE json_extract(source,'$.type')='which' AND json_extract(source,'$.message')=?", message), "已经问过了，等他选");
+		this.askWhich(ids, { message, said });
+		return "卡片已经出现，等他点。选好后服务会直接转过去，不用你做什么，也不用再说一遍。";
+	},
+	task_judge({ task: id, report: reportId, verdict, reason }) {
+		const task = this.task(id), waiting = this.waitingReport(task);
+		need(waiting?.id === Number(reportId), waiting ? `任务 #${id} 等着判断的是编号 ${waiting.id}，不是 ${reportId}` : `任务 #${id} 现在没有等着判断的汇报`);
 		if (verdict === "pass") {
-			need(waiting.payload.status === "done", "伙伴没有做完，不能通过。用 return 说明还要做什么，或用 ask_user 问用户");
+			need(waiting.payload.status === "done", "没有做完，不能通过。用 return 说明还要做什么");
 			this.pass(task, waiting);
-			const now = this.task(id);
-			return now.status === "awaiting_merge" ? `任务 #${id} 通过，等用户合入。用一两句话告诉用户结果。` : now.status === "done" ? `任务 #${id} 已完成。把结果告诉用户。` : `任务 #${id} 这一步通过，已开始下一步。`;
+			return `「${task.title}」通过了，结果卡片已经给用户，不用再说。`;
 		}
 		this.giveBack(task, text(reason, "reason"));
-		return this.task(id).status === "awaiting_user" ? `任务 #${id} 退回次数用完了，已转给用户决定。` : `任务 #${id} 已退回。`;
+		return this.task(id).status === "awaiting_user" ? `「${task.title}」退回次数用完了，已转给用户决定。` : `「${task.title}」已退回。`;
 	},
-	ask_user({ task: id, question, options, recommended, reason }, agent) {
-		const task = this.owned(agent, id);
-		need(isLive(task.status), `任务 #${id} 已经${stateName(task.status)}`);
-		need(options.length >= 2, "至少给两个选项");
-		need(new Set(options.map((option) => option.id)).size === options.length, "选项的 id 不能重复");
-		need(options.some((option) => option.id === recommended), "recommended 要是其中一个选项的 id");
-		this.db.run("UPDATE reports SET state='handled' WHERE task_id=? AND state='waiting'", task.id);
-		this.move(task.id, "ask_user", { notice: null });
-		this.decide(task, { question: text(question, "question"), options, recommended, reason });
-		return `已发给用户，等他选。任务 #${id} 会在他选好后继续，不用等。`;
-	},
-	task_stop({ task: id, all }, agent) {
+	/** The model may guess which one; the service looks at the user's own words. Without a clear name the user picks. */
+	task_stop({ task: id, quote = "", all = false }, { spoke, said }) {
+		need(spoke, "只有用户说停才能停");
+		const live = this.live(), task = id ? this.newest(this.task(id)) : undefined, ask = () => { this.askStop(); return "没停任何一件：用户没说清是哪件。卡片已经出现，等他点，不用再问一遍。"; };
+		if (!live.length) return "现在没有在做的事，不用停。";
 		if (all) {
-			need(!agent.task_id, "任务对话只能停自己的任务");
-			for (const task of this.db.all("SELECT * FROM tasks")) this.stopTask(task);
-			return "所有任务都停下了，做过的改动都留着。";
+			if (!saysAll(said) && live.length > 1 || namesAny(said, live) && !(live.length === 1)) return ask();
+			for (const item of live) this.stopTask(item);
+			return "都停下了，改动都留着。";
 		}
-		this.stopTask(this.owned(agent, id));
-		return `任务 #${id} 已停下，做过的改动都留着。`;
+		if (task && !isLive(task.status)) return `「${task.title}」已经结束了，不用停。`;
+		const clear = task && (live.length === 1 ? !realName(said) || names(said, quote, task, live) : names(said, quote, task, live));
+		if (!clear) return ask();
+		this.stopTask(task);
+		return `「${task.title}」停下了，改动都留着。${live.length > 1 ? "别的照常做。" : ""}`;
 	},
-	remember({ text: words }) { this.persona.remember(text(words, "text")); return "记住了。"; },
+	remember({ text: words, project }, { spoke }) {
+		need(spoke, "只有用户说了才能记");
+		this.remember(text(words, "text"), project);
+		return "记下了，卡片会给用户看，不用再说一遍。";
+	},
 	schedule_set({ title, when, script, prompt, project = null }) {
 		parseWhen(when);
 		text(script, "script");

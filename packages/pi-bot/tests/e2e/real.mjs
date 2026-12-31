@@ -1,0 +1,139 @@
+// Real service, Herdr and Pi with scripted models: the worst mix of three tasks, and the service killed in the middle.
+import assert from "node:assert/strict";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { results, sleep, until, world } from "./fixture.mjs";
+
+const { show } = results(), names = ["甲件", "乙件", "丙件"], w = await world(), { shop, admin, docs } = w.repos;
+const hold = (name) => writeFileSync(join(w.home, `hold-${name}`), ""), go = (name) => rmSync(join(w.home, `hold-${name}`), { force: true });
+const state = async (title) => (await w.task(title))?.status, files = (dir) => w.git(dir, "ls-tree", "-r", "--name-only", "main").split("\n").sort();
+const card = async (title) => (await w.call("bot.overview")).cards.find((item) => item.title === title && !item.outcome);
+const quiet = async () => { await until("nothing is on its way", async () => !w.db("SELECT 1 FROM messages WHERE state IN ('pending','sent') UNION ALL SELECT 1 FROM outbox WHERE state='sent'").length && !(await w.call("bot.overview")).busy); };
+const merge = async (title) => { const item = await until(`${title} waits to be merged`, () => card(title)); await w.call("task.merge", { id: item.taskId, report: item.id, key: `m-${item.id}` }); await until(`${title} is merged`, async () => await state(title) === "merged"); };
+try {
+	await show("three-asks", async () => {
+		await w.say("派 甲件@shop：问一下再改；乙件@admin：问一下再改；丙件@docs：问一下再改", "first");
+		await w.say("派 甲件@shop：问一下再改；乙件@admin：问一下再改；丙件@docs：问一下再改", "first");
+		await until("three questions wait", async () => (await w.cards()).length === 3);
+		assert.equal((await w.call("bot.overview")).tasks.length, 3, "said twice, done once");
+		assert.deepEqual((await w.cards()).map((item) => item.question).sort(), names.map((name) => `${name}用哪种？`).sort());
+	});
+	await show("interjection", async () => {
+		await w.say("转 乙件：按钮放右边");
+		await until("the words are with the task", () => w.db("SELECT 1 FROM outbox WHERE words LIKE '%按钮放右边%'").length === 1);
+		await quiet();
+		assert.equal((await w.cards("乙件")).length, 1, "the question still waits");
+		// The connection is lost after the request arrived: the phone sends it again.
+		const [question] = await w.cards("丙件");
+		for (let i = 0; i < 2; i++) await w.call("decision.answer", { id: question.id, option: "option-2", key: "same" });
+		await w.answer("甲件", "甲件甲");
+		await w.answer("乙件", "乙件乙");
+		for (const name of names) await until(`${name} waits to be merged`, () => card(name));
+		assert.deepEqual([w.count("甲件", "决定了：甲件甲"), w.count("乙件", "决定了：乙件乙"), w.count("丙件", "决定了：丙件乙"), w.count("乙件", "按钮放右边")], [1, 1, 1, 1]);
+		for (const name of names) for (const other of names) if (other !== name) assert.equal(w.heard(name).filter((text) => text.includes(other) || name !== "乙件" && text.includes("按钮")).length, 0, `${name} never hears of ${other}`);
+	});
+	await show("three-done", async () => {
+		const own = Object.fromEntries(await Promise.all(names.map(async (name) => [name, (await w.task(name)).branch.replace("/", "-")])));
+		await w.say("合入");
+		await quiet();
+		for (const dir of [shop, admin, docs]) assert.deepEqual(files(dir), ["base.txt"]);
+		for (const name of ["丙件", "甲件", "乙件"]) await merge(name);
+		assert.deepEqual([shop, admin, docs].map(files), names.map((name) => ["base.txt", `out-${own[name]}.txt`]));
+		assert.match(w.git(admin, "show", `main:out-${own.乙件}.txt`), /按钮放右边/);
+	});
+	await show("no-tap-no-merge", async () => {
+		const heads = () => Object.values(w.remotes).map((dir) => w.git(dir, "rev-parse", "main")), before = heads();
+		await w.say("推送"); await w.say("推吧");
+		await quiet();
+		assert.deepEqual(heads(), before, "words push nothing");
+		const push = (await w.call("bot.overview")).decisions.filter((item) => item.kind === "push" && item.status === "pending");
+		assert.equal(push.length, 3);
+		await w.call("decision.answer", { id: push.find((item) => item.title === "甲件").id, option: "allow", key: "push" });
+		await until("shop is pushed", () => w.git(w.remotes.shop, "rev-parse", "main") === w.git(shop, "rev-parse", "main"));
+		assert.deepEqual(heads().slice(1), before.slice(1), "one tap, one repository");
+		await w.say("派 绕路@shop：绕过卡片");
+		const ask = await until("gh api is held", async () => (await w.call("bot.overview")).decisions.find((item) => item.title === "绕路" && item.kind === "confirm" && item.status === "pending"));
+		assert.match(ask.question, /gh api/);
+		await w.call("decision.answer", { id: ask.id, option: "deny" });
+		await until("it goes on", () => card("绕路"));
+	});
+	await show("shared-workspace", async () => {
+		hold("一号"); hold("二号");
+		await w.say("派 一号@docs：慢；二号@docs：慢");
+		await until("both have a terminal", async () => (await w.task("一号"))?.paneId && (await w.task("二号"))?.paneId);
+		const view = w.panes(), panes = [], tabs = [];
+		for (const name of ["一号", "二号"]) { const { paneId } = await w.task(name), pane = view.panes.find((item) => item.pane_id === paneId); panes.push(pane); tabs.push(view.tabs.find((tab) => tab.tab_id === pane.tab_id).label); }
+		assert.equal(panes[0].workspace_id, panes[1].workspace_id);
+		assert.deepEqual(tabs, ["一号", "二号"]);
+		assert.equal(view.workspaces.filter((item) => item.label === "docs").length, 1);
+		assert.equal(view.workspaces.find((item) => item.workspace_id === panes[0].workspace_id).label, "docs");
+	});
+	await show("stop-one", async () => {
+		hold("三号");
+		await w.say("派 三号@admin：慢");
+		await until("three work", async () => await state("三号") === "running");
+		await w.say("停一下");
+		const ask = await until("it asks which", async () => (await w.cards()).find((item) => item.type === "stop"));
+		assert.deepEqual(await Promise.all(["一号", "二号", "三号"].map(state)), ["running", "running", "running"]);
+		await w.call("decision.answer", { id: ask.id, option: `task-${(await w.task("二号")).id}`, key: "stop" });
+		assert.deepEqual(await Promise.all(["一号", "二号", "三号"].map(state)), ["running", "stopped", "running"]);
+		await w.say("停三号");
+		await until("the named one stops", async () => await state("三号") === "stopped");
+		assert.equal(await state("一号"), "running");
+		go("二号"); go("三号"); go("一号");
+		await until("the other one ends", () => card("一号"));
+		await sleep(500);
+		assert.equal(await state("二号"), "stopped", "and stays stopped");
+	});
+	await show("kill-while-working", async () => {
+		hold("四号");
+		await w.say("派 四号@shop：慢");
+		await until("it works", async () => (await w.task("四号"))?.steps.length === 3);
+		await w.kill();
+		go("四号"); // it finishes while nobody listens
+		await sleep(1500);
+		await w.start();
+		await until("the report is found", () => card("四号"));
+		assert.equal(w.count("四号", "任务 #"), 1, "it got its task once");
+		const { branch } = await w.task("四号");
+		assert.equal(w.git(shop, "rev-list", "--count", `main..${branch}`), "1", "and did it once");
+		assert.equal(w.db("SELECT 1 FROM reports WHERE shown_at IS NOT NULL AND task_id=(SELECT id FROM tasks WHERE title='四号')").length, 1);
+	});
+	await show("kill-while-card-waits", async () => {
+		await w.say("派 五号@admin：问一下；六号@：问一下；七号@docs：删旧的");
+		await until("three cards wait", async () => (await w.call("bot.overview")).decisions.filter((item) => item.status === "pending" && ["五号", "六号", "七号"].includes(item.title)).length === 3);
+		await w.kill();
+		await w.start();
+		const open = async () => (await w.call("bot.overview")).decisions.filter((item) => item.status === "pending" && ["五号", "六号", "七号"].includes(item.title));
+		assert.equal((await open()).length, 3, "each still waits, none is there twice");
+		await w.answer("六号", "六号乙");
+		await w.call("decision.answer", { id: (await open()).find((item) => item.kind === "confirm").id, option: "deny", key: "deny" });
+		await w.kill(); // right after the taps
+		await w.start();
+		await w.answer("五号", "五号甲");
+		for (const name of ["五号", "七号"]) await until(`${name} ends`, () => card(name));
+		await until("六号 ends", async () => await state("六号") === "done");
+		assert.deepEqual([w.count("五号", "决定了：五号甲"), w.count("六号", "决定了：六号乙"), w.count("五号", "六号"), w.count("六号", "五号")], [1, 1, 0, 0]);
+		assert.equal(w.db("SELECT 1 FROM decisions WHERE kind='confirm' AND task_id=(SELECT id FROM tasks WHERE title='七号')").length, 1);
+	});
+	await show("kill-while-bot-answers", async () => {
+		hold("bot");
+		await w.say("派 八号@shop：只做一次", "eight"); await w.say("在吗", "there");
+		await until("the bot thinks", async () => (await w.call("bot.overview")).busy);
+		await sleep(300);
+		await w.kill();
+		go("bot");
+		await w.start();
+		for (const [text, key] of [["派 八号@shop：只做一次", "eight"], ["在吗", "there"]]) await w.say(text, key);
+		await until("it is done", () => card("八号"));
+		await quiet();
+		assert.equal(w.db("SELECT 1 FROM tasks WHERE title='八号'").length, 1);
+		const { messages } = await w.call("chat.list"), count = (text) => messages.filter((item) => item.text === text).length;
+		assert.deepEqual([count("在吗"), count("听到了：在吗"), count("派 八号@shop：只做一次")], [1, 1, 1]);
+	});
+	assert.ok(existsSync(join(w.data, "ledger.db")));
+} catch (error) {
+	console.error(error);
+	console.error(w.log().slice(-4000));
+	process.exitCode = 1;
+} finally { await w.close(); }

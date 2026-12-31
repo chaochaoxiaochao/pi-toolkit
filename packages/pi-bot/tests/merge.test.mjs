@@ -47,7 +47,7 @@ for (const [outcome, code] of [["passes", 0], ["fails", 1]]) test(`stopping duri
 	assert.equal(w.status(id), "stopped");
 	assert.equal(w.main(), before);
 	assert.equal(w.messages(id), sent, "no partner gets new work");
-	assert.equal(w.service.db.get("SELECT COUNT(*) AS n FROM agents WHERE role='partner' AND state='open'").n, 0);
+	assert.equal(w.service.db.get("SELECT COUNT(*) AS n FROM agents WHERE state='open'").n, 0);
 });
 
 test("stopping right after asking for a merge does not revive a task with a conflict", async (t) => {
