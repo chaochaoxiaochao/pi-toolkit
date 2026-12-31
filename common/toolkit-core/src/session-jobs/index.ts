@@ -29,6 +29,7 @@ export {
 } from "./cache-refresh.ts";
 export {
 	bindSessionJobRuntime,
+	hasActiveSessionJobs,
 	CACHE_REFRESH_ENTRY_TYPE,
 	SESSION_JOB_BROKER_SYMBOL,
 	SESSION_JOBS_PROTOCOL_VERSION,

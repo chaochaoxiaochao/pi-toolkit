@@ -1,5 +1,6 @@
 import { CONFIG_DIR_NAME, getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
+import { hasActiveSessionJobs } from "@maxiaochao/pi-toolkit-core/session-jobs";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,6 +17,7 @@ const HISTORY_TAIL_CHARS = 16_000;
 const STATE_ENTRY = "goal-state";
 const VERDICT_ENTRY = "goal-verdict";
 const STATUS_KEY = "goal";
+const LOG_WIDGET_KEY = "goal-log";
 const COMPLETE_MESSAGE = "goal-complete";
 export const MAX_CHECK_FIXES = 2;
 const RESUME_HINT = "After fixing the cause, run /goal resume to keep the original Git baseline.";
@@ -82,6 +84,8 @@ export const logPaths = (ctx: ExtensionContext, name: string) => {
 	const dir = join(tmpdir(), "pi-goal", ctx.sessionManager.getSessionId(), name);
 	return { check: join(dir, "check.log"), review: join(dir, "review.log") };
 };
+
+const shellQuote = (path: string) => (/^[A-Za-z0-9_./:-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`);
 
 interface GoalConfig {
 	judgeModel?: string;
@@ -182,9 +186,10 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 	const debugHint = () => workspace
 		? `\nDisposable debug copy: ${workspace}\nUse the newest debug copy to import helpers and run single check steps, never the locked originals. Leave the full check to Pi. Set GOAL_DIR to that path for your own commands. Pi checks a separate fresh copy. Keep your work outside both copies.`
 		: "";
-	let pending: string | undefined;
-	// The settle-time check and review run outside the chat, so the footer is the only sign they are running.
-	let phase: { label: string; since: number } | undefined;
+	let pending: { label: string; log?: string } | undefined;
+	// The settle-time check and review run outside the chat, so the footer and log widget are the only sign they are running.
+	let phase: { label: string; since: number; log?: string } | undefined;
+	let shownLogWidget: string | undefined;
 	let cwd = process.cwd();
 
 	const elapsed = (since: number) => {
@@ -194,13 +199,19 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 
 	const showStatus = (ctx: ExtensionContext) => {
 		if (!ctx.hasUI) return;
-		const text = pending ? `🎯 ${pending}`
+		const text = pending ? `🎯 ${pending.label}`
 			: state?.status === "active" && phase ? `🎯 ${state.name} · ${phase.label} ${elapsed(phase.since)} · failures ${state.failures}/${state.maxFailures}`
 			: state?.status === "active" ? `🎯 ${state.name} · failures ${state.failures}/${state.maxFailures}`
 			: state?.status === "blocked" ? `🎯 ${state.name} blocked · /goal resume`
 			: state?.status === "complete" && !state.dismissed ? ctx.ui.theme.fg("success", `✅ ${state.name} complete`)
 			: undefined;
 		ctx.ui.setStatus(STATUS_KEY, text);
+		const log = phase?.log ?? pending?.log;
+		const widget = log ? `tail -f ${shellQuote(log)}` : undefined;
+		if (widget !== shownLogWidget) {
+			shownLogWidget = widget;
+			ctx.ui.setWidget?.(LOG_WIDGET_KEY, widget ? [ctx.ui.theme.fg("dim", widget)] : undefined, { placement: "belowEditor" });
+		}
 	};
 
 	const save = (ctx: ExtensionContext, next: GoalState) => {
@@ -268,8 +279,8 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 
 	const runCheck = (ctx: ExtensionContext, goal: GoalState) => spawnCheck(goal.check, ctx.cwd, logPaths(ctx, goal.name).check, ctx.signal, checkSource(goal));
 
-	const during = async <T>(ctx: ExtensionContext, label: string, work: () => Promise<T>): Promise<T> => {
-		phase = { label, since: Date.now() };
+	const during = async <T>(ctx: ExtensionContext, label: string, work: () => Promise<T>, log?: string): Promise<T> => {
+		phase = { label, since: Date.now(), log };
 		showStatus(ctx);
 		const timer = setInterval(() => showStatus(ctx), 1000);
 		timer.unref?.();
@@ -349,8 +360,9 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 
 	const reviewCheck = async (ctx: ExtensionContext, goal: GoalState, result: CheckResult) => {
 		const before = state;
-		if (result.status === "timed_out") ctx.ui.notify(`Check timed_out (exit 124). Independent evaluator log: ${logPaths(ctx, goal.name).review}`, "warning");
-		const verdict = await during(ctx, result.status === "timed_out" ? "reviewing (check timed_out)" : "reviewing", () => runJudge(ctx, goal, result));
+		const reviewLog = logPaths(ctx, goal.name).review;
+		if (result.status === "timed_out") ctx.ui.notify(`Check timed_out (exit 124). Independent evaluator log: ${reviewLog}`, "warning");
+		const verdict = await during(ctx, result.status === "timed_out" ? "reviewing (check timed_out)" : "reviewing", () => runJudge(ctx, goal, result), reviewLog);
 		if (state !== before || ctx.signal?.aborted || verdict.kind === "aborted") return;
 		const reviewed = { ...goal, lastCheck: result.status };
 		if (verdict.kind === "fixed") {
@@ -372,7 +384,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 	};
 
 	const describe = (ctx: ExtensionContext): string => {
-		if (pending) return `Goal ${pending}`;
+		if (pending) return `Goal ${pending.label}`;
 		if (!state) return "No goal in this session. Run /goal <task> to set one up.";
 		const lines = [`Goal ${state.name}: ${state.status}`, `check: ${state.check}`, `repos: ${Object.keys(state.bases).join(", ")}`];
 		if (state.lastCheck) lines.push(`last check: ${state.lastCheck}`);
@@ -412,7 +424,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 			ctx.ui.notify(`Starting ${name}: checking whether the goal is already met. Output: ${logs.check}`, "info");
 			// Only a timeout needs diagnosis before the worker starts. Recheck a corrected probe.
 			while (true) {
-				pending = `${name} · initial check: ${goal.check}`;
+				pending = { label: `${name} · initial check: ${goal.check}`, log: logs.check };
 				showStatus(ctx);
 				const result = await runCheck(ctx, next);
 				if (result.status === "aborted" || ctx.signal?.aborted) return;
@@ -424,7 +436,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 				}
 				next.lastCheck = result.status;
 				if (result.status !== "timed_out") break;
-				pending = `${name} · initial check timed_out · reviewing`;
+				pending = { label: `${name} · initial check timed_out · reviewing`, log: logs.review };
 				showStatus(ctx);
 				const review = await reviewCheck(ctx, next, result);
 				if (!review) return;
@@ -481,7 +493,13 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 
 	pi.on("session_start", async (_event, ctx) => restore(ctx));
 	pi.on("session_tree", async (_event, ctx) => restore(ctx));
-	pi.on("session_shutdown", discardWorkspace);
+	pi.on("session_shutdown", (_event, ctx) => {
+		discardWorkspace();
+		if (shownLogWidget !== undefined) {
+			shownLogWidget = undefined;
+			if (ctx?.hasUI) ctx.ui.setWidget?.(LOG_WIDGET_KEY, undefined, { placement: "belowEditor" });
+		}
+	});
 	pi.on("agent_settled", () => { reportingBlock = false; });
 	pi.on("before_agent_start", (event, ctx) => {
 		if (state?.status === "complete" && state.unannounced) {
@@ -519,6 +537,8 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 			return;
 		}
 		if (event.outcome === "aborted") return;
+		// Defer the acceptance check while another extension continues the run or background jobs are active.
+		if (event.continue || hasActiveSessionJobs(ctx.sessionManager)) return;
 		const sendBack = (content: string) => ({
 			entries: [...event.entries, { type: "custom_message" as const, customType: "goal-check", content, display: true }],
 			continue: true,
@@ -529,7 +549,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 
 		let result: CheckResult;
 		try {
-			result = await during(ctx, "running check", () => runCheck(ctx, goal));
+			result = await during(ctx, "running check", () => runCheck(ctx, goal), logPaths(ctx, goal.name).check);
 		} catch (error) {
 			if (state !== goal || ctx.signal?.aborted) return;
 			reportingBlock = true;
@@ -617,7 +637,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 			try {
 				const command = parseCommand(args);
 				if (command.kind === "status") return ctx.ui.notify(describe(ctx), "info");
-				if (pending) return ctx.ui.notify(`Goal ${pending}. Please wait; no need to repeat the command.`, "info");
+				if (pending) return ctx.ui.notify(`Goal ${pending.label}. Please wait; no need to repeat the command.`, "info");
 				if (command.kind === "stop") {
 					if (state?.status !== "active" && state?.status !== "blocked") throw new Error("no active or blocked goal to stop");
 					save(ctx, { ...state, status: "stopped", reason: "stopped by the user" });
@@ -626,7 +646,7 @@ export default function (pi: ExtensionAPI, review = evaluate) {
 				if (command.kind === "start" || command.kind === "resume") {
 					const same = command.kind === "start" && state?.name === command.name;
 					if (same && state?.status === "active") return ctx.ui.notify(`goal ${state.name} is active. To continue after an interruption, run /goal resume.`, "info");
-					pending = `${command.kind === "start" ? command.name : state?.name ?? ""} · waiting for Pi`;
+					pending = { label: `${command.kind === "start" ? command.name : state?.name ?? ""} · waiting for Pi` };
 					showStatus(ctx);
 					try {
 						await ctx.waitForIdle();

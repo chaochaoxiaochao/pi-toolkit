@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
+import { bindSessionJobRuntime } from "@maxiaochao/pi-toolkit-core/session-jobs";
 import registerGoal, { parseCommand } from "../extensions/goal.ts";
 import { runCheck } from "../src/check-runner.ts";
 
@@ -58,9 +59,11 @@ const messages = [];
 const branch = [];
 const notifications = [];
 const statuses = new Map();
+const widgets = new Map();
 const renderers = new Map();
 const plainTheme = { fg: (_color, text) => text, bold: (text) => text };
 const seenStatuses = [];
+const seenWidgets = [];
 const pi = {
 	on(name, handler) { handlers.set(name, handler); },
 	registerCommand(name, definition) { commands.set(name, definition); },
@@ -91,6 +94,13 @@ const ctx = {
 		setStatus(key, value) {
 			if (value === undefined) statuses.delete(key); else statuses.set(key, value);
 			if (value?.includes("running check") && !seenStatuses.includes(value)) seenStatuses.push(value);
+		},
+		setWidget(key, value, options) {
+			if (value === undefined) widgets.delete(key);
+			else {
+				widgets.set(key, { value, options });
+				if (key === "goal-log") seenWidgets.push({ value, options });
+			}
 		},
 	},
 	sessionManager: { getBranch: () => branch, getSessionId: () => `goal-test-${process.pid}` },
@@ -124,7 +134,7 @@ registerGoal(pi, async (ctx, name, prompt, passed, thinking, fixable, log) => {
 });
 const goal = commands.get("goal");
 const run = (args) => goal.handler(args, ctx);
-const settle = (entries = [{ type: "custom_message", customType: "other", content: "keep me", display: false }], outcome = "completed") => handlers.get("agent_before_settle")({ entries, outcome }, ctx);
+const settle = (entries = [{ type: "custom_message", customType: "other", content: "keep me", display: false }], outcome = "completed", extra = {}) => handlers.get("agent_before_settle")({ entries, outcome, ...extra }, ctx);
 const toolCall = (toolName, input) => handlers.get("tool_call")({ toolName, input }, ctx);
 
 try {
@@ -229,11 +239,16 @@ try {
 	assert.equal(branch.length, 0, "a goal whose check already passes never starts");
 
 	markUndone();
+	seenWidgets.length = 0;
 	const startRun = run("start demo");
 	await run("start demo");
 	assert.match(lastNotice().message, /no need to repeat/);
 	await startRun;
 	assert.match(lastNotice().message, /Goal demo started/);
+	assert.equal(seenWidgets.length, 1, "the initial check shows the tail widget while running");
+	assert.equal(seenWidgets[0].options?.placement, "belowEditor");
+	assert.match(seenWidgets[0].value[0], /^tail -f .*check\.log$/);
+	assert.equal(widgets.has("goal-log"), false, "the tail widget clears once the initial check ends");
 	assert.equal(notifications.some(({ message }) => message.includes("must fail before")), false);
 	assert.equal(branch.at(-1).data.status, "active");
 	assert.deepEqual(Object.keys(branch.at(-1).data.locked), [goalFile, acceptance]);
@@ -277,9 +292,16 @@ try {
 	assert.equal(await toolCall("write", { path: "src/done.ts", content: "x" }), undefined, "other files stay writable");
 
 	seenStatuses.length = 0;
+	seenWidgets.length = 0;
 	const first = await settle();
 	assert.match(seenStatuses[0], /^🎯 demo · running check 0:0\d · failures 0\/3$/, "the footer shows the check while it runs");
 	assert.match(seenStatuses.at(-1), /^🎯 demo · reviewing 0:0\d · failures 0\/3$/, "the footer shows the review while it runs");
+	assert.equal(seenWidgets.length, 2, "the tail widget updates for check and review");
+	assert.equal(seenWidgets[0].options?.placement, "belowEditor");
+	assert.match(seenWidgets[0].value[0], /^tail -f .*check\.log$/);
+	assert.equal(seenWidgets[1].options?.placement, "belowEditor");
+	assert.match(seenWidgets[1].value[0], /^tail -f .*review\.log$/);
+	assert.equal(widgets.has("goal-log"), false, "the tail widget clears after the round ends");
 	assert.equal(reviews.at(-1).passed, false, "failed checks are reviewed too");
 	assert.equal(reviews.at(-1).thinking, undefined, "without a configured level the reviewer uses the Pi default");
 	assert.match(reviews.at(-1).prompt, /Exit: 1[\s\S]*done\.txt is missing/);
@@ -343,13 +365,56 @@ try {
 	assert.equal(await settle(undefined, "aborted"), undefined, "Escape skips the check");
 	assert.equal(branch.at(-1).data.failures, 1);
 
+	const reviewsBeforeDefer = reviews.length;
+	assert.equal(await settle(undefined, "completed", { continue: true }), undefined, "an earlier extension continuation defers the check");
+	assert.equal(reviews.length, reviewsBeforeDefer);
+	assert.equal(branch.at(-1).data.failures, 1);
+
+	const bgHandlers = new Map();
+	const bgApi = {
+		on(name, handler) {
+			const list = bgHandlers.get(name) ?? [];
+			list.push(handler);
+			bgHandlers.set(name, list);
+			return () => {};
+		},
+		sendMessage() {},
+	};
+	const bgJobs = bindSessionJobRuntime(bgApi);
+	const bgCtx = { cwd: ctx.cwd, isIdle: () => true, sessionManager: ctx.sessionManager, ui: ctx.ui };
+	for (const handler of bgHandlers.get("session_start") ?? []) await handler({}, bgCtx);
+	let finishBgJob;
+	const runningBg = bgJobs.requireRuntime().start({
+		kind: "shell",
+		label: "simulator run",
+		run: () => new Promise((resolve) => { finishBgJob = () => resolve({ status: "completed" }); }),
+		completion: (job) => ({
+			id: job.id,
+			group: "background-task",
+			payload: job,
+			render: () => ({ customType: "background-task-finished", content: "done", display: true, details: {} }),
+		}),
+	});
+	assert.equal(await settle(), undefined, "running background jobs defer the goal check");
+	assert.equal(reviews.length, reviewsBeforeDefer);
+	assert.equal(branch.at(-1).data.failures, 1);
+	finishBgJob();
+	await runningBg.settled;
+	assert.equal(await settle(), undefined, "a pending background completion delivery still defers the goal check");
+	assert.equal(reviews.length, reviewsBeforeDefer);
+	bgJobs.requireRuntime().consume(runningBg.id);
+	for (const handler of bgHandlers.get("session_shutdown") ?? []) await handler({}, bgCtx);
+
 	markDone();
+	seenWidgets.length = 0;
 	const completed = await settle();
 	assertComplete(completed, "demo");
 	assert.equal(completed.entries[0].content, "keep me", "earlier entries are kept");
 	assert.equal(branch.at(-1).data.status, "complete");
 	assert.match(lastNotice().message, /Goal demo is complete/);
 	assert.equal(statuses.get("goal"), "✅ demo complete", "the footer keeps showing the finished goal");
+	assert.equal(seenWidgets.length, 2, "completion round showed check and review tail widgets");
+	assert.equal(widgets.has("goal-log"), false, "the tail widget clears after completion while the footer status stays");
 	await run("resume");
 	assert.match(lastNotice().message, /no active, blocked or stopped goal to resume/);
 	assert.equal(instructions(), undefined, "the worker already saw the completion entry");

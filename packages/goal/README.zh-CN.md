@@ -35,7 +35,7 @@ pi update npm:@maxiaochao/pi-goal
 
 在 Git 仓库输入 `/goal 给问候命令补充使用说明`。启动前确认五个问题的答案，并审查验收命令。
 
-独立评审退回任务时，`[goal-check]` 会附上 `review.log` 路径。用 `/goal status` 查看两份日志和调试副本的位置。标准检查每次都使用独立的新副本，评审直接修正原始文件。
+独立评审退回任务时，`[goal-check]` 会附上 `review.log` 路径。检查或评审运行期间，输入框下方会直接显示当前日志的 `tail -f` 命令，结束后自动清除。用 `/goal status` 查看两份日志和调试副本的位置。标准检查每次都使用独立的新副本，评审直接修正原始文件。
 
 运行中要改目标或检查脚本，先 `/goal stop`，改完再 `/goal resume`，原来的 Git 基准会保留。
 
@@ -61,7 +61,7 @@ flowchart TD
 ```
 
 1. **工作 Agent：** 主 Pi 会话收到目标和评分标准，负责修改项目。工作 Agent 不能改动锁定的验收文件，也不能把目标标记为完成。
-2. **即将空闲：** Goal 监听 `agent_before_settle`。Pi 即将停止自动工作时触发此事件，扩展还可以要求继续一轮。最终的 `agent_settled` 只通知 Pi 已结束，不驱动检查循环。工作 Agent 被中止或模型调用报错时，本轮不跑检查。
+2. **即将空闲：** Goal 监听 `agent_before_settle`。Pi 即将停止自动工作时触发此事件，扩展还可以要求继续一轮。最终的 `agent_settled` 只通知 Pi 已结束，不驱动检查循环。工作 Agent 被中止、模型调用报错，或当前会话仍有运行中的后台任务 / 待投递完成通知时，本轮不跑检查。
 3. **验收检查：** 扩展直接运行 `goal.md` 的 `check` 命令，用当前项目内容做验收，不由任何 Agent 代跑。目录式 goal 的 `GOAL_DIR` 指向锁定目录的一份新副本，与工作 Agent 的调试副本分开。退出码 `0` 表示通过，`124` 表示超时。
 4. **评审 Agent：** 独立的 Pi 会话用 `judge_model` 查看评分标准、检查结果（即使失败）、Git 差异和近期工作记录。它用 `goal_verdict` 提交有证据的结论，不能运行 shell 命令。
 5. **处理结论：** 检查通过且评审给出 `complete` 才算完成。若为 `continue`，且未达到 `max_failures`，扩展把 `[goal-check]` 反馈交回同一个工作 Agent，并向 Pi 返回 `continue: true`。若为 `fix_verify`，评审只修正检查文件，不改 `goal.md`，下一轮用修正后的检查，不计一次工作失败。评审给出 `blocked` 或达到失败上限时，暂停等你处理。

@@ -66,11 +66,15 @@ export interface SessionJobBindingOptions {
 	cacheRefresh?: CacheRefreshPi;
 }
 
+function hasRunningBackgroundJobs(active: ActiveSession): boolean {
+	return active.runtime.list().some((job) => job.status === "running" && job.accepted && !job.foreground);
+}
+
 function createCacheRefresh(active: ActiveSession, pi: CacheRefreshPi, clock: SessionJobBindingOptions["clock"]): CacheRefresh {
 	return new CacheRefresh({
 		pi,
 		context: () => active.context,
-		hasBackgroundWork: () => active.runtime.list().some((job) => job.status === "running" && job.accepted && !job.foreground),
+		hasBackgroundWork: () => hasRunningBackgroundJobs(active),
 		record: (entry) => active.appendEntry?.(CACHE_REFRESH_ENTRY_TYPE, entry),
 		...(clock ? { clock: {
 			now: () => clock.now?.() ?? Date.now(),
@@ -185,6 +189,18 @@ function boundaryResult(message: CompletionMessage | undefined, entries: unknown
 		entries: [...entries, { type: "custom_message", ...message }],
 		continue: true,
 	};
+}
+
+export function hasActiveSessionJobs(sessionManager: SessionManager): boolean {
+	const root = globalThis as typeof globalThis & { [SESSION_JOB_BROKER_SYMBOL]?: GlobalBroker };
+	const broker = root[SESSION_JOB_BROKER_SYMBOL];
+	if (!broker) return false;
+	if (broker.protocolVersion !== SESSION_JOBS_PROTOCOL_VERSION) {
+		throw new Error(`Session Job Runtime protocol mismatch: loaded v${broker.protocolVersion}, requested v${SESSION_JOBS_PROTOCOL_VERSION}`);
+	}
+	const active = broker.sessions.get(sessionManager);
+	if (!active || active.sessionId !== sessionManager.getSessionId()) return false;
+	return active.delivery.hasPending() || hasRunningBackgroundJobs(active);
 }
 
 export function bindSessionJobRuntime(api: SessionJobExtensionAPI, options: SessionJobBindingOptions = {}): SessionJobBinding {

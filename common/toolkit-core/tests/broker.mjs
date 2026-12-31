@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
 	bindSessionJobRuntime,
+	hasActiveSessionJobs,
 	SESSION_JOB_BROKER_SYMBOL,
 } from "../src/session-jobs/index.ts";
 
@@ -37,9 +38,32 @@ const secondApi = new FakeApi();
 const first = bindSessionJobRuntime(firstApi);
 const second = bindSessionJobRuntime(secondApi);
 const sharedContext = context("same");
+assert.equal(hasActiveSessionJobs(sharedContext.sessionManager), false, "no broker means no active session jobs");
 await firstApi.emit("session_start", {}, sharedContext);
 await secondApi.emit("session_start", {}, sharedContext);
 assert.equal(first.runtime(), second.runtime(), "separately bound extensions must share the active runtime");
+assert.equal(hasActiveSessionJobs(sharedContext.sessionManager), false, "idle runtime has no active session jobs");
+assert.equal(hasActiveSessionJobs({ getSessionId: () => "same" }), false, "a different sessionManager instance is not active");
+let finishBg;
+const bg = first.requireRuntime().start({
+	kind: "shell",
+	label: "background work",
+	run: () => new Promise((resolve) => { finishBg = () => resolve({ status: "completed" }); }),
+});
+assert.equal(hasActiveSessionJobs(sharedContext.sessionManager), true, "a running background job counts as active");
+finishBg();
+await bg.settled;
+assert.equal(hasActiveSessionJobs(sharedContext.sessionManager), false, "a finished job without pending delivery is no longer active");
+let finishFg;
+const fg = first.requireRuntime().start({
+	kind: "shell",
+	label: "foreground work",
+	foreground: true,
+	run: () => new Promise((resolve) => { finishFg = () => resolve({ status: "completed" }); }),
+});
+assert.equal(hasActiveSessionJobs(sharedContext.sessionManager), false, "a foreground job does not count as background work");
+finishFg();
+await fg.settled;
 const previous = first.requireRuntime();
 await firstApi.emit("session_shutdown", {}, sharedContext);
 assert.equal(first.runtime(), undefined, "shutdown must invalidate the binding that deactivated the session");
@@ -67,9 +91,11 @@ boundarySecond.enqueueDelivery({ id: "two", group: "same", payload: "y".repeat(1
 const boundaryResults = await duplicateApi.emit("turn_end", { outcome: "completed", entries: [] }, duplicateContext);
 assert.equal(boundaryResults.filter(Boolean).length, 1, "one Pi boundary must drain the shared delivery inbox once");
 assert.equal(boundaryFirst.hasPendingDeliveries(), true, "the byte cap must leave the second completion pending");
+assert.equal(hasActiveSessionJobs(duplicateContext.sessionManager), true, "a pending delivery counts as active session work");
 await duplicateApi.emit("session_shutdown", {}, duplicateContext);
 
 root[SESSION_JOB_BROKER_SYMBOL] = { protocolVersion: 99, generation: 0 };
 assert.throws(() => bindSessionJobRuntime(new FakeApi()), /protocol mismatch/);
+assert.throws(() => hasActiveSessionJobs(duplicateContext.sessionManager), /protocol mismatch/);
 delete root[SESSION_JOB_BROKER_SYMBOL];
 console.log("PASS session job broker");

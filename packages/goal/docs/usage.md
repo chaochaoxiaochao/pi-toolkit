@@ -17,7 +17,7 @@ These two commands are enough for the supplied files. To design a different goal
 
 1. **Interview.** `/goal <task>` sends the model a fixed script (`prompts/interview.md`). It reads the code, then asks exactly five questions in one round, each with a recommended answer: objective (with a time target), what done means (shown as acceptance items and a check command), off-limits, whether publishing is allowed, and what the report contains. It drafts the acceptance test and the goal file, and shows that the check fails now. It does not start the work.
 2. **Start.** `/goal start <name>` validates the file, runs the check once and refuses to start if it already passes, then sends the goal to the model.
-3. **Loop.** Each time the model stops (`agent_before_settle`), the extension runs the check. An independent evaluator reviews both passing and failing checks; it can read the workspace and correct only the goal's check files. Completion requires both the check and the judge to pass. From the second review on, the evaluator also sees the earlier verdicts of the run. The worker runs only focused tests and leaves the full check to Pi. The worker gets the failure reason, including the check output or rejected rubric items. After three consecutive failures by default the goal is **blocked**. Fix the cause and run `/goal resume`.
+3. **Loop.** Each time the model stops (`agent_before_settle`) with no active background jobs or pending completions, the extension runs the check. An independent evaluator reviews both passing and failing checks; it can read the workspace and correct only the goal's check files. Completion requires both the check and the judge to pass. From the second review on, the evaluator also sees the earlier verdicts of the run. The worker runs only focused tests and leaves the full check to Pi. The worker gets the failure reason, including the check output or rejected rubric items. After three consecutive failures by default the goal is **blocked**. Fix the cause and run `/goal resume`.
 
 It runs in the foreground by default. For a background run, start Pi in another terminal or Herdr pane with the command as its first message: `pi "/goal start <name>"`. In print mode (`-p`) the command waits until the goal settles.
 
@@ -27,7 +27,7 @@ It runs in the foreground by default. For a background run, start Pi in another 
 
 **Timeouts.** `/goal status` shows `last check: timed_out` after the script exits 124. This is a check result, not a verdict. The evaluator can send an implementation stall back to the worker, correct a faulty check or justify a longer wait, or block if the cause is unclear. A performance requirement still applies. Without a script deadline a hung command may wait indefinitely; inspect `check.log` and interrupt if necessary.
 
-**Watching a round.** The check and the evaluator run outside the chat; the footer shows which one is running and for how long. Both stream to logs, which `/goal start`, `/goal resume` and `/goal status` print:
+**Watching a round.** The check and the evaluator run outside the chat; the footer shows which one is running and for how long, and a `tail -f` line for the active log appears below the editor while it runs (and clears once finished). Both stream to logs, which `/goal start`, `/goal resume` and `/goal status` also print:
 
 ```bash
 tail -f /tmp/pi-goal/<session-id>/<name>/check.log /tmp/pi-goal/<session-id>/<name>/review.log
