@@ -57,7 +57,7 @@ Pi Bot's mobile UI lives in **[Heeler for Android (Bot)](https://github.com/chao
 
 - “Make a pelican riding a bicycle in HTML” is done right away. Tap the file to open it in Heeler's isolated in-app preview.
 - “Manage ~/code/shop” puts a project on the bot's list. It never searches your computer. Then say “the coupon total in shop is wrong, take a look”.
-- Say several unrelated things in one sentence. Each becomes a task with an agent of its own. The line above your words shows where they went; tap **改** to move them.
+- Say several unrelated things in one sentence. Each becomes a task with an agent of its own. The line below your words shows where they went; tap **改** to move them.
 - An agent asks you directly on a card, with the reason and what each choice leads to. Merging into your local `main` and pushing need one tap each; typing “merge it” does nothing.
 - “Make the background darker” goes on with the same task, also after it was finished. “Stop” without a name stops nothing and asks which one.
 - “From now on, keep it short” is remembered for everything; “from now on, round buttons in Heeler” only for that project.
