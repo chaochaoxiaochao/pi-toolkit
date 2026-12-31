@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Read-only verification of one root-tag release, including any coordinated children.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -83,7 +83,7 @@ export async function checkRelease({ tag, timeout = 600, interval = 10, cwd = ro
       let metadata;
       await wait(spec, () => {
         try {
-          metadata = json("npm", ["view", spec, "--json", "--registry", registry]);
+          metadata = json("npm", ["view", spec, "--json", "--prefer-online", "--registry", registry]);
         } catch (error) {
           // Only publication propagation is retryable. Auth/network/JSON failures are not a pass.
           if (isMissingNpmVersion(error)) return false;
@@ -108,7 +108,7 @@ export async function checkRelease({ tag, timeout = 600, interval = 10, cwd = ro
         ? json("node", [packHelper, source, "--json", "--pack-destination", destination], { cwd: snapshot })[0]
         : json("npm", ["pack", source, "--ignore-scripts", "--json", "--registry", registry, "--pack-destination", destination], { cwd: snapshot })[0];
       const packPublished = (source, destination) => json("npm", [
-        "pack", source, "--ignore-scripts", "--json", "--registry", registry, "--pack-destination", destination,
+        "pack", source, "--ignore-scripts", "--json", "--prefer-online", "--registry", registry, "--pack-destination", destination,
       ], { cwd: snapshot })[0];
       const expected = packSource(resolve(snapshot, target.path), expectedDir);
       let published;
@@ -124,11 +124,23 @@ export async function checkRelease({ tag, timeout = 600, interval = 10, cwd = ro
       if (published.integrity !== metadata.dist.integrity) throw new Error(`npm integrity changed for ${spec}`);
       const files = (pack) => pack.files.map(({ path, mode }) => ({ path, mode })).sort((a, b) => a.path.localeCompare(b.path));
       if (JSON.stringify(files(expected)) !== JSON.stringify(files(published))) throw new Error(`tarball file list or modes differ for ${spec}`);
+      // Extract once per archive, never overlay the source or the other package.
+      const unpack = (dir, pack) => {
+        const dest = mkdtempSync(join(dir, "unpacked-"));
+        run("tar", ["-xf", join(dir, pack.filename), "--no-same-owner", "--no-same-permissions", "-C", dest]);
+        const base = join(realpathSync(dest), "package");
+        return (path) => {
+          const file = join(base, path);
+          if (path.split("/").includes("..") || realpathSync(file) !== file || !statSync(file).isFile()) {
+            throw new Error(`invalid tarball member for ${spec}: ${path}`);
+          }
+          return readFileSync(file);
+        };
+      };
+      const before = unpack(expectedDir, expected);
+      const after = unpack(publishedDir, published);
       for (const { path } of expected.files) {
-        const member = `package/${path}`;
-        const before = run("tar", ["-xOf", join(expectedDir, expected.filename), member]);
-        const after = run("tar", ["-xOf", join(publishedDir, published.filename), member]);
-        if (!Buffer.from(before).equals(Buffer.from(after))) throw new Error(`tarball content differs for ${spec}: ${path}`);
+        if (!before(path).equals(after(path))) throw new Error(`tarball content differs for ${spec}: ${path}`);
       }
       log(`Verified ${spec}: ${expected.files.length} files match ${target.tag}`);
     }

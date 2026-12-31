@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkRelease } from "../scripts/post-release-check.mjs";
@@ -121,7 +121,13 @@ try {
             const bad = join(destination, "bad");
             mkdirSync(join(bad, "package"), { recursive: true });
             exec("tar", ["-xzf", output, "-C", bad]);
-            writeFileSync(join(bad, "package/payload.txt"), "tampered content\n");
+            const payload = join(bad, "package/payload.txt");
+            if (corrupt === "symlink") {
+              rmSync(payload);
+              symlinkSync(join(cwd, "packages/child/payload.txt"), payload);
+            } else {
+              writeFileSync(payload, "tampered content\n");
+            }
             exec("tar", ["-czf", output, "-C", bad, "package"]);
           }
           return JSON.stringify([{ ...pack, integrity: changedIntegrity ? "wrong" : "fixture-integrity", files: missingFile ? pack.files.slice(1) : pack.files }]);
@@ -139,9 +145,16 @@ try {
   assert.equal(coordinated.clock, 3000);
   assert.equal(coordinated.calls.filter((call) => call[0] === "node" && call[1].endsWith("/scripts/pack-package.mjs")).length, 2);
   assert.equal(coordinated.calls.filter((call) => call[0] === "npm" && call[1] === "pack").length, 3);
+  const registryCalls = coordinated.calls.filter(([command]) => command === "npm");
+  const extractions = coordinated.calls.filter(([command, , file]) => command === "tar" && file.endsWith(".tgz"));
+  assert.deepEqual({
+    stale: registryCalls.filter((call) => !call.includes("--prefer-online")).length,
+    extractions: extractions.length,
+    archives: new Set(extractions.map((call) => call[2])).size,
+  }, { stale: 0, extractions: 4, archives: 4 });
   assert.ok(coordinated.calls.some((call) => call.includes("repos/example/toolkit/git/ref/tags/child-v1.0.0")));
   assert.equal(readFileSync(join(cwd, "payload.txt"), "utf8"), "uncommitted content must not affect checks\n");
-  assertions += 7;
+  assertions += 8;
   const multiCoordinated = await scenario({ tag: "v1.0.3" });
   assert.equal(multiCoordinated.calls.filter((call) => call[0] === "npm" && call[1] === "view").length, 3);
   assert.equal(multiCoordinated.calls.filter((call) => call[0] === "node" && call[1].endsWith("/scripts/pack-package.mjs")).length, 3);
@@ -163,6 +176,7 @@ try {
     [{ changedIntegrity: true }, /integrity changed/],
     [{ missingFile: true }, /file list or modes differ/],
     [{ corrupt: true }, /content differs.*payload.txt/],
+    [{ corrupt: "symlink" }, /invalid tarball member.*payload.txt/],
   ]) {
     await assert.rejects(scenario(options), message);
     assertions++;
