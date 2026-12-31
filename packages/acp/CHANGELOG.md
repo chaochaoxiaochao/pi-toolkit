@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-31 - v0.2.0
 
+- Pi Bot 0.2 on pi-durable with persona files, swipe-to-delete and openai-cache-12h, ACP startup model fix and supervisor mode, Goal live log widget and background-job check deferral
 - Start with the configured AGY model every time. Pi sometimes took another provider's model at startup or after `/new`, because it did not know AGY's login or models yet. The first start without a stored model list now waits for `agy models`.
 - Let an extension that supervises the session, such as Pi Bot, add tools for AGY and decide about its commands. Only then AGY starts without `--dangerously-skip-permissions`. It goes on after a refused command, and a decision may take as long as it needs.
 

@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2026-12-31 - v0.2.0
 
+- Pi Bot 0.2 on pi-durable with persona files, swipe-to-delete and openai-cache-12h, ACP startup model fix and supervisor mode, Goal live log widget and background-job check deferral
 - **Breaking:** the bot runs inside the service on pi-durable and has no terminal any more. Talk to it in Heeler for Android; `/pending`, `/merge`, `/sendback` and `/decide` in its terminal are gone, and `pi-bot merge` stays. Update the app together with this version.
 - Require Pi 1.11 and Node.js 22.19.
 - Coming from 0.1.0: tasks, decisions, schedules and task directories stay, and rules move to `USER.md`. The conversation starts afresh; old session files stay on disk.

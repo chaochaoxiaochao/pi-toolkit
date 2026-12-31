@@ -1,6 +1,6 @@
 {
   "name": "@maxiaochao/pi-bot",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "One bot for all your projects: dispatches work to visible Pi partners in Herdr, checks their reports, and asks you only when you must decide.",
   "type": "module",
   "keywords": [

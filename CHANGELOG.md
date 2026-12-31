@@ -1,3 +1,7 @@
+## 2026-12-31 - v0.23.4
+
+- pi-bot v0.2.0, acp v0.2.0, goal v0.1.17: Pi Bot 0.2 on pi-durable with persona files, swipe-to-delete and openai-cache-12h, ACP startup model fix and supervisor mode, Goal live log widget and background-job check deferral
+
 ## 2026-12-31 - v0.23.3
 
 - goal v0.1.16, herdr-subagents v0.14.12: expand personal-setup examples with sanitized ~/.pi reference configs
