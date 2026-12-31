@@ -18,7 +18,7 @@
 }
 ```
 
-**仅限可信工作区。** 即使设置了 `pi --no-approve`，适配器也会加入 `--dangerously-skip-permissions`。不创建文件时默认配置一个名为 `agy` 的入口。
+**仅限可信工作区。** 即使设置了 `pi --no-approve`，适配器也会加入 `--dangerously-skip-permissions`；由 Pi Bot 看管时除外。不创建文件时默认配置一个名为 `agy` 的入口。
 
 | 字段 | 含义 |
 |---|---|

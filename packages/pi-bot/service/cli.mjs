@@ -3,20 +3,21 @@ import net from "node:net";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { agentDir } from "./pi.mjs";
 import { run } from "./run.mjs";
+import { isLive } from "./states.mjs";
 
 const HELP = `pi-bot：一个 bot 统筹所有项目
 
   pi-bot install                    装成开机常驻的服务并启动（systemd 用户服务）
   pi-bot uninstall                  停止并卸载服务，账本和分支都保留
-  pi-bot status                     看服务、主对话和任务
+  pi-bot status                     看服务和任务
   pi-bot serve [--home DIR] [--config FILE] [--herdr-session NAME]
                                     在前台运行
   pi-bot project add <目录> [--name 名字] [--alias 别名]... [--check 命令] [--setup 准备命令]
   pi-bot project list
   pi-bot project remove <名字>
   pi-bot merge <任务编号>           合入一个等你合入的任务
-  pi-bot rules [remove <编号>]      看或删规则
 `;
 const DEFAULTS = { bot: { model: "openai-codex/gpt-6.3-astra", thinking: "medium" }, maxPartners: 3 };
 const UNIT = "pi-bot.service";
@@ -41,7 +42,6 @@ export function readConfig(path) {
 	return config;
 }
 
-const agentDir = () => join(homedir(), ".pi", "agent");
 const defaultHome = () => join(agentDir(), "pi-bot");
 
 export function request(socket, method, params = {}) {
@@ -71,7 +71,7 @@ async function serve(args) {
 	await service.start();
 	console.log(`bot 服务已启动：${home}`);
 	await end;
-	service.stop();
+	await service.stop();
 	process.exit(0);
 }
 
@@ -87,8 +87,6 @@ async function missing() {
 	const lacks = [];
 	for (const name of ["pi", "herdr", "git", "systemctl"]) if ((await run("bash", ["-c", `command -v ${name}`])).code !== 0) lacks.push(name);
 	if (lacks.length) return `缺少 ${lacks.join("、")}。装好后再试`;
-	const packages = await run("pi", ["list"]);
-	if (packages.code === 0 && !/pi-toolkit|herdr-subagents/.test(packages.stdout)) return "缺少审查用的 Herdr Subagents。先运行 pi install npm:@maxiaochao/pi-herdr-subagents";
 }
 
 async function install() {
@@ -119,6 +117,8 @@ WantedBy=default.target
 	await systemctl("daemon-reload");
 	await systemctl("enable", UNIT);
 	await systemctl("restart", UNIT);
+	const packages = await run("pi", ["list"]);
+	if (packages.code === 0 && !/pi-toolkit|herdr-subagents/.test(packages.stdout)) console.log("想让 Bot 找人审查改动，再装一个：pi install npm:@maxiaochao/pi-herdr-subagents");
 	console.log(`已安装并启动 ${UNIT}。\n登录前也要运行的话，再执行：loginctl enable-linger\n下一步：告诉 bot 要管哪些目录，或写进 ${config} 的 projects。`);
 }
 
@@ -129,24 +129,20 @@ export async function main([command, ...args]) {
 		if (command === "install") return await install();
 		if (command === "uninstall") { await systemctl("disable", "--now", UNIT); console.log("已停止。账本在 ~/.pi/agent/pi-bot，要重新启用就运行 pi-bot install。"); return; }
 		if (command === "status") {
-			const [main, { tasks, decisions }] = [await request(socket, "bot.main"), await request(socket, "bot.overview")];
-			console.log(main.paneId ? `主对话就绪：herdr session attach ${main.herdrSession}` : "主对话还在启动");
-			for (const task of tasks.filter((item) => !["merged", "done", "stopped"].includes(item.status))) console.log(`#${task.id} ${task.title} · ${task.project} · ${task.status}${task.notice ? ` · ${task.notice}` : ""}`);
-			console.log(`等你处理：${decisions.length + tasks.filter((task) => task.status === "awaiting_merge").length}`);
+			const { tasks, waiting, line, version, herdrSession } = await request(socket, "bot.overview");
+			console.log(`Bot ${version} 在运行。${line}`);
+			for (const task of tasks.filter((item) => isLive(item.status))) console.log(`#${task.id} ${task.title}${task.project ? ` · ${task.project}` : ""} · ${task.view.name}${task.notice ? ` · ${task.notice}` : ""}`);
+			if (waiting.length) console.log(`等你处理：${waiting.length}`);
+			console.log(`看伙伴干活：herdr session attach ${herdrSession}`);
 			return;
 		}
 		if (command === "merge" && args.length === 1) { const { task } = await request(socket, "task.merge", { id: Number(args[0]) }); console.log(task.status === "merged" ? "已经合入" : "已排队合入，用 pi-bot status 看结果"); return; }
-		if (command === "rules") {
-			if (args[0] === "remove") await request(socket, "rule.remove", { id: Number(args[1]) });
-			for (const rule of (await request(socket, "rule.list")).rules) console.log(`${rule.id}. ${rule.text}`);
-			return;
-		}
 		if (command === "project") {
 			const parsed = options(args.slice(1), ["name", "alias", "check", "setup"]);
 			if (args[0] === "add" && parsed.rest.length === 1) {
 				const dir = resolve(parsed.rest[0]);
 				const { project } = await request(socket, "project.add", { dir, name: parsed.one("name") ?? basename(dir), aliases: parsed.values.alias ?? [], check: parsed.one("check"), setup: parsed.one("setup") });
-				console.log(`已登记 ${project.name}：${project.dir}（合入 ${project.base}）${project.check ? "" : "\n没有检查命令。第一个改它的伙伴会找一条或补一条，也可以用 --check 自己定。"}${project.check && !project.setup ? "\n合入时，检查在只有已提交内容的干净目录里跑。要先装依赖的话，加上 --setup，例如 --setup \"npm ci\"。" : ""}`);
+				console.log(`已登记 ${project.name}：${project.dir}（合入 ${project.base}）${project.check ? "" : "\n没有检查命令，合入前不会自动检查。可以用 --check 定一条。"}${project.check && !project.setup ? "\n合入时，检查在只有已提交内容的干净目录里跑。要先装依赖的话，加上 --setup，例如 --setup \"npm ci\"。" : ""}`);
 				return;
 			}
 			if (args[0] === "remove" && parsed.rest.length === 1) { await request(socket, "project.remove", { name: parsed.rest[0] }); console.log("已移除"); return; }

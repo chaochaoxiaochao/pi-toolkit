@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import net from "node:net";
 
-export interface Delivery { id: number; kind: "wake" | "said" | "user" | "partner" | "note"; text: string; taskId?: number }
+export interface Delivery { id: number; kind: "partner"; text: string; taskId?: number }
 interface Pending { method: string; params: unknown; resolve(value: any): void; reject(error: Error): void }
 
 const RETRY_MS = 500;

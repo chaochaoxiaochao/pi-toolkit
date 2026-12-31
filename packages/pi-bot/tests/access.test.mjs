@@ -8,10 +8,11 @@ import { sandboxedCommand } from "../service/sandbox.mjs";
 import { world } from "./world.mjs";
 
 test("opening a terminal by hand stays within the limit", async (t) => {
-	const { service, dispatch, status } = await world(t);
+	const { service, dispatch, status, put } = await world(t);
 	const live = () => service.db.get("SELECT COUNT(*) AS n FROM agents WHERE role='partner' AND (state='open' OR pane_id IS NOT NULL)").n;
 	const partner = (id) => service.partner(service.task(id));
-	const ids = [1, 2, 3, 4, 5].map((i) => dispatch(`t${i}`));
+	const ids = [];
+	for (let i = 1; i <= 5; i++) ids.push(await dispatch(`t${i}`));
 	for (const id of ids.slice(0, 3)) service.db.update("agents", partner(id).id, { pane_id: `p${id}`, started: 1 });
 	assert.deepEqual(ids.map(status), ["running", "running", "running", "queued", "queued"]);
 	assert.throws(() => service.openTerminal(ids[3]), /还在排队/);
@@ -20,7 +21,7 @@ test("opening a terminal by hand stays within the limit", async (t) => {
 	assert.equal(live(), 3);
 
 	// One partner now waits for the user: it makes room, but only once its terminal is really gone.
-	service.setTask(ids[0], { status: "awaiting_merge" });
+	put(ids[0], "awaiting_merge");
 	assert.equal(service.openTerminal(ids[3]), false);
 	assert.equal(partner(ids[0]).state, "closed");
 	assert.equal(live(), 3);
@@ -39,9 +40,9 @@ test("read-only partners and the final reviewer cannot change a project", async 
 	const newest = () => service.task(service.db.get("SELECT MAX(id) AS id FROM tasks").id);
 	const shell = (intro, command) => spawnSync("bash", ["-c", sandboxedCommand(intro.sandbox, command)], { encoding: "utf8" });
 
-	tool("task_dispatch", { project: "shop", title: "look", goal: "g", readonly: true });
+	await tool("task_dispatch", { project: "shop", title: "look", goal: "g", readonly: true });
 	const reader = service.taskIntro(service.partner(newest()));
-	tool("task_dispatch", { project: "shop", title: "big", goal: "g", steps: ["a"] });
+	await tool("task_dispatch", { project: "shop", title: "big", goal: "g", steps: ["a"] });
 	const big = newest(), worktree = await service.worktree(big, service.project("shop"));
 	assert.equal(service.taskIntro(service.partner(big)).readonly, false, "a step may write");
 	service.startStep(service.task(big.id), 1);

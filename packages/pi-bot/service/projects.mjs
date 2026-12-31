@@ -8,18 +8,6 @@ import { refuse } from "./rpc.mjs";
 const inside = (path, dir) => path.startsWith(dir + sep);
 export const expand = (path) => resolve(homedir(), path === "~" || path.startsWith("~/") ? `.${path.slice(1)}` : path);
 
-/**
- * True when the user looks after this repository: nothing is shared, or a good part of the latest commits are theirs.
- * Only there may a partner add files the user did not ask for.
- */
-export async function isOwn(dir) {
-	const ask = (...args) => git(dir, ...args).catch(() => "");
-	if (!(await ask("remote"))) return true;
-	const email = await ask("config", "user.email");
-	const authors = (await ask("log", "-100", "--format=%ae")).split("\n").filter(Boolean);
-	return !!email && authors.filter((author) => author === email).length >= authors.length / 5;
-}
-
 /** Where a new project goes when the user names no place: next to most of the others. */
 export function usualPlace(dirs) {
 	const count = new Map();

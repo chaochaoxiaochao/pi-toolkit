@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { buildPrompt, checkpoint, forkKey, forkPrefix, unseen } from '../src/context.ts';
 import { connect } from '../src/connection.ts';
-import { nativeTools, serveReport, worktreeBridge } from '../src/bridges.ts';
+import { hostBridge, nativeTools, serveReport, worktreeBridge } from '../src/bridges.ts';
 import { updateCard } from '../src/timeline.ts';
 import { answerQuestions, askQuestions } from '../src/questions.ts';
 
@@ -389,4 +389,47 @@ test('worktree bridge: absent without the extension, exact tool, Pi context and 
   assert.equal(reply.result.content[0].text, 'switch scheduled');
   assert.deepEqual(calls, [[{ name: 'feature' }, ctx]]);
   assert.equal(scheduled, 1);
+});
+
+test('supervisor bridge: absent when nobody answers; its tools, commands held as long as it takes, and AGY goes on after a refusal', async t => {
+  const listeners = {};
+  const pi = { events: { on: (event, fn) => (listeners[event] ??= []).push(fn), emit: (event, data) => listeners[event]?.forEach(fn => fn(data)) } };
+  assert.equal(await hostBridge(pi, '/work'), undefined);
+  const seen = [], doing = [];
+  pi.events.on('acp:host-request', request => request.bind({
+    tools: ['task_report', 'task_ask'].map(name => ({ name, description: name, parameters: { type: 'object' }, call: params => `${name} ${JSON.stringify(params)}` })),
+    async command(command, cwd, key) { seen.push([command, cwd, key]); return command.startsWith('git push') ? 'refused: not now' : undefined; },
+    running: calls => doing.push(calls.map(call => call.tool)),
+  }));
+  const bridge = await hostBridge(pi, '/work');
+  t.after(bridge.close);
+  const { url, headers } = bridge.mcp;
+  const rpc = async (method, params) => (await (await fetch(url, { method: 'POST', headers: { Authorization: headers[0].value }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })).json());
+  assert.deepEqual((await rpc('tools/list', {})).result.tools.map(tool => tool.name), ['task_report', 'task_ask']);
+  assert.equal((await rpc('tools/call', { name: 'task_ask', arguments: { a: 1 } })).result.content[0].text, 'task_ask {"a":1}');
+  assert.ok((await rpc('tools/call', { name: 'bash', arguments: {} })).error);
+  const options = [{ kind: 'allow_once', optionId: 'yes' }, { kind: 'reject_once', optionId: 'no' }];
+  const ask = rawInput => bridge.permission({ toolCall: { toolCallId: 'c1', rawInput }, options }, new AbortController().signal);
+  assert.equal(await ask({ CommandLine: 'npm test' }), 'yes');
+  assert.equal(await ask({ ServerName: 'x', ToolName: 'task_report' }), 'yes');
+  assert.equal(bridge.next(), undefined);
+  assert.equal(await ask({ CommandLine: 'git push', Cwd: '/work/sub' }), 'no');
+  assert.deepEqual(seen, [['npm test', '/work', 'c1'], ['git push', '/work/sub', 'c1']]);
+  assert.match(bridge.next(), /refused: not now[\s\S]*接着/);
+  assert.equal(bridge.next(), undefined, 'said once');
+  bridge.update({ sessionUpdate: 'tool_call', kind: 'execute', toolCallId: 'c', title: 'x' });
+  bridge.idle();
+  assert.deepEqual(doing, [['bash'], []]);
+});
+
+test('what AGY hears next in the same Pi turn, and only a supervised launch asks first', async t => {
+  const { askingFirst } = await import('../src/catalog.ts');
+  assert.deepEqual(askingFirst(settings('/nonexistent').agy.args), ['acp']);
+  const session = connect(launch, process.cwd());
+  t.after(() => session.close());
+  await session.open();
+  const said = [];
+  let more = 'second';
+  await session.prompt({ ...turn('first'), update: async event => { if (event.sessionUpdate === 'agent_message_chunk') said.push(event.content.text); }, next: () => { const text = more; more = undefined; return text; } });
+  assert.ok(said.length >= 2, 'AGY answered twice');
 });

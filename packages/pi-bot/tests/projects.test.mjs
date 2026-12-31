@@ -16,7 +16,7 @@ async function ready(t) {
 	const w = await world(t), { service, repo } = w;
 	own(repo);
 	const start = async (title) => {
-		const id = w.dispatch(title), worktree = await service.worktree(service.task(id), service.project("shop"));
+		const id = await w.dispatch(title), worktree = await service.worktree(service.task(id), service.project("shop"));
 		return { id, worktree, brief: service.db.get("SELECT text FROM outbox WHERE task_id=? AND kind='partner'", id).text };
 	};
 	const report = async (id, extra = {}) => {
@@ -35,28 +35,24 @@ async function ready(t) {
 }
 
 test("the bot adds a directory or starts a project only when the user said so", async (t) => {
-	const { service, home } = await world(t), main = service.mainAgent(), link = service.links.get(main.id);
+	const { service, home, tool } = await world(t);
 	const place = mkdtempSync(join(homedir(), "pi-bot-test-"));
 	t.after(() => rmSync(place, { recursive: true, force: true }));
 	own(service.project("shop").dir);
 	process.env.GIT_AUTHOR_NAME = process.env.GIT_COMMITTER_NAME = "t"; process.env.GIT_AUTHOR_EMAIL = process.env.GIT_COMMITTER_EMAIL = "t@example.invalid";
-	const add = (args, key = String(Math.random())) => service.tool(main, { name: "project_add", args, key });
-	link.wake = { task_id: 1 };
-	await assert.rejects(add({ dir: join(place, "a"), create: true }), /用户说了/);
-	link.wake = { task_id: null }; // a schedule
-	await assert.rejects(add({ dir: join(place, "a"), create: true }), /用户说了/);
-	link.wake = undefined;
+	const add = (args, turn) => tool("project_add", args, turn);
+	await assert.rejects(add({ dir: join(place, "a"), create: true }, { spoke: false, tasks: [1] }), /用户说了/);
+	await assert.rejects(add({ dir: join(place, "a"), create: true }, { spoke: false }), /用户说了/, "a schedule");
 	await assert.rejects(add({ dir: join(place, "typo") }), /没有目录/);
 	await assert.rejects(add({ name: "../evil", create: true }), /项目名/);
 	await assert.rejects(add({ dir: join(home, "outside"), create: true }), /新项目要放在/);
 	mkdirSync(join(place, "full")); writeFileSync(join(place, "full", "x"), "");
 	await assert.rejects(add({ dir: join(place, "full"), create: true }), /已经有内容/);
-	const first = await add({ dir: join(place, "notes"), create: true, aliases: ["笔记"] }, "same");
-	assert.deepEqual(await add({ dir: join(place, "notes"), create: true }, "same"), first, "a repeated call changes nothing");
+	const first = await add({ dir: join(place, "notes"), create: true, aliases: ["笔记"] }, { key: "same" });
+	assert.deepEqual(await add({ dir: join(place, "notes"), create: true }, { key: "same" }), first, "a repeated call changes nothing");
 	assert.equal(git(join(place, "notes"), "rev-list", "--count", "main"), "1");
 	assert.deepEqual(JSON.parse(service.project("notes").aliases), ["笔记"]);
-	assert.match(service.tool(main, { name: "project_list", args: {}, key: "l" }).text, /笔记/);
-	assert.throws(() => service.runTool({ role: "conversation" }, { name: "project_add", args: {}, key: "c" }), /不能用/);
+	assert.match(await tool("project_list", {}), /笔记/);
 });
 
 test("the config file holds the list of projects", (t) => {
@@ -68,22 +64,20 @@ test("the config file holds the list of projects", (t) => {
 	assert.throws(() => readConfig(file), /projects/);
 });
 
-test("a missing check is asked for once, tried in a clean directory, and kept after the merge", async (t) => {
+test("a check is not asked for; one that a partner brings is tried in a clean directory and kept after the merge", async (t) => {
 	const w = await ready(t), { service } = w;
 	const a = await w.start("first");
-	assert.match(a.brief, /scripts\/check\.sh/);
-	assert.match(a.brief, /verify\/SKILL\.md/);
+	assert.doesNotMatch(a.brief, /检查|verify/i);
 	const b = await w.start("second");
-	assert.doesNotMatch(b.brief, /Verify skill/, "one task at a time");
 	commit(a.worktree, "code.txt", "x");
 	const offer = (command) => w.report(a.id, { check: { command, why: "Makefile" } });
 	await offer("true; echo ok");
 	assert.match(w.said(a.id), /什么也没检查/);
-	service.setTask(a.id, { status: "running" });
+	w.put(a.id, "running");
 	writeFileSync(join(a.worktree, "local.txt"), "only here");
 	await offer("test -e local.txt");
 	assert.match(w.said(a.id), /干净目录/);
-	service.setTask(a.id, { status: "running" });
+	w.put(a.id, "running");
 	commit(a.worktree, "check.sh", "test -e code.txt\n");
 	const good = await offer("bash check.sh");
 	assert.deepEqual(good.evidence.check, { ok: true, command: "bash check.sh", added: true });
@@ -97,7 +91,6 @@ test("a missing check is asked for once, tried in a clean directory, and kept af
 	await w.merge(b.id);
 	assert.equal(w.status(b.id), "merged");
 	const c = await w.start("third");
-	assert.doesNotMatch(c.brief, /Verify skill/, "not brought up again");
 	commit(c.worktree, "third.txt", "z");
 	assert.equal((await w.report(c.id)).evidence.check.ok, true);
 });
@@ -124,7 +117,7 @@ test("work in an ignored repository inside the project counts and is never delet
 	writeFileSync(join(inner, "can.c"), "two\n");
 	await w.report(id);
 	assert.match(w.said(id), /没提交的改动：device\/BG1/);
-	service.setTask(id, { status: "running" });
+	w.put(id, "running");
 	git(inner, "commit", "-qam", "two");
 	const { evidence } = await w.report(id);
 	assert.equal(evidence.repos[0].branch, "fix/usb");

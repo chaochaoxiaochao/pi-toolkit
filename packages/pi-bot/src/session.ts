@@ -1,82 +1,110 @@
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { type ExtensionAPI, type ExtensionContext, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { type Delivery, ServiceLink } from "./link.ts";
 
 export const MESSAGE_TYPE = "pi-bot";
-const DELIVERED_ENTRY = "pi-bot-delivered";
 const ACTIVITY_MS = 5000;
+/** How long a provider may take to list its models. */
+const MODEL_WAIT_MS = 20_000;
 
 export interface BotSession {
 	link(): ServiceLink;
 	context(): ExtensionContext | undefined;
 	lastError(): string | undefined;
-	rules(): { id: number; text: string }[];
 	info(): any;
 }
 
 interface Options {
 	hello?(): Record<string, unknown>;
 	beforeDelivery?(delivery: Delivery): void;
-	/** Work to finish before the service may send the next message, such as compaction. */
-	beforeIdle?(ctx: ExtensionContext): Promise<void>;
 	/** True while something in the background, such as a reviewer, will wake this session by itself. */
 	waiting?(): boolean;
 }
 
-/** Connects a Pi session to the bot service: receives messages, confirms the ones the session stored, and reports when it is busy. */
+const nameOf = (model: { provider: string; id: string } | undefined) => model && `${model.provider}/${model.id}`;
+
+/**
+ * The model this session has to use, when Pi may have started with another one: Pi silently takes a different provider's
+ * model when the configured one is not listed yet (earendil-works/pi#8810).
+ */
+function expectedModel(ctx: ExtensionContext): string | undefined {
+	const used = ctx.sessionManager.getBranch().findLast((entry: any) => entry.type === "message" && entry.message.role === "assistant" && entry.message.provider !== "unknown") as any;
+	if (used) return `${used.message.provider}/${used.message.model}`;
+	// Pi itself refuses to start when a model named on its command line is missing.
+	if (process.env.PI_BOT_MODEL_GIVEN) return;
+	const settings = SettingsManager.create(ctx.cwd);
+	const [provider, model] = [settings.getDefaultProvider(), settings.getDefaultModel()];
+	if (!provider || !model || settings.getEnabledModels()?.length && ctx.model?.provider !== "unknown") return;
+	return `${provider}/${model}`;
+}
+
+/** Connects a partner's Pi session to the bot service: receives messages, confirms the ones the session stored, and reports when it is busy. */
 export function connectSession(pi: ExtensionAPI, options: Options = {}): BotSession {
 	const token = process.env.PI_BOT_TOKEN, socket = process.env.PI_BOT_AGENT_SOCK;
 	if (!token || !socket) throw new Error("这个扩展由 bot 服务加载，不能单独使用");
-	let link: ServiceLink | undefined, context: ExtensionContext | undefined, lastError: string | undefined, info: any, activityAt = 0;
-	let rules: { id: number; text: string }[] = [];
+	let link: ServiceLink | undefined, context: ExtensionContext | undefined, lastError: string | undefined, lastText: string | undefined, info: any, activityAt = 0;
 	const unconfirmed = new Set<number>();
+	let modelChecked = false, opening = 0, deliveries = Promise.resolve();
+
+	/** True once the session has its model. Checked until it is right, then never again: the user may switch in the terminal. */
+	const modelReady = async (ctx: ExtensionContext): Promise<boolean> => {
+		if (modelChecked) return true;
+		const expected = expectedModel(ctx);
+		const right = () => expected ? nameOf(ctx.model) === expected : !!ctx.model && ctx.model.provider !== "unknown";
+		if (!right() && expected) {
+			const at = expected.indexOf("/"), provider = expected.slice(0, at), id = expected.slice(at + 1);
+			if (!ctx.modelRegistry.find(provider, id)) await ctx.modelRegistry.refresh({ providers: [provider], signal: AbortSignal.timeout(MODEL_WAIT_MS) }).catch(() => {});
+			const model = ctx.modelRegistry.find(provider, id);
+			if (model) await pi.setModel(model);
+		}
+		if (!right()) console.error(`pi-bot: 模型 ${expected ?? "（没有默认模型）"} 不可用，现在是 ${nameOf(ctx.model) ?? "无"}`);
+		return modelChecked = right();
+	};
 
 	const storedIds = () => (context?.sessionManager.getEntries() ?? []).flatMap((entry: any) =>
-		entry.type === "custom" && entry.customType === DELIVERED_ENTRY ? [entry.data.id]
-			: entry.type === "custom_message" && entry.customType === MESSAGE_TYPE ? [entry.details?.id] : []);
+		entry.type === "custom_message" && entry.customType === MESSAGE_TYPE ? [entry.details?.id] : []);
 
-	const deliver = (delivery: Delivery) => {
-		const idle = context!.isIdle();
+	const deliver = async (delivery: Delivery) => {
+		if (!link || !context) return;
+		if (!await modelReady(context)) {
+			// Nothing was started, so the same message can be sent again.
+			link?.tell("error", { message: "Unknown model" });
+			return link?.report("activity", { busy: false });
+		}
+		if (!link) return;
 		if (unconfirmed.has(delivery.id) || storedIds().includes(delivery.id)) return link!.tell("delivered", { id: delivery.id });
 		options.beforeDelivery?.(delivery);
-		if (delivery.kind === "said") {
-			// The user's own words stay a real user message.
-			pi.appendEntry(DELIVERED_ENTRY, { id: delivery.id });
-			pi.sendUserMessage(delivery.text, idle ? undefined : { deliverAs: "steer" });
-			return link!.tell("delivered", { id: delivery.id });
-		}
 		const message = { customType: MESSAGE_TYPE, content: delivery.text, display: true, details: { id: delivery.id, kind: delivery.kind, taskId: delivery.taskId } };
-		if (delivery.kind === "note") {
-			pi.sendMessage(message, { triggerTurn: false });
-			return link!.tell("delivered", { id: delivery.id });
-		}
 		unconfirmed.add(delivery.id);
-		pi.sendMessage(message, { triggerTurn: true, deliverAs: delivery.kind === "wake" ? "followUp" : "steer" });
+		pi.sendMessage(message, { triggerTurn: true, deliverAs: "steer" });
 	};
 
 	pi.on("session_start", (_event, ctx) => { context = ctx; });
 	// Connect after every extension's session_start: a message delivered earlier would run without, for example, account pools.
 	pi.on("resources_discover", (_event, ctx) => {
 		link?.close();
+		link = undefined;
+		const turn = ++opening;
+		void modelReady(ctx).then(() => { if (turn === opening) connect(ctx); });
+	});
+	const connect = (ctx: ExtensionContext) => {
 		link = new ServiceLink(socket, () => ({
 			token, sessionFile: ctx.sessionManager.getSessionFile(), sessionId: ctx.sessionManager.getSessionId(), pid: process.pid, idle: ctx.isIdle(), waiting: options.waiting?.() ?? false,
-			delivered: [...storedIds(), ...unconfirmed], ...options.hello?.(),
+			delivered: [...storedIds(), ...unconfirmed], model: nameOf(ctx.model), last: lastText, ...options.hello?.(),
 		}), (method, params) => {
-			if (method === "ready") { info = params; rules = params.rules; }
-			else if (method === "rules") rules = params.rules;
-			else if (method === "deliver") deliver(params);
+			if (method === "ready") info = params;
+			else if (method === "deliver") deliveries = deliveries.then(() => deliver(params)).catch((error) => console.error(error));
 		});
-	});
-	pi.on("session_shutdown", () => { link?.close(); link = undefined; unconfirmed.clear(); });
+	};
+	pi.on("session_shutdown", () => { opening++; link?.close(); link = undefined; unconfirmed.clear(); });
 	pi.on("message_end", (event) => {
 		const message = event.message as any;
-		if (message.role === "assistant") lastError = message.stopReason === "error" ? message.errorMessage || "模型报错" : undefined;
+		if (message.role === "assistant") {
+			lastError = message.stopReason === "error" ? message.errorMessage || "模型报错" : undefined;
+			lastText = message.content.filter((part: any) => part.type === "text").map((part: any) => part.text).join("\n") || lastText;
+		}
 		if (message.role === "custom" && message.customType === MESSAGE_TYPE && unconfirmed.delete(message.details?.id)) link?.tell("delivered", { id: message.details.id });
 	});
-	if (process.env.PI_BOT_ROLE !== "partner") pi.on("message_end", (event) => {
-		// The session file is written after this event; the phone reads it from there.
-		if (event.message.role === "user" || event.message.role === "assistant") setTimeout(() => link?.report("said"), 150);
-	});
-	pi.on("agent_start", () => { lastError = undefined; link?.report("activity", { busy: true }); });
+	pi.on("agent_start", (_event, ctx) => { lastError = undefined; link?.report("activity", { busy: true, model: nameOf(ctx.model) }); });
 	const active = () => {
 		if (Date.now() - activityAt < ACTIVITY_MS) return;
 		activityAt = Date.now();
@@ -87,18 +115,17 @@ export function connectSession(pi: ExtensionAPI, options: Options = {}): BotSess
 	pi.on("turn_end", active);
 	pi.on("agent_settled", (event, ctx) => {
 		// Settled handlers must return before Pi starts anything new, so the rest runs after them.
-		setTimeout(async () => {
+		setTimeout(() => {
 			if (!ctx.isIdle()) return;
-			await options.beforeIdle?.(ctx);
-			if (!link || !ctx.isIdle() || ctx.hasPendingMessages()) return;
+			if (!link || ctx.hasPendingMessages()) return;
 			// Escape clears queued messages. The service sends them again.
 			const lost = [...unconfirmed];
 			unconfirmed.clear();
-			link.report("activity", { busy: false, waiting: options.waiting?.() ?? false, aborted: event.aborted === true, lost, ...(lastError ? { error: lastError } : {}) });
+			link.report("activity", { busy: false, waiting: options.waiting?.() ?? false, aborted: event.aborted === true, lost, last: lastText });
 		}, 0);
 	});
 	return {
 		link: () => { if (!link) throw new Error("还没有连上 bot 服务"); return link; },
-		context: () => context, lastError: () => lastError, rules: () => rules, info: () => info,
+		context: () => context, lastError: () => lastError, info: () => info,
 	};
 }

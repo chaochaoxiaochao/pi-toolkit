@@ -24,6 +24,10 @@ export type Turn = {
   permission: (request: RequestPermissionRequest, signal: AbortSignal) => Promise<string | undefined>;
   question?: (questions: AgyQuestion[], signal: AbortSignal) => Promise<string | undefined>;
   shouldSteer?: () => boolean;
+  /** A supervisor decides about permissions: wait for it however long it takes. */
+  patient?: boolean;
+  /** More to say to AGY after it ended its turn, in the same Pi turn. */
+  next?: () => string | undefined;
   payload?: (blocks: unknown) => Promise<unknown>;
 };
 
@@ -157,8 +161,10 @@ export function connect(launch: Launch, cwd: string) {
     .onRequest(methods.client.session.requestPermission, async ({ params }) => {
       const turn = handoff ? await handoff.promise : active;
       if (turn && params.sessionId === id) {
-        const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(120000), ...(turn.signal ? [turn.signal] : [])]);
+        const signal = AbortSignal.any([stopped.signal, ...(turn.patient ? [] : [AbortSignal.timeout(120000)]), ...(turn.signal ? [turn.signal] : [])]);
+        if (turn.patient) clearTimeout(timer);
         const optionId = await turn.permission(params, signal);
+        if (turn.patient && active && !stopped.signal.aborted) arm(turn);
         if (!signal.aborted && optionId && params.options.some(o => o.optionId === optionId)) {
           return { outcome: { outcome: 'selected' as const, optionId } };
         }
@@ -287,10 +293,11 @@ export function connect(launch: Launch, cwd: string) {
             }).catch(close);
             break;
           }
-          if (!followup || switching) break;
+          const more = followup ?? (result.stopReason === 'end_turn' ? turn.next?.() : undefined);
+          if (!more || switching) break;
           if (questions >= 19) throw new Error('ACP asked too many consecutive questions');
           suppressQuestionText = false;
-          prompt = [{ type: 'text', text: followup }];
+          prompt = [{ type: 'text', text: more }];
           deadline(600000);
         }
         stopped.signal.throwIfAborted();

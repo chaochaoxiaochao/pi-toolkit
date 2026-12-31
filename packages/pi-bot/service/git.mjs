@@ -51,6 +51,8 @@ export async function numstat(cwd, from, to) {
 	return { files: lines.length, added: sum(0), removed: sum(1) };
 }
 
+/** Whether Git would ignore this path. */
+export const ignored = (cwd, path) => ok(cwd, "check-ignore", "--quiet", path);
 export const trackedChanges = (cwd) => git(cwd, "status", "--porcelain", "--untracked-files=no");
 /** Everything not committed, new files included. Ignored files and this repository's own linked worktrees do not count. */
 export async function uncommitted(cwd) {

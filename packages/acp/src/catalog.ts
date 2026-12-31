@@ -5,6 +5,8 @@ import { z } from 'zod';
 import type { Model } from '@earendil-works/pi-ai';
 
 const skipPermissions = '--dangerously-skip-permissions';
+/** The same launch, but AGY asks before it runs a command. */
+export const askingFirst = (args: string[]) => args.filter(arg => arg !== skipPermissions);
 const agent = z.strictObject({
   adapter: z.literal('antigravity').default('antigravity'),
   command: z.string().min(1).default('agy'),
@@ -50,6 +52,14 @@ export function models(provider: string, listing: string | { modelId: string; na
   }
   if (!catalog.size) throw new Error(`No models from ${provider}; check agy login and agy models`);
   return [...catalog.values()];
+}
+
+/** The catalog Pi stored earlier. Empty when there is none or it cannot be read: then AGY is asked. */
+export function storedModels(provider: string, file: string): Model<'pi-acp'>[] {
+  try {
+    const found = JSON.parse(readFileSync(file, 'utf8'))[provider]?.models;
+    return Array.isArray(found) ? found.filter(m => m?.provider === provider && m.api === 'pi-acp' && typeof m.id === 'string') : [];
+  } catch { return []; }
 }
 
 export async function discover(provider: string, command: string) {

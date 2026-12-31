@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- **Breaking:** the bot runs inside the service on pi-durable and has no terminal any more. Talk to it in Heeler for Android; `/pending`, `/merge`, `/sendback` and `/decide` in its terminal are gone, and `pi-bot merge` stays. Update the app together with this version.
+- Require Pi 1.11 and Node.js 22.19.
+- Coming from 0.1.0: tasks, decisions, schedules and task directories stay, and rules move to `USER.md`. The conversation starts afresh; old session files stay on disk.
+- A crash in the middle of an answer loses and repeats nothing. After a model error, tap once to try again.
+- Do small things that belong to no project right away, in the bot's own directory or where you say, and open the resulting page, picture or text on the phone.
+- Work with AGY models through Pi ACP 0.2.0: they report and ask, and their pushes and deletes wait for you.
+- Take the user's three files `SOUL.md`, `USER.md` and `AGENTS.md` into account from the next sentence. The phone can change them.
+- One table decides how a task moves between states, and the service gives the phone its names, colours, faces and notices.
+- Tell partners only what is wanted. A review happens when you ask or the change is risky, a check is added when you ask, and the card says what nobody checked.
+- Put worktrees in `<project>/.worktrees/<short-name>` on branch `bot/<short-name>`.
+- See the agents in your other Herdr sessions, without touching them.
+- Decide what is easy to change later, such as style or wording, without asking you, also when a partner asks. Only what is hard to undo reaches you.
+- Start a partner's work only once it has the model it should use. A model error reads as what to do about it; the provider's own words are in the service log.
+- Do not send a partner back to a command you refused.
+- Extend `openai/gpt-6*` prompt cache TTL from `30m` to `12h` when `PI_CACHE_RETENTION=long`, matching `openai-cache-12h`.
+
 ## 2026-12-31 - v0.1.0
 
 - add Pi Bot, one bot that dispatches work to visible Pi partners and asks only when you must decide

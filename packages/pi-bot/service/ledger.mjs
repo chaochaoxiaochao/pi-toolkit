@@ -9,11 +9,12 @@ CREATE TABLE IF NOT EXISTS tasks(
 	branch TEXT, worktree TEXT, base_commit TEXT, merged_commit TEXT, readonly INTEGER NOT NULL DEFAULT 0, big INTEGER NOT NULL DEFAULT 0,
 	phase INTEGER NOT NULL DEFAULT 0, returns INTEGER NOT NULL DEFAULT 0, return_limit INTEGER NOT NULL DEFAULT 3, auto_returns INTEGER NOT NULL DEFAULT 0,
 	round_at INTEGER NOT NULL, model TEXT, bot TEXT NOT NULL DEFAULT 'main', notice TEXT, merge_requested INTEGER,
-	diff TEXT NOT NULL DEFAULT '{"files":0,"added":0,"removed":0}', merging TEXT, check_cmd TEXT, setup INTEGER NOT NULL DEFAULT 0, queued_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+	diff TEXT NOT NULL DEFAULT '{"files":0,"added":0,"removed":0}', merging TEXT, check_cmd TEXT, setup INTEGER NOT NULL DEFAULT 0, queued_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+	dir TEXT, review INTEGER NOT NULL DEFAULT 0, conversation INTEGER);
 CREATE TABLE IF NOT EXISTS steps(task_id INTEGER NOT NULL, idx INTEGER NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', result TEXT, base_commit TEXT, PRIMARY KEY(task_id, idx));
 CREATE TABLE IF NOT EXISTS agents(
 	id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT NOT NULL, task_id INTEGER, phase INTEGER, session_id TEXT NOT NULL, session_file TEXT,
-	workspace_id TEXT, pane_id TEXT, token TEXT NOT NULL UNIQUE, state TEXT NOT NULL DEFAULT 'closed', started INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+	workspace_id TEXT, pane_id TEXT, token TEXT NOT NULL UNIQUE, state TEXT NOT NULL DEFAULT 'closed', started INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, model TEXT);
 CREATE TABLE IF NOT EXISTS reports(
 	id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL, agent_id INTEGER NOT NULL, phase INTEGER NOT NULL, attempt_id TEXT NOT NULL UNIQUE,
 	kind TEXT NOT NULL, payload TEXT NOT NULL, state TEXT NOT NULL, evidence TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL);
@@ -27,9 +28,14 @@ CREATE TABLE IF NOT EXISTS schedules(
 CREATE TABLE IF NOT EXISTS outbox(
 	id INTEGER PRIMARY KEY AUTOINCREMENT, agent_id INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, task_id INTEGER, report_id INTEGER,
 	state TEXT NOT NULL DEFAULT 'pending', dedupe TEXT UNIQUE, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS messages(
+	id INTEGER PRIMARY KEY AUTOINCREMENT, for_task INTEGER, kind TEXT NOT NULL, text TEXT NOT NULL, task_id INTEGER, report_id INTEGER,
+	state TEXT NOT NULL DEFAULT 'pending', dedupe TEXT UNIQUE, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, task_id INTEGER, decision_id INTEGER, data TEXT NOT NULL DEFAULT '{}', at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS calls(key TEXT PRIMARY KEY, result TEXT NOT NULL, at INTEGER NOT NULL);
 `;
+// Added after 0.1.0.
+const ADDED = { tasks: ["dir TEXT", "review INTEGER NOT NULL DEFAULT 0", "conversation INTEGER"], agents: ["model TEXT"] };
 
 export class Ledger {
 	constructor(path) {
@@ -37,6 +43,10 @@ export class Ledger {
 		chmodSync(path, 0o600);
 		this.db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;");
 		this.db.exec(SCHEMA);
+		for (const [table, columns] of Object.entries(ADDED)) {
+			const known = new Set(this.db.prepare(`PRAGMA table_info(${table})`).all().map((column) => column.name));
+			for (const column of columns) if (!known.has(column.split(" ")[0])) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column}`);
+		}
 		this.statements = new Map();
 		this.depth = 0;
 	}

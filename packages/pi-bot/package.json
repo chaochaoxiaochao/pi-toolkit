@@ -41,14 +41,16 @@
     ]
   },
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.19"
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",
-    "@earendil-works/pi-coding-agent": ">=1.10.0",
+    "@earendil-works/pi-coding-agent": ">=1.11.0",
     "typebox": "*"
   },
   "dependencies": {
+    "@earendil-works/chord": "1.11.0",
+    "@earendil-works/pi-durable": "1.11.0",
     "@maxiaochao/pi-toolkit-core": "0.1.0"
   },
   "bundledDependencies": [
@@ -56,6 +58,7 @@
   ],
   "scripts": {
     "test": "node --test --test-timeout=30000 --test-reporter=spec tests/*.test.mjs",
+    "test:judgment": "node tests/judgment.mjs",
     "load-test": "pi -p -ne -e ./extensions/pi-bot.ts && node tests/load.mjs"
   },
   "publishConfig": {
