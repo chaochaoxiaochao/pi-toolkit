@@ -27,14 +27,14 @@ const ReportParameters = Type.Object({
 	check: Type.Optional(Type.Object({ command: Type.String({ minLength: 1, description: "一条 bash 命令，在只有已提交内容的干净目录里能跑通，出错时退出码不是 0。依赖也由它装" }), why: Type.String({ description: "从哪里找到的，或为什么这样检查" }) }, { description: "用户要求给项目加检查命令，或原来的坏了时才填。合入后每次都用它复查" })),
 	deviations: Type.String({ description: "和要求不同的地方。没有就填空字符串" }),
 	handoff: Type.String({ description: "交给下一步的内容。没有就填空字符串" }),
-	files: Type.Optional(Type.Array(Type.String(), { description: "做出来给用户看的文件，例如网页、图片、文档。改项目代码不用填" })),
+	files: Type.Optional(Type.Array(Type.String(), { description: "做出来给用户看的文件，例如网页、图片、文档，他在手机上打开。改项目代码不用填" })),
 });
 const AskParameters = Type.Object({
 	question: Type.String({ minLength: 1, description: "一个问题，带上判断它需要的背景" }),
 	options: Type.Array(Type.String()), recommended: Type.String({ description: "你建议选哪个" }), reason: Type.String({ description: "依据" }),
 });
 
-const REPORT = "交活：汇报这次做的结果。只有调用它才算完成，调用后这一轮就结束。";
+const REPORT = "交活：汇报这次做的结果。只有调用它才算完成，调用后这一轮就结束。自己建的临时文件不用清理：删除目录要等用户点头，会一直停在那里。";
 const ASK = "问一个 AGENTS.md 和代码里都找不到答案、做错了又不好改的问题。好改的自己定，写进汇报的 decisions。调用后这一轮结束，答案会作为新消息送来。";
 const OWN_TOOLS = /\bpi-bot\s+(merge|project|install|uninstall)\b|\b(bot|agents)\.sock\b|\bherdr\b.*\b(agent|pane)\s+(prompt|send-keys|send-text|run)\b/;
 
