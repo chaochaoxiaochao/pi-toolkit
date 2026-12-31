@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2026-12-31 - v0.1.0
 
+- add Pi Bot, one bot that dispatches work to visible Pi partners and asks only when you must decide
 - Add the bot service: ledger, dispatch, ordered steps, questions, checks, review lookup, merge queue, schedules and recovery after a restart.
 - Tell the phone what each working partner does right now, for example that tests run or which file changes.
 - Add the bot and partner extensions, `/pi-bot`, `/pending`, `/merge`, `/sendback` and `/decide`.

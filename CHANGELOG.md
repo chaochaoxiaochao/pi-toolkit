@@ -1,5 +1,6 @@
-## Unreleased
+## 2026-12-31 - v0.23.2
 
+- pi-bot v0.1.0: add Pi Bot, one bot that dispatches work to visible Pi partners and asks only when you must decide
 - Add the standalone `@maxiaochao/pi-bot` package: one bot that dispatches, checks and asks across all projects. It is not bundled.
 
 ## 2026-12-28 - v0.23.1
