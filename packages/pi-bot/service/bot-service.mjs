@@ -157,7 +157,7 @@ export class BotService {
 		const source = JSON.parse(row.source), task = row.task_id && this.db.get("SELECT title, project, status FROM tasks WHERE id=?", row.task_id);
 		return {
 			id: row.id, taskId: row.task_id, title: task?.title ?? null, project: (task?.project ?? source.project) || null, kind: row.kind, type: source.type ?? null, question: row.question, options: json(row.options, []), recommended: row.recommended,
-			reason: row.reason, status: row.status, answer: row.answer, answerLabel: this.answerLabel(row), createdAt: row.created_at, answeredAt: row.answered_at,
+			reason: row.reason, status: row.status, answer: row.answer, answerLabel: this.answerLabel(row), createdAt: row.created_at, answeredAt: row.answered_at, closed: !!source.closed, execute: source.execute ?? null,
 			change: row.kind === "choice" && row.status === "answered" && !!task && !source.type && !source.closed && isLive(task.status),
 		};
 	}
@@ -471,7 +471,7 @@ export class BotService {
 		});
 	}
 	settleDecision(row, answer) {
-		this.db.update("decisions", row.id, { status: "answered", answer, answered_at: Date.now() });
+		this.db.update("decisions", row.id, { status: "answered", answer, answered_at: Date.now(), source: { ...JSON.parse(row.source), closed: true } });
 		this.event("decision", { taskId: row.task_id, decisionId: row.id });
 		this.release(row.id, `没有执行：${answer}`);
 	}
@@ -511,15 +511,14 @@ export class BotService {
 		if (!task.merge_requested) this.setTask(task.id, { merge_requested: Date.now(), notice: null });
 		return this.task(id);
 	}
-	/** The user's choice on a card. `always` also remembers it, for the project when the task has one. */
-	answer({ id, option, text: words, always }) {
+	/** The user's choice on a card. */
+	answer({ id, option, text: words }) {
 		const row = need(this.db.get("SELECT * FROM decisions WHERE id=?", Number(id)), `没有决定 ${id}`);
 		need(row.status === "pending", "这件事已经定了");
 		const { chosen, reply } = this.choice(row, option, words), source = JSON.parse(row.source), task = row.task_id ? this.task(row.task_id) : undefined;
 		if (["confirm", "push"].includes(row.kind)) need(chosen, "这张卡片要点按钮");
 		this.db.update("decisions", row.id, { status: "answered", answer: chosen ? chosen.id : reply, answered_at: Date.now() });
 		this.event("decision", { taskId: row.task_id, decisionId: row.id });
-		if (always && task) this.remember(`${row.question} → ${reply}`, task.project || undefined);
 		if (row.kind === "push") this.db.update("decisions", row.id, { source: { ...source, execute: chosen.id === "allow" ? "wanted" : "denied" } });
 		else if (row.kind === "confirm") {
 			this.db.update("decisions", row.id, { source: { ...source, execute: chosen.id === "allow" ? "wanted" : "denied" } });
@@ -612,7 +611,9 @@ export class BotService {
 		// What the user said and the bot has not got to yet. Once it has, the message is in the conversation.
 		const waiting = this.db.all("SELECT * FROM messages WHERE kind IN ('said','answered') AND state IN ('pending','sent') ORDER BY id").filter((row) => !messages.some((item) => item.message === row.id)).map((row) => ({ id: `waiting-${row.id}`, role: "user", text: row.kind === "answered" ? json(row.about).words : row.text, at: row.created_at, message: row.id }));
 		const routes = this.db.all("SELECT routes.*, tasks.title, tasks.project FROM routes JOIN tasks ON tasks.id=routes.task_id ORDER BY message DESC, task_id DESC LIMIT 300").reverse().map((row) => ({ message: row.message, taskId: row.task_id, title: row.title, project: row.project || null, how: row.how }));
-		return { messages: [...messages, ...waiting], routes, busy: this.bot.state().busy };
+		// The key the phone sent it with: that is how it knows its own words again.
+		const keyed = [...messages, ...waiting].map((item) => item.role === "user" ? { ...item, key: this.db.get("SELECT dedupe FROM messages WHERE id=?", item.message)?.dedupe?.slice("said-".length) ?? null } : item);
+		return { messages: keyed, routes, busy: this.bot.state().busy };
 	}
 	/** Whether the bot is at the user's own words, so that the user can cut it short. */
 	answering() { return this.db.all("SELECT id FROM messages WHERE kind='said' AND state='sent'").some(({ id }) => this.submissions.has(id)); }
