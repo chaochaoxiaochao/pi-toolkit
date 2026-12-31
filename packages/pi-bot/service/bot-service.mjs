@@ -1120,6 +1120,7 @@ export class BotService {
 		const wokeBot = failed ? !before?.failed : !ended && !!output;
 		const summary = ended ? "条件已满足，以后不用再跑" : failed ? `脚本失败，退出码 ${result.code}` : output ? "有变化，告诉 Bot 了" : "没有变化";
 		this.db.tx(() => {
+			if (!this.db.get("SELECT 1 FROM schedules WHERE id=?", id)) return;
 			this.db.update("schedules", id, { last: { at: now, time: clockText(now), summary, wokeBot, failed }, ...(ended ? { enabled: false } : {}) });
 			if (wokeBot) this.tell(null, "wake", say.scheduleWake(schedule, failed ? `${output}\n${result.stderr.trim().slice(-2000)}`.trim() : output, failed));
 			this.event("schedule", { scheduleId: id });
@@ -1190,6 +1191,18 @@ const PHONE = {
 		this.db.tx(() => { for (const task of tasks) this.stopTask(task); });
 		return { ok: true };
 	},
+	/** Removes a finished task's ledger entries without touching files, worktrees or Git branches on disk. */
+	"task.delete"({ id }) {
+		const task = this.task(id);
+		need(!isLive(task.status), "任务还没结束，先停下再删");
+		this.db.tx(() => {
+			for (const table of ["steps", "reports", "decisions", "outbox", "agents", "events"]) this.db.run(`DELETE FROM ${table} WHERE task_id=?`, task.id);
+			this.db.run("DELETE FROM messages WHERE task_id=? OR for_task=?", task.id, task.id);
+			this.db.run("DELETE FROM tasks WHERE id=?", task.id);
+			this.event("task", { deleted: task.id });
+		});
+		return { ok: true };
+	},
 	/** Reopens the partner's terminal with its own session, so the user can take over. */
 	async "task.open"({ id }) {
 		let opened = false;
@@ -1224,6 +1237,14 @@ const PHONE = {
 		if (enabled !== !!row.enabled) this.db.update("schedules", row.id, { enabled, ...(enabled ? { next_run_at: nextRun(row.when_text, this.now()) } : {}) });
 		this.event("schedule", { scheduleId: row.id });
 		return { schedule: this.scheduleView(this.db.get("SELECT * FROM schedules WHERE id=?", row.id)) };
+	},
+	"schedule.delete"({ id }) {
+		const row = need(this.db.get("SELECT * FROM schedules WHERE id=?", Number(id)), `没有定时 ${id}`);
+		this.db.tx(() => {
+			this.db.run("DELETE FROM schedules WHERE id=?", row.id);
+			this.event("schedule", { deleted: row.id });
+		});
+		return { ok: true };
 	},
 	/** Answers as soon as anything changed since the given marks, or after `ms`. For clients that make one call at a time. */
 	"events.wait"({ since = 0, chat = 0, ms = 20_000 }, peer) {
