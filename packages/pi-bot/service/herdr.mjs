@@ -15,6 +15,16 @@ export class Herdr {
 		return result.stdout.trim() ? JSON.parse(result.stdout).result : undefined;
 	}
 	async snapshot() { return (await this.cli(["api", "snapshot"])).snapshot; }
+	/** The agents in the user's other running sessions. */
+	async others() {
+		const { sessions } = JSON.parse((await run("herdr", ["session", "list", "--json"], { env: this.env })).stdout), found = [];
+		for (const { name, running } of sessions) {
+			if (!running || name === this.session) continue;
+			const { agents } = await new Herdr(name, this.env).snapshot().catch(() => ({ agents: [] }));
+			for (const item of agents) found.push({ session: name, agent: item.agent, status: item.agent_status, cwd: item.foreground_cwd ?? item.cwd, title: item.terminal_title_stripped });
+		}
+		return found;
+	}
 	async ensureServer() {
 		if (await this.snapshot().then(() => true, () => false)) return;
 		spawn("herdr", ["--session", this.session, "server"], { env: this.env, detached: true, stdio: "ignore" }).unref();

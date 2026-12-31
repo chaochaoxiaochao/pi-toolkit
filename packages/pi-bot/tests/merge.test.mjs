@@ -20,11 +20,11 @@ async function ready(t) {
 	const check = (n) => `touch ${home}/started.${n}; while [ ! -e ${home}/go.${n} ]; do sleep 0.02; done; exit $(cat ${home}/go.${n})`;
 	const waiting = async (title, { project = "shop", file = `${title}.txt`, n = title } = {}) => {
 		service.db.run("UPDATE projects SET check_cmd=? WHERE name=?", check(n), project);
-		w.tool("task_dispatch", { project, title, goal: title });
+		await w.tool("task_dispatch", { project, title, goal: title });
 		const id = service.db.get("SELECT MAX(id) AS id FROM tasks").id;
 		const worktree = await service.worktree(service.task(id), service.project(project));
 		commit(worktree, file, title);
-		service.setTask(id, { status: "awaiting_merge", queued_at: null });
+		w.put(id, "awaiting_merge");
 		return { id, worktree };
 	};
 	const started = async (n) => { for (let i = 0; i < 400 && !existsSync(join(home, `started.${n}`)); i++) await sleep(10); assert.ok(existsSync(join(home, `started.${n}`)), `check ${n} runs`); };
@@ -41,7 +41,7 @@ for (const [outcome, code] of [["passes", 0], ["fails", 1]]) test(`stopping duri
 	const before = w.main(), sent = w.messages(id);
 	const running = w.merge(id);
 	await w.started("slow");
-	w.tool("task_stop", { all: true });
+	await w.tool("task_stop", { all: true });
 	w.finish("slow", code);
 	await running;
 	assert.equal(w.status(id), "stopped");
@@ -55,7 +55,7 @@ test("stopping right after asking for a merge does not revive a task with a conf
 	const { id } = await w.waiting("conflict", { file: "tracked.txt" });
 	w.commit(w.repo, "tracked.txt", "mine\n");
 	const running = w.merge(id); // stops before the first wait returns
-	w.tool("task_stop", { task: id });
+	await w.tool("task_stop", { task: id });
 	await running;
 	assert.equal(w.status(id), "stopped");
 	assert.equal(w.service.task(id).notice, null);
@@ -99,7 +99,7 @@ test("only committed content is checked: an uncommitted fix does not help, and l
 	assert.equal(w.main(), before);
 	assert.match(w.last(id), /退回：检查没过[\s\S]*漏提交/);
 	w.git(worktree, "commit", "-qam", "fix");
-	w.service.setTask(id, { status: "awaiting_merge" });
+	w.put(id, "awaiting_merge");
 	await w.merge(id);
 	assert.equal(w.status(id), "merged");
 	assert.match(w.git(w.repo, "show", "main:code.txt"), /fixed/, "what passed the check is what main has");
@@ -124,7 +124,7 @@ for (const [when, during] of [["before", false], ["during", true]]) test(`a miss
 	assert.match(w.last(id), /退回：检查没过/);
 	w.git(worktree, "add", "coverage/module.js");
 	w.git(worktree, "commit", "-qm", "add");
-	w.service.setTask(id, { status: "awaiting_merge" });
+	w.put(id, "awaiting_merge");
 	await w.merge(id);
 	assert.equal(w.status(id), "merged");
 	assert.equal(w.git(w.repo, "ls-files", "coverage"), "coverage/module.js", "the check's own output stays out of main");
@@ -264,8 +264,8 @@ test("a project cannot switch repositories under a running task, and its schedul
 	execFileSync("git", ["init", "-q", "-b", "main", other]);
 	w.git(other, "commit", "-q", "--allow-empty", "-m", "init");
 	await assert.rejects(w.service.addProject({ name: "shop", dir: other }), /没结束的任务/);
-	w.tool("schedule_set", { title: "s", when: "每天 9:00", script: "true", prompt: "p", project: "shop" });
-	w.tool("task_stop", { task: id });
+	await w.tool("schedule_set", { title: "s", when: "每天 9:00", script: "true", prompt: "p", project: "shop" });
+	await w.tool("task_stop", { task: id });
 	w.service.db.run("DELETE FROM projects");
 	const schedule = w.service.db.get("SELECT * FROM schedules");
 	await w.service.runSchedule(schedule.id, schedule.next_run_at);

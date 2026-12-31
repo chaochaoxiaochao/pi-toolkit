@@ -8,7 +8,8 @@ import * as piCodingAgent from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { publishReport, readReport, registerAgentReport, type ReportAttempt } from "@maxiaochao/pi-toolkit-core/agent-report";
 import { bindSessionJobRuntime, cacheRefreshFromPi } from "@maxiaochao/pi-toolkit-core/session-jobs";
-import { Type } from "typebox";
+import { type Static, type TSchema, Type } from "typebox";
+import { Value } from "typebox/value";
 import { danger, leavesTaskBranch } from "../service/guard.mjs";
 import { sandboxedCommand } from "../service/sandbox.mjs";
 import { doing } from "../service/texts.mjs";
@@ -23,14 +24,19 @@ const ReportParameters = Type.Object({
 	summary: Type.String({ minLength: 1, description: "做了什么。先说结果，用户在手机上看这段话" }),
 	verification: Type.String({ description: "怎么验证的：跑了什么命令，结果是什么" }),
 	decisions: Type.Array(Type.Object({ what: Type.String({ minLength: 1 }), why: Type.String() }), { description: "你自己定了哪些事，每件写依据。没有就填空数组" }),
-	check: Type.Optional(Type.Object({ command: Type.String({ minLength: 1, description: "一条 bash 命令，在只有已提交内容的干净目录里能跑通，出错时退出码不是 0。依赖也由它装" }), why: Type.String({ description: "从哪里找到的，或为什么这样检查" }) }, { description: "这个项目的检查命令。只在项目还没有，或原来的坏了时填。合入后服务每次都用它复查" })),
+	check: Type.Optional(Type.Object({ command: Type.String({ minLength: 1, description: "一条 bash 命令，在只有已提交内容的干净目录里能跑通，出错时退出码不是 0。依赖也由它装" }), why: Type.String({ description: "从哪里找到的，或为什么这样检查" }) }, { description: "用户要求给项目加检查命令，或原来的坏了时才填。合入后每次都用它复查" })),
 	deviations: Type.String({ description: "和要求不同的地方。没有就填空字符串" }),
 	handoff: Type.String({ description: "交给下一步的内容。没有就填空字符串" }),
+	files: Type.Optional(Type.Array(Type.String(), { description: "做出来给用户看的文件，例如网页、图片、文档。改项目代码不用填" })),
 });
 const AskParameters = Type.Object({
 	question: Type.String({ minLength: 1, description: "一个问题，带上判断它需要的背景" }),
 	options: Type.Array(Type.String()), recommended: Type.String({ description: "你建议选哪个" }), reason: Type.String({ description: "依据" }),
 });
+
+const REPORT = "交活：汇报这次做的结果。只有调用它才算完成，调用后这一轮就结束。";
+const ASK = "问一个 AGENTS.md 和代码里都找不到答案的问题。调用后这一轮结束，答案会作为新消息送来。";
+const OWN_TOOLS = /\bpi-bot\s+(merge|project|install|uninstall)\b|\b(bot|agents)\.sock\b|\bherdr\b.*\b(agent|pane)\s+(prompt|send-keys|send-text|run)\b/;
 
 export default function (pi: ExtensionAPI) {
 	const directory = process.env.PI_BOT_ATTEMPTS!;
@@ -59,11 +65,13 @@ export default function (pi: ExtensionAPI) {
 		session.link().tell("report");
 	};
 
+	const report = (params: Static<typeof ReportParameters>) => { publish("task_report", "report", params); return "已汇报，等结果。"; };
+	const ask = (params: Static<typeof AskParameters>) => { publish("task_ask", "ask", params); return "已提问，等回答。回答会作为新消息送来，这一轮到此为止。"; };
+
 	registerAgentReport(pi, {
-		name: "task_report", label: "汇报", description: "交活：汇报这次做的结果。只有调用它才算完成，调用后这一轮就结束。", parameters: ReportParameters,
+		name: "task_report", label: "汇报", description: REPORT, parameters: ReportParameters,
 		async execute(_id, params) {
-			publish("task_report", "report", params);
-			return { content: [{ type: "text" as const, text: "已汇报，等结果。" }], details: undefined };
+			return { content: [{ type: "text" as const, text: report(params) }], details: undefined };
 		},
 	}, {
 		attempt: () => waiting() && !reported() && !session.lastError() ? undefined : current,
@@ -73,10 +81,9 @@ export default function (pi: ExtensionAPI) {
 		onError: () => session.link().tell("error", { message: session.lastError() ?? "模型报错" }),
 	});
 	pi.registerTool({
-		name: "task_ask", label: "提问", description: "问一个 AGENTS.md 和代码里都找不到答案的问题。调用后这一轮结束，答案会作为新消息送来。", parameters: AskParameters,
+		name: "task_ask", label: "提问", description: ASK, parameters: AskParameters,
 		async execute(_id, params) {
-			publish("task_ask", "ask", params);
-			return { content: [{ type: "text" as const, text: "已提问，等回答。" }], details: undefined, terminate: true };
+			return { content: [{ type: "text" as const, text: ask(params) }], details: undefined, terminate: true };
 		},
 	});
 
@@ -87,13 +94,20 @@ export default function (pi: ExtensionAPI) {
 	pi.on("agent_end", () => running.clear());
 	const starts = (event: { toolCallId: string; toolName: string; input: unknown }) => { running.set(event.toolCallId, doing(event.toolName, event.input as object)); tellDoing(); };
 
+	/** Why a command must not run at all. */
+	const refused = (command: string, cwd: string) => {
+		if (OWN_TOOLS.test(command)) return "合入、bot 的设置和其他终端只能由用户操作。";
+		const branch = session.info()?.task?.branch;
+		return branch ? leavesTaskBranch(command, { ...branch, cwd }) : undefined;
+	};
+	const confirm = async (command: string, cwd: string, what: string, key: string, signal?: AbortSignal): Promise<string> =>
+		(await session.link().call("confirm", { command, cwd, danger: what, key }, signal)).text;
 	pi.on("tool_call", async (event, ctx) => {
-		const { readonly, sandbox, branch } = session.info()?.task ?? { readonly: true, sandbox: null, branch: null };
+		const { readonly, sandbox } = session.info()?.task ?? { readonly: true, sandbox: null };
 		if (readonly && !READ_TOOLS.has(event.toolName)) return { block: true, reason: `这是只读任务，不能用 ${event.toolName}。` };
 		if (event.toolName !== "bash") return starts(event);
 		const { command } = event.input as { command: string };
-		if (/\bpi-bot\s+(merge|project|rules|install|uninstall)\b|\b(bot|agents)\.sock\b|\bherdr\b.*\b(agent|pane)\s+(prompt|send-keys|send-text|run)\b/.test(command)) return { block: true, reason: "合入、bot 的设置和其他终端只能由用户操作。" };
-		const wrong = branch && leavesTaskBranch(command, { ...branch, cwd: ctx.cwd });
+		const wrong = refused(command, ctx.cwd);
 		if (wrong) return { block: true, reason: wrong };
 		const what = danger(command);
 		if (!what && !readonly) return starts(event);
@@ -104,7 +118,27 @@ export default function (pi: ExtensionAPI) {
 			return;
 		}
 		// Hold the call until the user decides. The service runs the command; it never runs here.
-		const { text } = await session.link().call("confirm", { command, cwd: ctx.cwd, danger: what, key: event.toolCallId }, ctx.signal);
-		return { block: true, reason: text };
+		return { block: true, reason: await confirm(command, ctx.cwd, what, event.toolCallId, ctx.signal) };
+	});
+
+	// A model that brings its own tools (pi-acp) gets the two task tools and the same rules for its commands.
+	pi.events.on("acp:host-request", (request) => {
+		const tool = <T extends TSchema>(name: string, description: string, parameters: T, run: (params: Static<T>) => string) => ({
+			name, description, parameters,
+			call(params: unknown) {
+				if (!Value.Check(parameters, params)) throw new Error(`${name} 的参数不对：${[...Value.Errors(parameters, params)].slice(0, 3).map((error: any) => `${error.instancePath || error.path} ${error.message}`).join("；")}`);
+				return run(params as Static<T>);
+			},
+		});
+		(request as { bind(host: unknown): void }).bind({
+			tools: [tool("task_report", REPORT, ReportParameters, report), tool("task_ask", ASK, AskParameters, ask)],
+			/** Undefined lets the command run. Otherwise it does not run there, and the text says what came of it. */
+			async command(command: string, cwd: string, key: string, signal: AbortSignal) {
+				if (session.info()?.task?.readonly) return "这是只读任务，不能用命令。";
+				const wrong = refused(command, cwd), what = danger(command);
+				return wrong ?? (what && await confirm(command, cwd, what, key, signal));
+			},
+			running(calls: { tool: string; input: object }[]) { session.link().report("doing", { text: calls.length ? doing(calls.at(-1)!.tool, calls.at(-1)!.input) : "" }); },
+		});
 	});
 }

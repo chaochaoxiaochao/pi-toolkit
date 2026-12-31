@@ -4,12 +4,12 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { convertToLlm, getAgentDir, SettingsManager, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent';
 import type { Api, Message, Model, Provider, StreamOptions, TranscriptContext } from '@earendil-works/pi-ai';
-import { settings, discover, sessionModels } from '../src/catalog.ts';
+import { askingFirst, settings, discover, sessionModels } from '../src/catalog.ts';
 import { checkpoint, forkKey, forkPrefix, unseen, type Checkpoint, type ForkPoint } from '../src/context.ts';
 import { connect, type Launch } from '../src/connection.ts';
 import { installRenderer } from '../src/render.ts';
 import { output } from '../src/stream.ts';
-import { herdrChild, worktreeBridge } from '../src/bridges.ts';
+import { herdrChild, hostBridge, worktreeBridge } from '../src/bridges.ts';
 import { answerQuestions } from '../src/questions.ts';
 import { questionDialog } from '../src/question-ui.ts';
 
@@ -37,6 +37,7 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
   const points = new Map<string, ForkPoint>();
   let child: Awaited<ReturnType<typeof herdrChild>> | undefined;
   let worktree: Awaited<ReturnType<typeof worktreeBridge>>;
+  let supervisor: Awaited<ReturnType<typeof hostBridge>>;
   // Set when AGY schedules a worktree switch: end the AGY turn so Pi can switch after agent_settled.
   let switching = false;
   let busy = false;
@@ -44,7 +45,7 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
   const reset = () => {
     live?.close(); live = undefined; current = undefined;
     native = undefined;
-    child?.close(); child = undefined; worktree?.close(); worktree = undefined;
+    child?.close(); child = undefined; worktree?.close(); worktree = undefined; supervisor?.close(); supervisor = undefined;
   };
   pi.on('session_start', (_, context) => { ctx = context; });
   pi.on('session_shutdown', () => { reset(); ctx = undefined; memory = undefined; points.clear(); });
@@ -96,9 +97,9 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
       if (!dir) throw new Error('Missing Herdr task directory');
       if (launch.args.some(arg => arg.startsWith('--agent'))) throw new Error('Herdr selects its own ACP agent');
       child = await herdrChild(pi, dir);
-    } else worktree = await worktreeBridge(pi, host, () => { switching = true; live?.stopForSwitch(); });
-    live = connect(child ? { ...launch, args: [...launch.args, '--agent', child.name] } : launch, host.cwd);
-    const servers = child ? [child.mcp] : worktree ? [worktree.mcp] : [];
+    } else if (!(supervisor = await hostBridge(pi, host.cwd))) worktree = await worktreeBridge(pi, host, () => { switching = true; live?.stopForSwitch(); });
+    live = connect(child ? { ...launch, args: [...launch.args, '--agent', child.name] } : supervisor ? { ...launch, args: askingFirst(launch.args) } : launch, host.cwd);
+    const servers = [child, supervisor, worktree].flatMap(bridge => bridge ? [bridge.mcp] : []);
     current = await live.open(resume, servers, signal, fork);
     native = sessionModels(provider, live.sessionInfo);
     return live;
@@ -216,9 +217,12 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
         writer.start();
         let messageId: string | undefined;
         const result = await connection.prompt({ history, start, ...wire, signal: options.signal,
-          toolTimeoutMs: interactive ? null : undefined,
-          onRunningChange: setActivity,
+          toolTimeoutMs: interactive || supervisor ? null : undefined,
+          patient: !!supervisor,
+          next: () => supervisor?.next(),
+          onRunningChange(labels) { setActivity(labels); if (!labels.length) supervisor?.idle(); },
           async update(event) {
+            supervisor?.update(event);
             if ((event.sessionUpdate === 'agent_message_chunk' || event.sessionUpdate === 'agent_thought_chunk') && event.messageId) {
               messageId = event.messageId;
             }
@@ -228,10 +232,13 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
           shouldSteer: () => steering && !child && host.hasPendingMessages(),
           payload: async blocks => options.onPayload?.(blocks, model),
           async question(questions, signal) {
+            // Whoever supervises may be nowhere near this terminal.
+            if (supervisor) return '这里没有人能回答 ask_question。拿不准的用 task_ask 问，其余自己定，接着做。';
             if (!host.hasUI || child) return;
             return host.mode === 'tui' ? questionDialog(host.ui, questions, signal) : answerQuestions(host.ui, questions, signal);
           },
           async permission(request, signal) {
+            if (supervisor) return supervisor.permission(request, signal);
             const approved = child?.permission(request) ?? worktree?.permission(request);
             if (approved || child?.readOnly) return approved;
             if (!host.hasUI) return;

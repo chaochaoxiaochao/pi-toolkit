@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { test } from "node:test";
 import { danger, leavesTaskBranch, simpleCommands } from "../service/guard.mjs";
 import { nextRun, parseWhen } from "../service/when.mjs";
 import { doing } from "../service/texts.mjs";
+import { BOT_TOOLS } from "../service/tools.mjs";
 import { world } from "./world.mjs";
 
 test("guard finds pushes and recursive deletes, not mentions of them", () => {
@@ -34,7 +36,7 @@ test("schedule times", () => {
 
 test("the same held command never asks or runs twice", async (t) => {
 	const { service, dispatch, status } = await world(t);
-	const id = dispatch("push"), agent = service.partner(service.task(id));
+	const id = await dispatch("push"), agent = service.partner(service.task(id));
 	const call = { command: "git push", cwd: "/x", danger: "推送", key: "call-1" };
 	void service.confirm(agent, call);
 	void service.confirm(agent, call); // the partner reconnected
@@ -50,12 +52,12 @@ test("the same held command never asks or runs twice", async (t) => {
 
 test("a report the bot ignores is asked about once, then goes to the user", async (t) => {
 	const { service, dispatch, status } = await world(t);
-	const id = dispatch("quiet"), agent = service.partner(service.task(id));
+	const id = await dispatch("quiet"), agent = service.partner(service.task(id));
 	service.accept(agent, "a1", "ask", { question: "which?", options: ["x", "y"], recommended: "y", reason: "r" });
 	const report = service.waitingReport(service.task(id));
 	service.chase(service.task(id), report);
 	assert.equal(status(id), "running");
-	assert.equal(service.db.get("SELECT COUNT(*) AS n FROM outbox WHERE dedupe LIKE 'nag-%'").n, 1);
+	assert.equal(service.db.get("SELECT COUNT(*) AS n FROM messages WHERE dedupe LIKE 'nag-%'").n, 1);
 	service.chase(service.task(id), report);
 	assert.equal(status(id), "awaiting_user");
 	const [card] = service.pending(service.task(id), "choice");
@@ -63,18 +65,39 @@ test("a report the bot ignores is asked about once, then goes to the user", asyn
 	assert.equal(card.recommended, "option-2");
 });
 
-test("a task conversation only touches its own task, and nobody but the user merges", async (t) => {
+test("the conversation of a large task only touches its own task, and nobody but the user merges", async (t) => {
 	const { service, tool, dispatch } = await world(t);
-	const mine = dispatch("mine"), other = dispatch("other");
-	const conversation = service.agent(service.newAgent({ role: "conversation", taskId: mine }));
-	assert.throws(() => service.owned(conversation, other), /只管任务/);
-	assert.throws(() => service.tool(conversation, { name: "task_dispatch", args: {}, key: "x" }), /不能用/);
-	assert.throws(() => tool("task_merge", { task: mine }), /不能用/);
+	const mine = await dispatch("mine", { steps: ["a", "b"] }), other = await dispatch("other");
+	service.setTask(mine, { conversation: 9 });
+	const from = { conversation: 9, spoke: false, tasks: [mine] };
+	await assert.rejects(tool("task_stop", { task: other }, from), /只管任务/);
+	for (const name of ["task_dispatch", "project_add", "remember", "schedule_set", "herdr_agents"]) await assert.rejects(tool(name, {}, from), /不能用/, name);
+	assert.ok(!BOT_TOOLS.some(({ name }) => /merge|push|send|prompt/.test(name)));
 	assert.throws(() => service.requestMerge(mine), /不能合入/);
 });
 
+test("a tool call that a crash repeats is done once", async (t) => {
+	const { service, tool } = await world(t), call = { project: "shop", title: "once", goal: "g" };
+	const first = await tool("task_dispatch", call, { key: "same" });
+	assert.equal(await tool("task_dispatch", call, { key: "same" }), first);
+	assert.equal(service.db.get("SELECT COUNT(*) AS n FROM tasks").n, 1);
+});
+
+test("small things get a directory, and never one inside a project or the bot's own files", async (t) => {
+	const { service, home, repo, dispatch } = await world(t), free = { project: undefined };
+	const own = service.task(await dispatch("做个页面", { ...free, name: "Pelican Page!" }));
+	assert.equal(own.dir, join(service.home, "files", "pelican-page"));
+	assert.equal(own.branch, null);
+	assert.notEqual(service.task(await dispatch("again", { ...free, name: "pelican-page" })).dir, own.dir, "two tasks do not share a directory by accident");
+	assert.equal(service.task(await dispatch("same place", { ...free, dir: own.dir })).dir, own.dir, "but one may go on where another ended");
+	assert.equal(service.task(await dispatch("there", { ...free, dir: join(home, "there") })).dir, join(home, "there"));
+	for (const dir of [repo, join(repo, "docs"), service.home, join(service.home, "workspace")]) await assert.rejects(dispatch("bad", { ...free, dir }), /项目|自己用/, dir);
+	await assert.rejects(dispatch("both", { dir: "/tmp/x" }), /不能填 dir/);
+	assert.match(service.taskIntro(service.partner(own)).branch.worktree, /pelican-page$/);
+});
+
 test("the phone sees what a working partner does, not what it did", async (t) => {
-	const { service, dispatch } = await world(t), id = dispatch("fix");
+	const { service, dispatch } = await world(t), id = await dispatch("fix");
 	const task = service.task(id), partner = service.partner(task);
 	service.db.update("agents", partner.id, { state: "open" });
 	service.links.set(partner.id, { peer: { notify() {} }, busy: true });
@@ -96,19 +119,19 @@ test("the phone sees what a working partner does, not what it did", async (t) =>
 });
 
 test("a tap on an old card does not decide about a newer report; old open tasks stay on the phone", async (t) => {
-	const { service, dispatch, status } = await world(t), id = dispatch("first");
+	const { service, dispatch, status, put } = await world(t), id = await dispatch("first");
 	const report = () => service.db.insert("reports", { task_id: id, agent_id: service.partner(service.task(id)).id, phase: 0, attempt_id: String(Math.random()), kind: "report", payload: { summary: "x" }, state: "handled", created_at: 1 });
 	const old = report();
 	report();
-	service.setTask(id, { status: "awaiting_merge", queued_at: null });
-	assert.throws(() => service.sameReport(id, old), /新的汇报/);
+	put(id, "awaiting_merge");
+	assert.throws(() => service.sameReport(id, old), /新的结果/);
 	assert.equal(status(id), "awaiting_merge");
-	for (let i = 0; i < 101; i++) service.setTask(dispatch(`later ${i}`), { status: "stopped", queued_at: null });
+	for (let i = 0; i < 101; i++) put(await dispatch(`later ${i}`), "stopped");
 	assert.ok((await service.phone("bot.overview", {})).tasks.some((task) => task.id === id));
 });
 
 test("a partner that waits for its reviewer is not taken for one that stopped", async (t) => {
-	const { service, dispatch, status } = await world(t), id = dispatch("fix");
+	const { service, dispatch, status, put } = await world(t), id = await dispatch("fix");
 	const partner = service.partner(service.task(id));
 	service.db.update("agents", partner.id, { state: "open" });
 	service.links.set(partner.id, { peer: { notify() {} }, busy: true });
@@ -121,7 +144,7 @@ test("a partner that waits for its reviewer is not taken for one that stopped", 
 	assert.equal(status(id), "running");
 	await later(31); // it never came back
 	assert.equal(status(id), "unconfirmed");
-	service.setTask(id, { status: "running" });
+	put(id, "running");
 	await idle(false);
 	await later(10);
 	assert.equal(status(id), "unconfirmed");

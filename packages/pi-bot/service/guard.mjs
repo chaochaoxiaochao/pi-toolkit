@@ -110,7 +110,7 @@ const inside = (path, dir) => path === dir || path.startsWith(dir + sep);
  * Merging main into the task branch is fine.
  */
 export function leavesTaskBranch(command, { base: main, worktree, projects, cwd = worktree }) {
-	const only = `只能改自己的任务分支。合入 ${main} 由用户来点`;
+	const only = main ? `只能改自己的任务分支。合入 ${main} 由用户来点` : "这个任务不属于项目，不能动项目里的分支";
 	const path = (from, to) => resolve(from, to === "~" || to?.startsWith("~/") ? homedir() + to.slice(1) : to ?? homedir());
 	const isMain = (name) => name === main || name === `refs/heads/${main}` || name === `heads/${main}`;
 	let here = cwd;

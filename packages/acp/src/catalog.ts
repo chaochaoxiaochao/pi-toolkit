@@ -5,6 +5,8 @@ import { z } from 'zod';
 import type { Model } from '@earendil-works/pi-ai';
 
 const skipPermissions = '--dangerously-skip-permissions';
+/** The same launch, but AGY asks before it runs a command. */
+export const askingFirst = (args: string[]) => args.filter(arg => arg !== skipPermissions);
 const agent = z.strictObject({
   adapter: z.literal('antigravity').default('antigravity'),
   command: z.string().min(1).default('agy'),

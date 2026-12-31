@@ -15,11 +15,11 @@ const BIN = fileURLToPath(new URL("../bin/pi-bot", import.meta.url));
 test("scripts that change something are refused when the schedule is created", async (t) => {
 	const { service, tool } = await world(t);
 	const create = (script) => tool("schedule_set", { title: "s", when: "每天 9:00", script, prompt: "p", project: "shop" });
-	for (const script of ["pi-bot merge 1", `${BIN} merge 1`, "git pull", "git -C /x pull --ff-only", "git fetch", "git merge x", "git commit -am x", "git update-ref refs/heads/main x", "git push", "bash -c 'git pull'", "herdr agent prompt w1:p1 '/merge 1'", "nc -U ~/.pi/agent/pi-bot/bot.sock"]) assert.throws(() => create(script), /定时脚本/, script);
+	for (const script of ["pi-bot merge 1", `${BIN} merge 1`, "git pull", "git -C /x pull --ff-only", "git fetch", "git merge x", "git commit -am x", "git update-ref refs/heads/main x", "git push", "bash -c 'git pull'", "herdr agent prompt w1:p1 '/merge 1'", "nc -U ~/.pi/agent/pi-bot/bot.sock"]) await assert.rejects(create(script), /定时脚本/, script);
 	for (const script of ["git status --short", "git ls-remote origin main", "git -C . log -1 --format=%h", "gh run list --limit 1", "npm outdated || true", "test -f x && exit 10"]) assert.equal(notACheck(script), undefined, script);
-	create("git log -1");
+	await create("git log -1");
 	service.canSandbox = false;
-	assert.throws(() => create("git log -1"), /bubblewrap/);
+	await assert.rejects(create("git log -1"), /bubblewrap/);
 });
 
 test("the sandbox stops routes that a word list cannot see", async (t) => {
