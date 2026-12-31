@@ -3,7 +3,7 @@
 **English** | [简体中文](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/README.zh-CN.md)
 
 [![npm version](https://img.shields.io/npm/v/@maxiaochao/pi-bot)](https://www.npmjs.com/package/@maxiaochao/pi-bot)
-[![Pi compatibility](https://img.shields.io/badge/Pi-%3E%3D1.10.0-blue)](https://pi.dev)
+[![Pi compatibility](https://img.shields.io/badge/Pi-%3E%3D1.11.0-blue)](https://pi.dev)
 [![Standalone](https://img.shields.io/badge/pi--toolkit-standalone-orange)](https://github.com/chaochaoxiaochao/pi-toolkit#optional-integrations)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/package.json)
 
@@ -17,7 +17,7 @@ The bot's conversation and messages are in Chinese.
 
 ## Requirements
 
-- Linux with a systemd user session, Node.js 22.19+, Git 2.31+, Pi 1.10+ and [Herdr](https://herdr.dev) 0.9.5+
+- Linux with a systemd user session, Node.js 22.19+, Git 2.31+, Pi 1.11+ and [Herdr](https://herdr.dev) 0.9.5+
 - [Heeler for Android](https://github.com/chaochaoxiaochao/HeelerAndroid) to talk to the bot
 - Optional: [Herdr Subagents](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/README.md) or the full toolkit in Pi, for tasks you want reviewed
 - For schedules and for the shell of read-only partners: [bubblewrap](https://github.com/containers/bubblewrap), for example `sudo apt install bubblewrap`

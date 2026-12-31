@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Breaking:** the bot runs inside the service on pi-durable and has no terminal any more. Talk to it in Heeler for Android; `/pending`, `/merge`, `/sendback` and `/decide` in its terminal are gone, and `pi-bot merge` stays. Update the app together with this version.
+- Require Pi 1.11 and Node.js 22.19.
 - Coming from 0.1.0: tasks, decisions, schedules and task directories stay, and rules move to `USER.md`. The conversation starts afresh; old session files stay on disk.
 - A crash in the middle of an answer loses and repeats nothing. After a model error, tap once to try again.
 - Do small things that belong to no project right away, in the bot's own directory or where you say, and open the resulting page, picture or text on the phone.

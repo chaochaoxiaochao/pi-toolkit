@@ -3,7 +3,7 @@
 [English](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/README.md) | **简体中文**
 
 [![npm version](https://img.shields.io/npm/v/@maxiaochao/pi-bot)](https://www.npmjs.com/package/@maxiaochao/pi-bot)
-[![Pi compatibility](https://img.shields.io/badge/Pi-%3E%3D1.10.0-blue)](https://pi.dev)
+[![Pi compatibility](https://img.shields.io/badge/Pi-%3E%3D1.11.0-blue)](https://pi.dev)
 [![Standalone](https://img.shields.io/badge/pi--toolkit-standalone-orange)](https://github.com/chaochaoxiaochao/pi-toolkit#optional-integrations)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/package.json)
 
@@ -15,7 +15,7 @@
 
 ## 需要什么
 
-- 带 systemd 用户会话的 Linux，Node.js 22.19+，Git 2.31+，Pi 1.10+，[Herdr](https://herdr.dev) 0.9.5+
+- 带 systemd 用户会话的 Linux，Node.js 22.19+，Git 2.31+，Pi 1.11+，[Herdr](https://herdr.dev) 0.9.5+
 - [Heeler Android 版](https://github.com/chaochaoxiaochao/HeelerAndroid)，用来跟 bot 说话
 - 可选：Pi 里装 [Herdr Subagents](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/README.zh-CN.md) 或完整工具包，想让人审查时用
 - 定时和只读伙伴的 shell 需要 [bubblewrap](https://github.com/containers/bubblewrap)，例如 `sudo apt install bubblewrap`
