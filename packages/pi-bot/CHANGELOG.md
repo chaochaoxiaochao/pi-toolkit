@@ -14,6 +14,7 @@
 - Put worktrees in `<project>/.worktrees/<short-name>` on branch `bot/<short-name>`.
 - See the agents in your other Herdr sessions, without touching them.
 - Decide what is easy to change later, such as style or wording, without asking you, also when a partner asks. Only what is hard to undo reaches you.
+- Start a partner's work only once it has the model it should use. A model error reads as what to do about it; the provider's own words are in the service log.
 - Do not send a partner back to a command you refused.
 
 ## 2026-12-31 - v0.1.0

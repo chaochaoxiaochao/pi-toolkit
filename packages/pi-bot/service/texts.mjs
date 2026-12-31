@@ -4,6 +4,16 @@ const block = (title, body) => body ? `${title}\n${body}` : undefined;
 
 export const taskName = (task) => `任务 #${task.id}「${task.title}」`;
 
+/** What a model error means for the user, and what to do. Providers write English, commands and account names. */
+export function modelTrouble(message) {
+	const text = String(message), when = /约\s*\d+\s*(?:分钟|小时|天)后/.exec(text)?.[0].replace(/\s+/g, " ");
+	if (/quota|rate.?limit|usage.?limit|\b429\b|额度|配额|账号池暂时都不可用/i.test(text)) return `模型额度用完了，${when ? `${when}恢复，到时再试` : "等恢复后再试"}。`;
+	if (/unknown (model|provider)|no_model|找不到模型|model.*not (found|available)|no model/i.test(text)) return "模型没准备好。再试一次；还不行就在电脑上打开 Pi，看看默认模型能不能选。";
+	if (/\b40[13]\b|unauthori|forbidden|api key|log ?in|token.*(expired|invalid)|登录|授权/i.test(text)) return "模型的登录失效了。在电脑上的 Pi 里重新登录，再试一次。";
+	if (/timed? ?out|network|connect|fetch failed|socket|ECONN|ENOTFOUND|overloaded|\b5\d\d\b/i.test(text)) return "连不上模型服务。过一会再试一次。";
+	return "模型出错了。再试一次；还不行就换个模型。";
+}
+
 /** A partner that ends without a report, in words for the user. */
 export const SILENT = "伙伴停下了，没说做没做完";
 

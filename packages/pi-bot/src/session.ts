@@ -1,8 +1,10 @@
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { type ExtensionAPI, type ExtensionContext, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { type Delivery, ServiceLink } from "./link.ts";
 
 export const MESSAGE_TYPE = "pi-bot";
 const ACTIVITY_MS = 5000;
+/** How long a provider may take to list its models. */
+const MODEL_WAIT_MS = 20_000;
 
 export interface BotSession {
 	link(): ServiceLink;
@@ -18,17 +20,57 @@ interface Options {
 	waiting?(): boolean;
 }
 
+const nameOf = (model: { provider: string; id: string } | undefined) => model && `${model.provider}/${model.id}`;
+
+/**
+ * The model this session has to use, when Pi may have started with another one: Pi silently takes a different provider's
+ * model when the configured one is not listed yet (earendil-works/pi#8810).
+ */
+function expectedModel(ctx: ExtensionContext): string | undefined {
+	const used = ctx.sessionManager.getBranch().findLast((entry: any) => entry.type === "message" && entry.message.role === "assistant" && entry.message.provider !== "unknown") as any;
+	if (used) return `${used.message.provider}/${used.message.model}`;
+	// Pi itself refuses to start when a model named on its command line is missing.
+	if (process.env.PI_BOT_MODEL_GIVEN) return;
+	const settings = SettingsManager.create(ctx.cwd);
+	const [provider, model] = [settings.getDefaultProvider(), settings.getDefaultModel()];
+	if (!provider || !model || settings.getEnabledModels()?.length && ctx.model?.provider !== "unknown") return;
+	return `${provider}/${model}`;
+}
+
 /** Connects a partner's Pi session to the bot service: receives messages, confirms the ones the session stored, and reports when it is busy. */
 export function connectSession(pi: ExtensionAPI, options: Options = {}): BotSession {
 	const token = process.env.PI_BOT_TOKEN, socket = process.env.PI_BOT_AGENT_SOCK;
 	if (!token || !socket) throw new Error("这个扩展由 bot 服务加载，不能单独使用");
 	let link: ServiceLink | undefined, context: ExtensionContext | undefined, lastError: string | undefined, lastText: string | undefined, info: any, activityAt = 0;
 	const unconfirmed = new Set<number>();
+	let modelChecked = false, opening = 0, deliveries = Promise.resolve();
+
+	/** True once the session has its model. Checked until it is right, then never again: the user may switch in the terminal. */
+	const modelReady = async (ctx: ExtensionContext): Promise<boolean> => {
+		if (modelChecked) return true;
+		const expected = expectedModel(ctx);
+		const right = () => expected ? nameOf(ctx.model) === expected : !!ctx.model && ctx.model.provider !== "unknown";
+		if (!right() && expected) {
+			const at = expected.indexOf("/"), provider = expected.slice(0, at), id = expected.slice(at + 1);
+			if (!ctx.modelRegistry.find(provider, id)) await ctx.modelRegistry.refresh({ providers: [provider], signal: AbortSignal.timeout(MODEL_WAIT_MS) }).catch(() => {});
+			const model = ctx.modelRegistry.find(provider, id);
+			if (model) await pi.setModel(model);
+		}
+		if (!right()) console.error(`pi-bot: 模型 ${expected ?? "（没有默认模型）"} 不可用，现在是 ${nameOf(ctx.model) ?? "无"}`);
+		return modelChecked = right();
+	};
 
 	const storedIds = () => (context?.sessionManager.getEntries() ?? []).flatMap((entry: any) =>
 		entry.type === "custom_message" && entry.customType === MESSAGE_TYPE ? [entry.details?.id] : []);
 
-	const deliver = (delivery: Delivery) => {
+	const deliver = async (delivery: Delivery) => {
+		if (!link || !context) return;
+		if (!await modelReady(context)) {
+			// Nothing was started, so the same message can be sent again.
+			link?.tell("error", { message: "Unknown model" });
+			return link?.report("activity", { busy: false });
+		}
+		if (!link) return;
 		if (unconfirmed.has(delivery.id) || storedIds().includes(delivery.id)) return link!.tell("delivered", { id: delivery.id });
 		options.beforeDelivery?.(delivery);
 		const message = { customType: MESSAGE_TYPE, content: delivery.text, display: true, details: { id: delivery.id, kind: delivery.kind, taskId: delivery.taskId } };
@@ -40,15 +82,20 @@ export function connectSession(pi: ExtensionAPI, options: Options = {}): BotSess
 	// Connect after every extension's session_start: a message delivered earlier would run without, for example, account pools.
 	pi.on("resources_discover", (_event, ctx) => {
 		link?.close();
+		link = undefined;
+		const turn = ++opening;
+		void modelReady(ctx).then(() => { if (turn === opening) connect(ctx); });
+	});
+	const connect = (ctx: ExtensionContext) => {
 		link = new ServiceLink(socket, () => ({
 			token, sessionFile: ctx.sessionManager.getSessionFile(), sessionId: ctx.sessionManager.getSessionId(), pid: process.pid, idle: ctx.isIdle(), waiting: options.waiting?.() ?? false,
-			delivered: [...storedIds(), ...unconfirmed], model: ctx.model && `${ctx.model.provider}/${ctx.model.id}`, last: lastText, ...options.hello?.(),
+			delivered: [...storedIds(), ...unconfirmed], model: nameOf(ctx.model), last: lastText, ...options.hello?.(),
 		}), (method, params) => {
 			if (method === "ready") info = params;
-			else if (method === "deliver") deliver(params);
+			else if (method === "deliver") deliveries = deliveries.then(() => deliver(params)).catch((error) => console.error(error));
 		});
-	});
-	pi.on("session_shutdown", () => { link?.close(); link = undefined; unconfirmed.clear(); });
+	};
+	pi.on("session_shutdown", () => { opening++; link?.close(); link = undefined; unconfirmed.clear(); });
 	pi.on("message_end", (event) => {
 		const message = event.message as any;
 		if (message.role === "assistant") {
@@ -57,7 +104,7 @@ export function connectSession(pi: ExtensionAPI, options: Options = {}): BotSess
 		}
 		if (message.role === "custom" && message.customType === MESSAGE_TYPE && unconfirmed.delete(message.details?.id)) link?.tell("delivered", { id: message.details.id });
 	});
-	pi.on("agent_start", () => { lastError = undefined; link?.report("activity", { busy: true }); });
+	pi.on("agent_start", (_event, ctx) => { lastError = undefined; link?.report("activity", { busy: true, model: nameOf(ctx.model) }); });
 	const active = () => {
 		if (Date.now() - activityAt < ACTIVITY_MS) return;
 		activityAt = Date.now();

@@ -2,9 +2,9 @@
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 
 export default function (pi: any) {
-	pi.registerProvider("offline", {
+	const provider = (listed: boolean) => ({
 		name: "Offline", baseUrl: "http://127.0.0.1:1", api: "pi-bot-offline", apiKey: "fixture-not-a-secret",
-		models: [{ id: "echo", name: "Echo", reasoning: false, input: ["text"], contextWindow: 100000, maxTokens: 1000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }],
+		models: !listed ? [] : [{ id: "echo", name: "Echo", reasoning: false, input: ["text"], contextWindow: 100000, maxTokens: 1000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }],
 		streamSimple(model: any, context: any) {
 			const stream = createAssistantMessageEventStream();
 			queueMicrotask(() => {
@@ -21,4 +21,9 @@ export default function (pi: any) {
 			return stream;
 		},
 	});
+	pi.registerProvider("offline", provider(true));
+	// Its models are not there when Pi picks one at startup, only when somebody asks later.
+	let started = false;
+	pi.on("session_start", () => { started = true; });
+	pi.registerProvider("late", { ...provider(false), refreshModels: async () => started ? (await new Promise((resolve) => setTimeout(resolve, 1500)), provider(true).models) : [] });
 }

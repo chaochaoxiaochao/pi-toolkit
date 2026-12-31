@@ -57,7 +57,7 @@ test("a failed answer is told and does not hold back the next message", async (t
 	let broken = true;
 	const w = await ready(t, (request) => request.last === "bad" && broken ? fauxAssistantMessage("", { stopReason: "error", errorMessage: "invalid_request: no quota" }) : plain(request));
 	assert.match(await w.bot.answered(await w.bot.say(w.bot.main, { id: 1, kind: "said", text: "bad" })), /no quota/);
-	assert.match((await w.bot.messages(w.bot.main.id, 50)).at(-1).error, /no quota/);
+	assert.match((await w.bot.messages(w.bot.main.id, 50)).at(-1).error, /额度用完了/, "the phone gets words it can act on");
 	broken = false;
 	await w.bot.retry();
 	await w.bot.main.waitForIdle({ abortSignal: undefined, value() {} });

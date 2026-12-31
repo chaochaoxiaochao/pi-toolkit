@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { modelTrouble } from "../service/texts.mjs";
 import { isLive, look, next, summary, TABLE } from "../service/states.mjs";
 import { world } from "./world.mjs";
 
@@ -62,4 +63,17 @@ test("the phone gets words, not reasons to work something out", async (t) => {
 	service.requestMerge(id);
 	assert.deepEqual([view().name, view().tone, (await overview()).waiting.length], ["正在合入", "blue", 0]);
 	assert.ok(repo);
+});
+
+test("a model error reaches the phone as something to do, never as the provider wrote it", async (t) => {
+	const cases = {
+		"Unknown provider: unknown": /没准备好/, "Unknown model": /没准备好/, "ChatGPT 账号池暂时都不可用（…b41c：约 34 分钟后恢复）。可用 /codex_pool status 查看，#1 (me@example.invalid)。": /^模型额度用完了，约 34 分钟后恢复/,
+		"429 usage limit reached": /额度/, "401 Unauthorized: token expired": /重新登录/, "fetch failed ECONNRESET": /连不上/, "weird {json}": /出错了/,
+	};
+	for (const [raw, words] of Object.entries(cases)) { assert.match(modelTrouble(raw), words, raw); assert.doesNotMatch(modelTrouble(raw), /unknown|codex_pool|@|\{|4\d\d/i); }
+	const { service, dispatch } = await world(t), id = await dispatch("x"), partner = service.partner(service.task(id));
+	service.send(partner, "go", id);
+	service.modelError(partner, "Unknown provider: unknown");
+	const [card] = service.pending(service.task(id), "choice");
+	assert.doesNotMatch(JSON.stringify([card.question, card.reason, service.task(id).notice]), /unknown/i);
 });

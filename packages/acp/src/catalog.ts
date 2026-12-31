@@ -54,6 +54,14 @@ export function models(provider: string, listing: string | { modelId: string; na
   return [...catalog.values()];
 }
 
+/** The catalog Pi stored earlier. Empty when there is none or it cannot be read: then AGY is asked. */
+export function storedModels(provider: string, file: string): Model<'pi-acp'>[] {
+  try {
+    const found = JSON.parse(readFileSync(file, 'utf8'))[provider]?.models;
+    return Array.isArray(found) ? found.filter(m => m?.provider === provider && m.api === 'pi-acp' && typeof m.id === 'string') : [];
+  } catch { return []; }
+}
+
 export async function discover(provider: string, command: string) {
   const { stdout } = await promisify(execFile)(command, ['models'], { timeout: 15000 });
   return models(provider, stdout);

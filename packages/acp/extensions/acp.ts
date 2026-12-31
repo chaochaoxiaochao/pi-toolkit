@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileS
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { convertToLlm, getAgentDir, SettingsManager, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent';
-import type { Api, Message, Model, Provider, StreamOptions, TranscriptContext } from '@earendil-works/pi-ai';
-import { askingFirst, settings, discover, sessionModels } from '../src/catalog.ts';
+import type { Api, Message, Model, StreamOptions, TranscriptContext } from '@earendil-works/pi-ai';
+import { askingFirst, settings, discover, sessionModels, storedModels } from '../src/catalog.ts';
 import { checkpoint, forkKey, forkPrefix, unseen, type Checkpoint, type ForkPoint } from '../src/context.ts';
 import { connect, type Launch } from '../src/connection.ts';
 import { installRenderer } from '../src/render.ts';
@@ -26,9 +26,8 @@ function accountGeneration() {
   return value;
 }
 
-function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
+async function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
   let catalog: Model<'pi-acp'>[] = [];
-  let native: Model<'pi-acp'>[] | undefined;
   let listing: Promise<Model<'pi-acp'>[]> | undefined;
   let ctx: ExtensionContext | undefined;
   let live: ReturnType<typeof connect> | undefined;
@@ -44,7 +43,6 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
   let steering = false;
   const reset = () => {
     live?.close(); live = undefined; current = undefined;
-    native = undefined;
     child?.close(); child = undefined; worktree?.close(); worktree = undefined; supervisor?.close(); supervisor = undefined;
   };
   pi.on('session_start', (_, context) => { ctx = context; });
@@ -101,7 +99,8 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
     live = connect(child ? { ...launch, args: [...launch.args, '--agent', child.name] } : supervisor ? { ...launch, args: askingFirst(launch.args) } : launch, host.cwd);
     const servers = [child, supervisor, worktree].flatMap(bridge => bridge ? [bridge.mcp] : []);
     current = await live.open(resume, servers, signal, fork);
-    native = sessionModels(provider, live.sessionInfo);
+    const offered = sessionModels(provider, live.sessionInfo);
+    if (offered && JSON.stringify(offered.map(m => m.id)) !== JSON.stringify(catalog.map(m => m.id))) register(catalog = offered);
     return live;
   }
   function wireModel(model: Model<Api>, level: string) {
@@ -111,7 +110,7 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
   }
   function recordWindow(host: ExtensionContext, model: Model<Api>, size: number) {
     if (!Number.isSafeInteger(size) || size <= 0) return;
-    for (const entry of [model, host.model, ...(native ?? catalog)]) {
+    for (const entry of [model, host.model, ...catalog]) {
       if (entry?.provider === provider && entry.id === model.id) entry.contextWindow = size;
     }
   }
@@ -275,27 +274,28 @@ function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
     void run().catch(writer.fail);
     return writer.stream;
   }
-  const source = 'Local Antigravity CLI';
-  const adapter: Provider = {
-    id: provider, name: 'Antigravity (ACP)', baseUrl: 'stdio://acp',
-    auth: { apiKey: { name: source, async check() { return { type: 'api_key', source }; }, async resolve() { return { auth: {}, source }; } } },
-    getModels: () => native ?? catalog, stream, streamSimple: stream,
-    // `agy models` takes seconds. Startup restores Pi's stored catalog; interactive Pi refreshes it in the
-    // background. Only a run without a stored catalog waits for the CLI.
+  // Pi picks the startup model right after the extensions load, and takes another provider's when this one has no models
+  // or no known login by then. So both are given with the registration instead of in a refresh that Pi may not wait for.
+  // AGY signs in by itself; the key only tells Pi that nothing is missing.
+  const register = (models: Model<'pi-acp'>[]) => pi.registerProvider(provider, {
+    name: 'Antigravity (ACP)', baseUrl: 'stdio://acp', api: 'pi-acp', apiKey: 'signed-in-by-agy', models, streamSimple: stream,
     async refreshModels(context) {
-      const stored = context.stored?.models.filter((m): m is Model<'pi-acp'> => m.provider === provider && 'api' in m && m.api === 'pi-acp');
-      if (stored?.length) {
-        if (!await context.publish({ update: () => { catalog = stored; } }) || !context.allowNetwork) return;
-      } else if (catalog.length && !context.allowNetwork) return;
-      const fresh = await (listing ??= discover(provider, launch.command).finally(() => { listing = undefined; }));
-      if (context.signal.aborted) return;
-      await context.publish({ persist: { models: fresh, checkedAt: Date.now() }, update: () => { catalog = fresh; } });
+      if (context.allowNetwork) {
+        const fresh = await (listing ??= discover(provider, launch.command).finally(() => { listing = undefined; }));
+        if (context.signal.aborted) return catalog;
+        catalog = fresh;
+      }
+      if (catalog.length && (context.allowNetwork || !context.stored)) await context.publish({ persist: { models: catalog, checkedAt: Date.now() } });
+      return catalog;
     },
-  };
-  pi.registerProvider(adapter);
+  });
+  // `agy models` takes seconds. Only a start without a stored catalog waits for it.
+  catalog = storedModels(provider, join(getAgentDir(), 'models-store.json'));
+  if (!catalog.length) catalog = await discover(provider, launch.command).catch(() => []);
+  register(catalog);
 }
 
-export default function acp(pi: ExtensionAPI) {
+export default async function acp(pi: ExtensionAPI) {
   const agents = settings(join(getAgentDir(), 'acp.json'));
   // Pi checks local text length before session_before_compact. An AGY tool's full
   // output lives outside that text. Keep other providers and persisted settings untouched.
@@ -308,5 +308,5 @@ export default function acp(pi: ExtensionAPI) {
   pi.on('session_start', () => { proto.getCompactionSettings = settingsFor; });
   pi.on('session_shutdown', () => { if (proto.getCompactionSettings === settingsFor) proto.getCompactionSettings = original; });
   installRenderer(pi);
-  for (const [id, launch] of Object.entries(agents)) runtime(pi, id, launch);
+  await Promise.all(Object.entries(agents).map(([id, launch]) => runtime(pi, id, launch)));
 }

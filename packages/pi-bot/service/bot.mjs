@@ -4,6 +4,7 @@ import { chmodSync, readFileSync } from "node:fs";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { AssistantEntry, CompactionTask, createRegistry, defineExtension, defineTool, Harness, hook, LiveDoc, section, UserEntry } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { modelTrouble } from "./texts.mjs";
 import { BOT_TOOLS } from "./tools.mjs";
 
 /** What matters is in the ledger, and a small context is cheap to read again: compact long before the model's limit. */
@@ -131,7 +132,7 @@ export class Bot {
 			if (!cursor) break;
 		}
 		const messages = found.slice(0, limit).reverse(), { failure: error, busy } = this.state(id);
-		if (error && !busy) messages.push({ id: `error-${messages.at(-1)?.id}`, role: "assistant", text: "", error, at: (messages.at(-1)?.at ?? Date.now()) + 1 });
+		if (error && !busy) messages.push({ id: `error-${messages.at(-1)?.id}`, role: "assistant", text: "", error: modelTrouble(error), at: (messages.at(-1)?.at ?? Date.now()) + 1 });
 		return messages;
 	}
 }

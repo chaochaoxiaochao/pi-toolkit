@@ -541,6 +541,7 @@ export class BotService {
 		const link = this.links.get(agent.id);
 		link.activeAt = Date.now();
 		if (method === "activity") {
+			if (params.model && params.model !== agent.model) this.db.update("agents", agent.id, { model: params.model });
 			if (params.busy !== undefined) {
 				link.busy = params.busy;
 				if (!params.busy) link.doing = undefined;
@@ -646,11 +647,14 @@ export class BotService {
 		this.askAboutError(task, "伙伴", message, { outboxId: last.id, status: "running" });
 	}
 	askAboutError(task, who, message, source) {
-		this.move(task.id, "ask_user", { notice: `${who}的模型报错：${message}` });
+		// The phone gets what to do about it; the provider's own words are for the log.
+		console.error(`任务 #${task.id}，${who}的模型报错：${message}`);
+		const words = say.modelTrouble(message);
+		this.move(task.id, "ask_user", { notice: words });
 		this.decide(task, {
-			question: `${who}的模型报错，「${task.title}」停在这里。怎么办？`,
-			options: [{ id: "retry", label: "再试一次", detail: "额度恢复或换好模型后再点" }, { id: "stop", label: "停下这个任务", detail: "做过的改动会留着" }],
-			recommended: "retry", reason: String(message).slice(0, 500), source: { type: "error", ...source },
+			question: `${who}的模型现在用不了，「${task.title}」停在这里。怎么办？`,
+			options: [{ id: "retry", label: "再试一次", detail: "从停下的地方接着做" }, { id: "stop", label: "停下这个任务", detail: "做过的改动会留着" }],
+			recommended: "retry", reason: words, source: { type: "error", ...source },
 		});
 		this.fillSlots();
 	}
@@ -665,6 +669,7 @@ export class BotService {
 			this.db.update("messages", row.id, { state: "sent" });
 			this.bot.answered(submission).then((error) => {
 				if (this.stopped) return;
+				if (error) console.error(`Bot 的模型报错：${error}`);
 				this.db.tx(() => {
 					if (this.db.get("SELECT state FROM messages WHERE id=?", row.id).state === "sent") { this.db.update("messages", row.id, { state: "done" }); this.settled(row, error); }
 				});
@@ -686,7 +691,7 @@ export class BotService {
 	settled(row, error) {
 		const task = row.task_id && row.kind !== "note" ? this.task(row.task_id) : undefined;
 		if (!task) return;
-		if (error && isLive(task.status)) return this.askAboutError(task, "Bot ", error, { messageId: row.id, status: task.status });
+		if (error && isLive(task.status)) return this.askAboutError(task, "Bot", error, { messageId: row.id, status: task.status });
 		const report = row.report_id && this.db.get("SELECT * FROM reports WHERE id=? AND state='waiting'", row.report_id);
 		if (report) this.chase(task, this.report(report));
 	}
@@ -828,7 +833,7 @@ export class BotService {
 			if ((task.readonly || final) && model && this.pi.usesOwnTools(model)) args.push("--model", this.config.bot.model, "--thinking", this.config.bot.thinking);
 			else if (task.model) args.push("--model", task.model);
 		}
-		const pane = await this.herdr.createPane({ workspaceId, cwd, label, env: { PI_BOT_TOKEN: agent.token, PI_BOT_AGENT_SOCK: join(this.home, "agents.sock"), PI_BOT_ATTEMPTS: attempts, ...NO_PUSH_ENV } });
+		const pane = await this.herdr.createPane({ workspaceId, cwd, label, env: { PI_BOT_TOKEN: agent.token, PI_BOT_AGENT_SOCK: join(this.home, "agents.sock"), PI_BOT_ATTEMPTS: attempts, ...(args.includes("--model") ? { PI_BOT_MODEL_GIVEN: "1" } : {}), ...NO_PUSH_ENV } });
 		this.db.update("agents", agent.id, { pane_id: pane.paneId, workspace_id: pane.workspaceId });
 		if (shared && !workspaceId) this.db.run("UPDATE projects SET workspace_id=? WHERE name=?", pane.workspaceId, project.name);
 		// Herdr returns once Pi is idle, but a partner is at work as soon as it connects.

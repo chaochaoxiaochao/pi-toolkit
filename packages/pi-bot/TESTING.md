@@ -20,7 +20,7 @@ node scripts/pack-package.mjs ./packages/pi-bot --dry-run
 - `tests/access.test.mjs`: opening a terminal by hand stays within three partners, and the shell of a read-only partner or the final reviewer cannot change files, commits or refs.
 - `tests/schedule.test.mjs`: a schedule cannot merge. Creation refuses `pi-bot`, `herdr` and every Git command that is not a read. The second test stores scripts directly and proves that the sandbox alone stops the merge socket, `/proc` of other processes, hidden command names, direct edits of `.git`, remounting and the session bus, while an ordinary check still works. It needs bubblewrap.
 
-`load-test` loads the package entry, then runs `tests/load.mjs`: it opens the installed Pi inside its own process as the service does, and starts a partner in RPC mode with `extensions/task.ts`, a fake service socket and an offline model. It checks a held push, the single reminder, the report file, and a read-only partner that tries to write.
+`load-test` loads the package entry, then runs `tests/load.mjs`: it opens the installed Pi inside its own process as the service does, and starts a partner in RPC mode with `extensions/task.ts`, a fake service socket and an offline model. It checks that a partner whose default model is listed late waits for it, and that no other model ever gets the task, a held push, the single reminder, the report file, and a read-only partner that tries to write.
 
 `@earendil-works/pi-durable` is experimental and pinned to an exact version, together with `chord`. Move it only on purpose, to the version of the Pi you test with, and run everything on this page.
 

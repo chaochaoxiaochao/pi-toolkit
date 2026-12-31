@@ -11,18 +11,8 @@ const env = { ...process.env, HOME: cwd, PI_CODING_AGENT_DIR: cwd, ACP_LOG: log,
 delete env.PI_HERDR_SUBAGENTS_CHILD;
 mkdirSync(join(cwd, '.gemini'));
 const generation = join(cwd, '.gemini', 'pi-agy-generation');
-// Pi 1.10 can resolve the startup model before an extension provider's catalog is published
-// (earendil-works/pi#8810). Retry a launch once only for that failure; every other failure still fails.
-const startupRace = /Model "[^"]+" not found|No models available|No API key found for the selected model/;
-const retried = [];
-function run(args, retry = true) {
-  try {
-    return execFileSync(process.env.PI_TEST_BINARY || 'pi', ['-ne', '-ns', '--no-mcp', '-e', resolve('extensions/acp.ts'), ...args], { cwd, env, encoding: 'utf8', timeout: 25000, stdio: 'pipe' });
-  } catch (error) {
-    if (!retry || !startupRace.test(`${error.stderr}${error.stdout}`)) throw error;
-    retried.push(args.at(-1));
-    return run(args, false);
-  }
+function run(args) {
+  return execFileSync(process.env.PI_TEST_BINARY || 'pi', ['-ne', '-ns', '--no-mcp', '-e', resolve('extensions/acp.ts'), ...args], { cwd, env, encoding: 'utf8', timeout: 25000, stdio: 'pipe' });
 }
 try {
   writeFileSync(join(cwd, 'acp.json'), JSON.stringify({ agents: { agy: { command: resolve('tests/fixture.mjs') } } }));
@@ -71,8 +61,8 @@ try {
   assert.deepEqual([unreported.input, unreported.cacheRead, unreported.totalTokens], [38342, 119961, 159086]);
   delete env.ACP_NO_USAGE_UPDATE;
   const argv = readFileSync(env.ACP_ARGV_LOG, 'utf8').trim().split('\n').map(line => JSON.parse(line));
-  // Every AGY launch, including one from a retried run, adds the permission bypass exactly once.
-  assert.ok(argv.length >= 7 && argv.length <= 7 + retried.length, String(argv.length));
+  // Every AGY launch adds the permission bypass exactly once.
+  assert.equal(argv.length, 7);
   assert.deepEqual(argv, Array(argv.length).fill(['acp', '--dangerously-skip-permissions']));
   delete env.ACP_MISSING_SESSION;
   assert.match(run(['--approve', '--fork', snapshot, '-p', 'branch']), /All three checks passed/);
@@ -108,8 +98,7 @@ try {
   async function steerSession() {
     const pi = spawn(process.env.PI_TEST_BINARY || 'pi', ['-ne', '--no-session', '--no-mcp', '-e', resolve('extensions/acp.ts'), '--model', 'agy/fixture', '--mode', 'rpc'],
       { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
-    let stderr = '';
-    pi.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
+    pi.stderr.pipe(process.stderr);
     const timer = setTimeout(() => pi.kill(), 20000);
     const send = command => pi.stdin.write(JSON.stringify(command) + '\n');
     const ended = [];
@@ -167,11 +156,9 @@ try {
     }
     clearTimeout(timer);
     pi.kill();
-    const errored = ended.find(([role, stop]) => role === 'assistant' && stop === 'error');
-    return { ended, replies, compactions, compacted, stats, retriedTurn, race: !sent && (startupRace.test(stderr) || !!errored) };
+    return { ended, replies, compactions, compacted, stats, retriedTurn };
   }
-  let session = await steerSession();
-  if (session.race) { retried.push('steer'); session = await steerSession(); }
+  const session = await steerSession();
   const { ended, compactions, compacted } = session;
   assert.deepEqual(compactions, ['manual']);
   assert.equal(compacted?.details.used, 512);
@@ -206,8 +193,7 @@ try {
   async function cancelSession() {
     const pi = spawn(process.env.PI_TEST_BINARY || 'pi', ['-ne', '--no-session', '--no-mcp', '-e', resolve('extensions/acp.ts'), '--model', 'agy/fixture', '--mode', 'rpc'],
       { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
-    let stderr = '';
-    pi.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
+    pi.stderr.pipe(process.stderr);
     const timer = setTimeout(() => pi.kill(), 20000);
     const send = command => pi.stdin.write(JSON.stringify(command) + '\n');
     const stops = [];
@@ -235,10 +221,9 @@ try {
     }
     clearTimeout(timer);
     pi.kill();
-    return { stops, notices, race: !started && startupRace.test(stderr) };
+    return { stops, notices };
   }
-  let cancelled = await cancelSession();
-  if (cancelled.race) { retried.push('cancel'); cancelled = await cancelSession(); }
+  const cancelled = await cancelSession();
   assert.deepEqual(cancelled.stops, ['stop', 'aborted', 'aborted', 'stop', 'stop', 'aborted', 'stop']);
   assert.deepEqual(cancelled.notices.map(n => [n.notifyType, n.message]), [
     ['warning', 'Started a new AGY session with recent visible history only.'],
@@ -264,6 +249,6 @@ try {
   assert.notEqual(fallbackReq.params.sessionId, editedReq.params.sessionId);
   assert.match(fallbackReq.params.prompt[0].resource.text, /after-fork/);
   assert.equal(fallbackReq.params.prompt.at(-1).text, 'fallback');
-  if (retried.length) console.log(`retried after Pi startup race (earendil-works/pi#8810): ${retried.join(', ')}`);
+  execFileSync(process.execPath, [resolve('tests/startup.mjs')], { stdio: 'inherit' });
   console.log('PASS Pi discovery, tool projection, no tool replay, no Pi system injection, restore, missing-session recovery, cached model catalog, context usage, steering and cancel fork recovery');
 } finally { rmSync(cwd, { recursive: true, force: true }); }

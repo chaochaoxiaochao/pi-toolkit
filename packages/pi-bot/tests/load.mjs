@@ -20,7 +20,7 @@ async function until(what, check) {
 	throw new Error(`timed out: ${what}`);
 }
 
-async function session(role, extension, task) {
+async function session(role, extension, task, model = ["--model", "offline/echo"]) {
 	const path = join(home, `${role}.sock`), calls = [], events = [];
 	let peer;
 	const answers = {
@@ -28,9 +28,9 @@ async function session(role, extension, task) {
 		confirm: () => ({ text: "not run: the user said no" }),
 	};
 	const server = await listen(path, (socket) => { peer = new Peer(socket, (method, params) => { if (method !== "hello") calls.push([method, params]); return answers[method]?.(params) ?? {}; }); });
-	const child = spawn(process.env.PI_TEST_BINARY || "pi", ["--mode", "rpc", "-ne", "-ns", "--no-mcp", "-e", join(root, "tests/fixtures/provider.ts"), "-e", join(root, extension), "--model", "offline/echo", "--session-dir", join(home, role)], {
+	const child = spawn(process.env.PI_TEST_BINARY || "pi", ["--mode", "rpc", "-ne", "-ns", "--no-mcp", "-e", join(root, "tests/fixtures/provider.ts"), "-e", join(root, extension), ...model, "--session-dir", join(home, role)], {
 		cwd: home, stdio: ["pipe", "pipe", "inherit"],
-		env: { ...process.env, PI_CODING_AGENT_DIR: join(home, "agent"), PI_OFFLINE: "1", PI_BOT_TOKEN: "t", PI_BOT_AGENT_SOCK: path, PI_BOT_ATTEMPTS: join(home, `${role}-attempts`) },
+		env: { ...process.env, PI_CODING_AGENT_DIR: join(home, "agent"), PI_OFFLINE: "1", PI_BOT_TOKEN: "t", PI_BOT_AGENT_SOCK: path, ...(model.length ? { PI_BOT_MODEL_GIVEN: "1" } : {}), PI_BOT_ATTEMPTS: join(home, `${role}-attempts`) },
 	});
 	children.add(child);
 	let buffer = "";
@@ -62,6 +62,22 @@ try {
 	await until("report", () => partner.calls.some(([method]) => method === "report"));
 	assert.ok(readdirSync(join(home, "partner-attempts")).some((name) => name.endsWith(".report.json")));
 	partner.close();
+	// The user's default model is listed late, and another provider is there from the start: Pi starts with the wrong one.
+	writeFileSync(join(home, "agent", "settings.json"), JSON.stringify({ defaultProvider: "late", defaultModel: "echo" }));
+	const late = await session("late", "extensions/task.ts", { id: 9, title: "late" }, []);
+	late.deliver('call task_report {"status":"done","summary":"s","verification":"v","decisions":[],"deviations":"","handoff":""}');
+	await until("late report", () => late.calls.some(([method]) => method === "report"));
+	assert.deepEqual([...new Set(late.log().filter((entry) => entry.message?.role === "assistant").map((entry) => entry.message.provider))], ["late"], "the work is done by the configured model only");
+	late.close();
+	// And when it never comes, nothing is started at all.
+	writeFileSync(join(home, "agent", "settings.json"), JSON.stringify({ defaultProvider: "nowhere", defaultModel: "echo" }));
+	const none = await session("none", "extensions/task.ts", { id: 10, title: "none" }, []);
+	none.deliver("hello");
+	await until("model error", () => none.calls.some(([method]) => method === "error"));
+	assert.ok(!none.log().some((entry) => entry.message?.role === "assistant"), "no other model gets the task");
+	none.close();
+	writeFileSync(join(home, "agent", "settings.json"), "{}");
+
 	const sandbox = sandboxArgs({ readOnly: [join(home, "partner")], hidden: [], cwd: home });
 	const reader = await session("reader", "extensions/task.ts", { id: 8, title: "look", readonly: true, sandbox });
 	const results = () => reader.log().filter((entry) => entry.message?.role === "toolResult").map((entry) => ({ tool: entry.message.toolName, error: entry.message.isError, text: JSON.stringify(entry.message.content) }));
