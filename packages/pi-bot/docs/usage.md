@@ -19,7 +19,7 @@ You talk to the bot on the phone. `pi-bot merge` is there for the terminal; the 
 
 ## Who decides
 
-The bot answers what `AGENTS.md` or the code already answers, and sends unfinished work back. You decide product behaviour, public interfaces, database structure and important dependencies. After three returns without success the task comes to you.
+The bot decides what is easy to change later: style, wording, layout, implementation details, and whatever `AGENTS.md` or the code already answers. It adds no features you did not ask for, and sends unfinished work back. You decide what is hard to undo: how a product that people already use behaves, public interfaces, how data is stored, important dependencies and costs. After three returns without success the task comes to you.
 
 Merging, pushing and deleting always need your own action. A held push or recursive delete runs once, in the bot service, after you allow it.
 

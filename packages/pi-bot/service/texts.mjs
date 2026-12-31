@@ -76,7 +76,7 @@ export function askWake(task, ask, { decisions }) {
 		options?.length > 0 && `选项：${options.join("；")}`,
 		recommended && `伙伴建议：${recommended}`,
 		reason && `依据：${reason}`, "",
-		`你能定就用 task_reply 回答，该用户定的用 ask_user 问他。task=${task.id}。`,
+		`做错了好改的你定，用 task_reply 回答；不好改的才用 ask_user 问用户。task=${task.id}。`,
 	);
 }
 

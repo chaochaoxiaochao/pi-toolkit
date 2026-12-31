@@ -13,6 +13,7 @@
 - Tell partners only what is wanted. A review happens when you ask or the change is risky, a check is added when you ask, and the card says what nobody checked.
 - Put worktrees in `<project>/.worktrees/<short-name>` on branch `bot/<short-name>`.
 - See the agents in your other Herdr sessions, without touching them.
+- Decide what is easy to change later, such as style or wording, without asking you, also when a partner asks. Only what is hard to undo reaches you.
 - Do not send a partner back to a command you refused.
 
 ## 2026-12-31 - v0.1.0

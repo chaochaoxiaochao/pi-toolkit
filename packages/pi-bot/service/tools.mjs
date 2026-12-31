@@ -27,7 +27,7 @@ export const BOT_TOOLS = [
 		parameters: params({ task, report: { type: "integer", description: "汇报编号" }, verdict: { type: "string", enum: ["pass", "return"] }, reason: string("依据；退回时写清哪里不对、要改成什么") }, ["task", "report", "verdict", "reason"]),
 	},
 	{
-		name: "ask_user", everywhere: true, description: "给用户发一张决定卡片。只用于你不能替用户定的事。",
+		name: "ask_user", everywhere: true, description: "给用户发一张决定卡片。只用于做错了不好改的事。",
 		parameters: params({
 			task, question: string("一句话的问题，不看上下文也能懂"),
 			options: { ...list(params({ id: string("简短的英文编号"), label: string("几个字"), detail: string("一句话说明后果") }, ["id", "label"])), minItems: 2 },

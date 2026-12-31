@@ -24,6 +24,10 @@ node scripts/pack-package.mjs ./packages/pi-bot --dry-run
 
 `@earendil-works/pi-durable` is experimental and pinned to an exact version, together with `chord`. Move it only on purpose, to the version of the Pi you test with, and run everything on this page.
 
+## Changes to what the bot is told
+
+`npm --prefix packages/pi-bot run test:judgment` asks the real model from `~/.pi/agent/pi-bot.json` (or `PI_BOT_TEST_MODEL`) nine questions a partner might ask, twice each, and uses quota. What is easy to change later the bot must decide itself, without adding features; what is hard to undo must reach the user. A scripted model cannot show this. Run it after any change to `prompts/bot.md`, `service/tools.mjs` or the texts that wake the bot.
+
 ## Changes to scheduling, sessions or merging
 
 Test with the real service, Herdr and Pi, a temporary `HOME` and an offline scripted provider, so that neither the user's sessions nor quota are touched. Cover at least: two large tasks in parallel, closing a partner's terminal while a command runs, `kill -9` of the service while a partner works and a card waits, `kill -9` while the bot answers, a merge conflict, “stop everything”, and a ledger from 0.1.0.

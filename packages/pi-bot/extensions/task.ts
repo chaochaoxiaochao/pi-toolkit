@@ -35,7 +35,7 @@ const AskParameters = Type.Object({
 });
 
 const REPORT = "交活：汇报这次做的结果。只有调用它才算完成，调用后这一轮就结束。";
-const ASK = "问一个 AGENTS.md 和代码里都找不到答案的问题。调用后这一轮结束，答案会作为新消息送来。";
+const ASK = "问一个 AGENTS.md 和代码里都找不到答案、做错了又不好改的问题。好改的自己定，写进汇报的 decisions。调用后这一轮结束，答案会作为新消息送来。";
 const OWN_TOOLS = /\bpi-bot\s+(merge|project|install|uninstall)\b|\b(bot|agents)\.sock\b|\bherdr\b.*\b(agent|pane)\s+(prompt|send-keys|send-text|run)\b/;
 
 export default function (pi: ExtensionAPI) {
