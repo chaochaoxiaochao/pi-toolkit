@@ -87,8 +87,6 @@ async function missing() {
 	const lacks = [];
 	for (const name of ["pi", "herdr", "git", "systemctl"]) if ((await run("bash", ["-c", `command -v ${name}`])).code !== 0) lacks.push(name);
 	if (lacks.length) return `缺少 ${lacks.join("、")}。装好后再试`;
-	const packages = await run("pi", ["list"]);
-	if (packages.code === 0 && !/pi-toolkit|herdr-subagents/.test(packages.stdout)) return "缺少审查用的 Herdr Subagents。先运行 pi install npm:@maxiaochao/pi-herdr-subagents";
 }
 
 async function install() {
@@ -119,6 +117,8 @@ WantedBy=default.target
 	await systemctl("daemon-reload");
 	await systemctl("enable", UNIT);
 	await systemctl("restart", UNIT);
+	const packages = await run("pi", ["list"]);
+	if (packages.code === 0 && !/pi-toolkit|herdr-subagents/.test(packages.stdout)) console.log("想让 Bot 找人审查改动，再装一个：pi install npm:@maxiaochao/pi-herdr-subagents");
 	console.log(`已安装并启动 ${UNIT}。\n登录前也要运行的话，再执行：loginctl enable-linger\n下一步：告诉 bot 要管哪些目录，或写进 ${config} 的 projects。`);
 }
 

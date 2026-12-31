@@ -46,6 +46,7 @@ test("the same held command never asks or runs twice", async (t) => {
 	service.answer({ id: cards[0].id, option: "deny" });
 	assert.equal(status(id), "running");
 	assert.match((await service.confirm(agent, call)).text, /没有执行/, "a repeat after the answer gets the result");
+	assert.deepEqual(service.decided(service.task(id)), [{ question: "git push", answer: "不允许", by: "user" }], "the bot hears about it with the report");
 	void service.confirm(agent, { ...call, key: "call-2" });
 	assert.equal(service.pending(service.task(id), "confirm").length, 1, "a new call asks again");
 });

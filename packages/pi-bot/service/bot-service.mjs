@@ -146,7 +146,11 @@ export class BotService {
 	report(row) { return row && { ...row, payload: JSON.parse(row.payload), evidence: JSON.parse(row.evidence) }; }
 	waitingReport(task) { return this.report(this.db.get("SELECT * FROM reports WHERE task_id=? AND state='waiting' ORDER BY id DESC", task.id)); }
 	pending(task, kind) { return this.db.all("SELECT * FROM decisions WHERE task_id=? AND status='pending' AND kind=? ORDER BY id", task.id, kind); }
-	decided(task) { return this.db.all("SELECT question, answer, options, by_whom FROM decisions WHERE task_id=? AND status='answered' AND kind='choice' ORDER BY id", task.id).map((row) => ({ question: row.question, answer: this.answerLabel(row), by: row.by_whom })); }
+	/** What is settled about a task, also which commands the user allowed or refused: the bot must not ask a partner to try those again. */
+	decided(task) {
+		return this.db.all("SELECT kind, question, answer, options, by_whom FROM decisions WHERE task_id=? AND status='answered' AND kind IN ('choice','confirm') ORDER BY id", task.id)
+			.map((row) => ({ question: row.kind === "confirm" ? row.question.split("\n").slice(1).join(" ") : row.question, answer: this.answerLabel(row), by: row.by_whom }));
+	}
 	answerLabel(row) { return json(row.options, []).find((option) => option.id === row.answer)?.label ?? row.answer; }
 
 	decisionView(row) {
@@ -1144,6 +1148,8 @@ const PHONE = {
 		if (!this.db.get("SELECT 1 FROM messages WHERE dedupe=?", dedupe)) { this.tell(null, "said", text(words, "text"), { dedupe }); this.chatChanged(); }
 		return { ok: true };
 	},
+	/** Tries again after a model error. */
+	async "chat.retry"() { await this.bot.retry(); return { ok: true }; },
 	async "project.add"(params) { return { project: await this.addProject(params) }; },
 	"project.list"() { return { projects: this.db.all("SELECT * FROM projects ORDER BY name").map(projectView) }; },
 	"project.remove"({ name }) {

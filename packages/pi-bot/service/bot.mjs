@@ -96,6 +96,11 @@ export class Bot {
 		const end = await submission.wait(context);
 		return end.status === "unanswered" && !["aborted", "reset"].includes(end.reason) ? failure(end) : undefined;
 	}
+	/** Answers what a failed run left unanswered, without the user saying it again. */
+	async retry() {
+		if (!this.state().failure || this.state().busy) return;
+		await this.main.submit({ type: "continue" }, context);
+	}
 	async withdraw(id) { await (await this.harness.submission(id, context))?.abort(context); }
 	async abort(id) { await (await this.conversation(id))?.abort(context); }
 

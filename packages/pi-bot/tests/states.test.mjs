@@ -52,7 +52,7 @@ test("the phone gets words, not reasons to work something out", async (t) => {
 	const view = () => service.taskView(service.task(id)).view, overview = () => service.phone("bot.overview", {});
 	assert.equal(view().words, "伙伴正在干活");
 	service.stuck(service.task(id), "伙伴停下了，没说做没做完");
-	assert.deepEqual([view().name, view().words, view().track], ["出问题了", "点进来看看怎么回事", []]);
+	assert.deepEqual([view().name, view().words, view().track], ["出问题了", "不确定做没做完", []]);
 	assert.equal((await overview()).line, "1 个出问题");
 	put(id, "awaiting_merge");
 	service.db.update("tasks", id, { diff: { files: 1, added: 2, removed: 0 } });

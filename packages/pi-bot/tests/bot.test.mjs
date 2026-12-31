@@ -54,9 +54,17 @@ test("a tool learns what the bot is at; what the service says is no message of t
 });
 
 test("a failed answer is told and does not hold back the next message", async (t) => {
-	const w = await ready(t, (request) => request.last === "bad" ? fauxAssistantMessage("", { stopReason: "error", errorMessage: "invalid_request: no quota" }) : plain(request));
+	let broken = true;
+	const w = await ready(t, (request) => request.last === "bad" && broken ? fauxAssistantMessage("", { stopReason: "error", errorMessage: "invalid_request: no quota" }) : plain(request));
 	assert.match(await w.bot.answered(await w.bot.say(w.bot.main, { id: 1, kind: "said", text: "bad" })), /no quota/);
 	assert.match((await w.bot.messages(w.bot.main.id, 50)).at(-1).error, /no quota/);
+	broken = false;
+	await w.bot.retry();
+	await w.bot.main.waitForIdle({ abortSignal: undefined, value() {} });
+	assert.deepEqual((await w.bot.messages(w.bot.main.id, 50)).map(({ text }) => text), ["bad", "re: bad"], "answered without saying it again");
+	await w.bot.retry(); // nothing failed: does nothing
+	broken = true;
+	await w.bot.answered(await w.bot.say(w.bot.main, { id: 3, kind: "said", text: "bad" }));
 	assert.equal(await w.bot.answered(await w.bot.say(w.bot.main, { id: 2, kind: "said", text: "good" })), undefined);
 	const now = await w.bot.messages(w.bot.main.id, 50);
 	assert.equal(now.at(-1).text, "re: good");

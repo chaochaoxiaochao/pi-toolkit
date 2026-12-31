@@ -125,7 +125,7 @@ const WORDS = {
  */
 export function taskWords(task, { answered }) {
 	const { status, steps } = task, report = task.reports.at(-1), over = ["done", "merged"].includes(status);
-	const words = status === "running" ? task.doing || "伙伴正在干活" : status === "unconfirmed" ? "点进来看看怎么回事" : status === "merged" ? `已经在 ${task.base} 里`
+	const words = status === "running" ? task.doing || "伙伴正在干活" : status === "unconfirmed" ? "不确定做没做完" : status === "merged" ? `已经在 ${task.base} 里`
 		: status === "awaiting_merge" && task.merging ? "收到，合好了告诉你" : status === "awaiting_user" && answered ? "已经按你说的去做" : WORDS[status];
 	const changes = !!task.project && !task.readonly && !!report && ["awaiting_merge", "merged", "done"].includes(status);
 	const notes = !changes ? [] : [
