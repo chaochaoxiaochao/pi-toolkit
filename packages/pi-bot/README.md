@@ -7,20 +7,21 @@
 [![Standalone](https://img.shields.io/badge/pi--toolkit-standalone-orange)](https://github.com/chaochaoxiaochao/pi-toolkit#optional-integrations)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/package.json)
 
-Say one sentence, and one bot finds the project, starts a visible Pi partner in its own worktree, checks the result, and asks you only when you must decide.
+Say one sentence on your phone, and one bot gets it done: it starts a visible Pi partner, checks the result, and asks you only when you must decide.
 
-**Why:** Running several projects means switching directories, starting Pi and watching each one. Pi Bot does those three steps. It cannot merge or push: you do that with one tap.
+**Why:** Running several projects means switching directories, starting Pi and watching each one. Pi Bot does those three steps, also for small things that belong to no project. It cannot merge or push: you do that with one tap.
 
-![One sentence becomes a fixed, checked and reviewed branch that waits for you to merge](docs/screenshot.png)
+![A partner fixes a bug in its own worktree and reports; the branch then waits for you to merge](docs/screenshot.png)
 
 The bot's conversation and messages are in Chinese.
 
 ## Requirements
 
-- Linux with a systemd user session, Node.js 22.13+, Git 2.31+, Pi 1.10+ and [Herdr](https://herdr.dev) 0.9.5+
-- [Herdr Subagents](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/README.md) or the full toolkit in Pi. Partners use its `reviewer`, and a small task without a review is sent back.
+- Linux with a systemd user session, Node.js 22.19+, Git 2.31+, Pi 1.10+ and [Herdr](https://herdr.dev) 0.9.5+
+- [Heeler for Android](https://github.com/chaochaoxiaochao/HeelerAndroid) to talk to the bot
+- Optional: [Herdr Subagents](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/README.md) or the full toolkit in Pi, for tasks you want reviewed
 - For schedules and for the shell of read-only partners: [bubblewrap](https://github.com/containers/bubblewrap), for example `sudo apt install bubblewrap`
-- A signed-in model for the bot. The default is `openai-codex/gpt-6.3-astra` with medium thinking.
+- A model you are signed in to in Pi. The default is `openai-codex/gpt-6.3-astra` with medium thinking. Providers and account pools from your extensions work too.
 
 ## Install & Update
 
@@ -39,10 +40,12 @@ Then run these inside Pi:
 
 Update with `pi update npm:@maxiaochao/pi-bot`, then run `/pi-bot install` again to restart the service. Running partners keep working.
 
+**From 0.1.0:** update the app as well; an old one cannot show the new bot. Tasks, decisions, schedules and task directories stay as they are, and the rules you gave move to `USER.md`. The bot has no terminal any more, and its conversation starts afresh; the old session files stay on disk.
+
 ## Demo
 
 <details>
-<summary>Watch one sentence become a merge (GIF)</summary>
+<summary>Watch a partner work and its branch merge (GIF)</summary>
 
 ![Pi Bot walkthrough](docs/demo.gif)
 
@@ -50,28 +53,31 @@ Update with `pi update npm:@maxiaochao/pi-bot`, then run `/pi-bot install` again
 
 ## Quick start
 
-Open the bot with `herdr session attach bot`. First tell it which projects it may work in: “manage ~/code/shop”, or “start a new project called notes”. It never searches your computer. Then say what you want, for example “the coupon total in shop is wrong, take a look”. When a card waits for you, `/pending` lists it and `/merge 1` merges task 1 into your local `main`. Pushing is always a separate question.
+Add the computer once in Heeler over SSH. When Pi and Herdr are there and the bot is not, the app offers **Install Bot**. Then the bot is at the top of the Agent page. No port is opened on the computer.
 
-You do not have to write a check command. The first partner that changes a project uses the one it finds, or adds one with a verify skill, and you see it on the merge card.
+- “Make a pelican riding a bicycle in HTML” is done right away. Tap the file to see the page in the app.
+- “Manage ~/code/shop” puts a project on the bot's list. It never searches your computer. Then say “the coupon total in shop is wrong, take a look”.
+- When a card waits for you, tap to merge into your local `main`, choose, or send it back. Pushing is always a separate question.
+- “From now on, keep it short” is remembered. You can read and change who the bot is and what you like on the phone.
 
-**On your phone:** add the computer once in [Heeler for Android](https://github.com/chaochaoxiaochao/HeelerAndroid) over SSH. A version with Bot support offers **Install Bot** when Pi and Herdr are there and the bot is not, then shows the bot at the top of the Agent page. No port is opened on the computer.
-
-[Usage, settings & troubleshooting](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/usage.md) · [Phone protocol](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/protocol.md) · [Measurements](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/measurements.md)
+[Usage, settings & troubleshooting](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/usage.md) · [Phone protocol](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/protocol.md) · [Measurements](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/measurements.md) · [Emulator log](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/emulator-log.md)
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    You["You: phone or terminal"] -->|"chat"| Bot["Bot conversation: judges"]
-    You -->|"merge, choose, stop"| Service["Bot service: records and runs"]
-    Bot -->|"dispatch, answer, judge"| Service
-    Service -->|"start, relay"| Partner["Partners: Pi in worktrees"]
-    Partner -->|"report, ask"| Service
+    You["You: phone"] -->|"chat"| Bot["Bot: judges"]
+    You -->|"merge, choose, stop"| Ledger["Service: records and runs"]
+    subgraph One process
+        Bot -->|"dispatch, answer, judge"| Ledger
+    end
+    Ledger -->|"start, relay"| Partner["Partners: Pi in Herdr"]
+    Partner -->|"report, ask"| Ledger
 ```
 
-- **The bot service** is a plain program and the only writer of the ledger. It starts partners, reruns your check command, looks up the review, queues merges and runs schedules. It never calls a model.
-- **The bot** is a Pi session that judges. A large task gets its own forked conversation, so tasks do not mix.
-- **Partners** are full Pi sessions with your extensions and the project's `AGENTS.md`, at most three at a time.
+- **The service** is the only writer of the ledger. It starts partners, reruns your check command, queues merges and runs schedules. One table says how a task moves from state to state; the phone shows what the service says.
+- **The bot** runs inside the service on [pi-durable](https://github.com/earendil-works/pi/tree/main/packages/durable). It stores every step first, so a crash in the middle of an answer loses and repeats nothing. A large task gets its own conversation.
+- **Partners** are full Pi sessions with your extensions and the project's `AGENTS.md`, at most three at a time. You can watch and type along with `herdr session attach bot` or from the phone. AGY models work through [Pi ACP](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/README.md) 0.2.0+.
 
 Holding back pushes and recursive deletes stops mistakes. It is not a security sandbox.
 

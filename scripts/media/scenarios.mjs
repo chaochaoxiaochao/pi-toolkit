@@ -6,7 +6,8 @@
 import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { connect } from "node:net";
+import { dirname, join, resolve } from "node:path";
 import {
   REPO_ROOT,
   encodeFramesToGif,
@@ -1187,7 +1188,7 @@ async function recordAgyPool() {
   }
 }
 
-/** @maxiaochao/pi-bot: the real service, Herdr session, partner and reviewer; only the model is scripted. */
+/** @maxiaochao/pi-bot: the real service, Herdr session and partner; only the model is scripted. The sentence goes in the way the phone sends it. */
 async function recordPiBot() {
   const home = mkdtempSync(join(tmpdir(), "media-pi-bot-"));
   const agentDir = join(home, ".pi/agent"), repo = join(home, "code/shop-api");
@@ -1202,10 +1203,10 @@ async function recordPiBot() {
     initNightOwlAgentDir(agentDir, { defaultProvider: "demo", defaultModel: "gpt-6.3-astra", defaultProjectTrust: "always",
       extensions: [join(home, "provider.ts"), join(REPO_ROOT, "packages/herdr-subagents/extensions/herdr-subagents.ts")] });
     writeFileSync(join(home, ".bashrc"), "PS1='$ '\n");
+    writeFileSync(join(home, ".sudo_as_admin_successful"), ""); // no hint about sudo in the picture
     mkdirSync(join(home, ".config/herdr"), { recursive: true });
     writeFileSync(join(home, ".config/herdr/config.toml"), "onboarding = false\n");
     writeFileSync(join(home, ".gitconfig"), "[user]\n\tname = Demo\n\temail = demo\n[init]\n\tdefaultBranch = main\n");
-    writeFileSync(join(agentDir, "herdr-subagents.json"), JSON.stringify({ personas: { reviewer: { model: "demo/gpt-6.3-astra", extensions: ["provider"] } } }));
     writeFileSync(join(agentDir, "pi-bot.json"), JSON.stringify({ bot: { model: "demo/gpt-6.3-astra", thinking: "off" }, maxPartners: 3 }));
     writeDemoProvider(join(home, "provider.ts"), { modelId: "gpt-6.3-astra", handlerSource: `
         const text = (m) => typeof m.content === "string" ? m.content : m.content.map((part) => part.text ?? "").join("");
@@ -1213,40 +1214,53 @@ async function recordPiBot() {
         const turn = context.messages.slice(at + 1).filter((m) => m.role === "assistant").length;
         const call = (name, args) => emitToolCalls(stream, [{ id: name + Date.now(), name, arguments: args }]);
         const report = /任务 #(\\d+)[\\s\\S]*汇报 #(\\d+)/.exec(last);
-        if (last === "优惠券叠加算错了，看下") return turn ? streamText(stream, "好，在 shop-api 里开始查了。") : call("task_dispatch", { project: "shop-api", title: "优惠券叠加算错", goal: "满减和折扣同时用时金额不对。找到原因并修复，补上测试，不改接口。" });
-        if (report) return turn ? streamText(stream, "修好了，检查和审查都过了，等你合入。") : call("task_judge", { task: Number(report[1]), report: Number(report[2]), verdict: "pass", reason: "符合要求" });
+        if (last === "优惠券叠加算错了，看下") return turn ? streamText(stream, "好，在 shop-api 里开始查了。") : call("task_dispatch", { project: "shop-api", name: "fix-coupon", title: "优惠券叠加算错", goal: "满减和折扣同时用时金额不对。找到原因并修复，补上测试，不改接口。" });
+        if (report && !turn) await new Promise((r) => setTimeout(r, 5000)); // the partner's terminal closes once its work is accepted
+        if (report) return turn ? streamText(stream, "修好了，检查也过了，等你合入。") : call("task_judge", { task: Number(report[1]), report: Number(report[2]), verdict: "pass", reason: "符合要求" });
         if (last.startsWith("任务 #")) {
           await new Promise((r) => setTimeout(r, 900));
           return [
             () => call("bash", { command: "sed -i 's/price \\\\* rate - off/(price - off) * rate/' coupon.mjs && echo 'assert.equal(pay(100, 20, 0.5), 40);' >> test.mjs && node test.mjs && git commit -qam '先满减再打折'" }),
-            () => call("herdr_subagents", { tasks: [{ name: "审查", agent: "reviewer", prompt: "审查当前分支的改动" }] }),
             () => call("task_report", { status: "done", summary: "满减和折扣的计算顺序写反了，已改正。", verification: "node test.mjs 通过", decisions: [], deviations: "", handoff: "" }),
           ][turn]();
         }
-        await new Promise((r) => setTimeout(r, 1200));
-        await call("subagent_report", { status: "completed", summary: "没有发现问题", result: "Verdict: pass" });` });
+        streamText(stream, "好。");` });
     writeFileSync(join(repo, "coupon.mjs"), "export const pay = (price, off, rate) => price * rate - off;\n");
     writeFileSync(join(repo, "test.mjs"), "import assert from 'node:assert';\nimport { pay } from './coupon.mjs';\n");
     for (const args of [["init", "-q"], ["add", "-A"], ["commit", "-qm", "init"]]) sh("git", ["-C", repo, ...args]);
     service = spawn(bin, ["serve"], { env, cwd: home, stdio: "inherit" });
-    for (let i = 0; !/主对话就绪/.test(await new Promise((r) => setTimeout(r, 300)).then(() => { try { return sh(bin, ["status"], { stdio: ["ignore", "pipe", "ignore"] }); } catch { return ""; } })); i++) if (i > 100) throw new Error("pi-bot did not start");
+    for (let i = 0; !/在运行/.test(await new Promise((r) => setTimeout(r, 300)).then(() => { try { return sh(bin, ["status"], { stdio: ["ignore", "pipe", "ignore"] }); } catch { return ""; } })); i++) if (i > 100) throw new Error("pi-bot did not start");
     sh(bin, ["project", "add", repo, "--check", "node test.mjs"]);
+    const herdr = (...args) => JSON.parse(sh("herdr", ["--session", "bot", ...args])).result;
+    const call = (method, params) => new Promise((resolve, reject) => {
+      const socket = connect(join(agentDir, "pi-bot/bot.sock"), () => socket.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })}\n`));
+      let reply = "";
+      socket.on("data", (data) => { reply += data; if (reply.includes("\n")) { socket.destroy(); resolve(JSON.parse(reply).result); } }).on("error", reject);
+    });
+    const shell = herdr("workspace", "create", "--cwd", repo, "--label", "shop-api", "--env", `PATH=${dirname(bin)}:${process.env.PATH}`).workspace.workspace_id;
     await recordPiSession({
       cols: 124, rows: 30, cwd: home, agentDir, env: { ...env, HERDR_ENV: "", HERDR_SOCKET_PATH: "", HERDR_PANE_ID: "" },
       command: "env", piArgs: ["-u", "HERDR_ENV", "-u", "HERDR_SOCKET_PATH", "-u", "HERDR_PANE_ID", "-u", "HERDR_WORKSPACE_ID", "-u", "HERDR_TAB_ID", "-u", "PI_CODING_AGENT_DIR", "herdr", "session", "attach", "bot"],
-      readyText: "gpt-6.3-astra", outDir: join(REPO_ROOT, "packages/pi-bot/docs"),
+      readyText: "shop-api", outDir: join(REPO_ROOT, "packages/pi-bot/docs"),
       async run(s) {
         await s.hold(900);
-        await s.type("优惠券叠加算错了，看下", { chunkSize: 2, delayMs: 90 });
-        await s.waitFor("等你合入", { timeoutMs: 60_000 });
+        await call("chat.send", { text: "优惠券叠加算错了，看下", key: "demo" });
+        for (let partner; !partner; await pause(100)) {
+          partner = herdr("workspace", "list").workspaces.find((item) => item.workspace_id !== shell);
+          if (partner) herdr("workspace", "focus", partner.workspace_id);
+        }
+        await s.waitFor("已汇报", { timeoutMs: 60_000 });
+        await s.snap("screenshot", 1800);
+        for (let i = 0; !(await call("bot.overview", {})).waiting.length; i++) { if (i > 100) throw new Error("the task does not wait for a merge"); await pause(200); }
+        herdr("workspace", "focus", shell);
+        await s.hold(700);
+        await s.type("pi-bot status", { chunkSize: 3, delayMs: 80 });
+        await s.key("\r", 300);
+        await s.waitFor("等你合入", { timeoutMs: 20_000 });
         await s.hold(1500);
-        await s.type("/pending", { chunkSize: 3, delayMs: 80 });
+        await s.type("pi-bot merge 1 && sleep 2 && git log --oneline", { chunkSize: 3, delayMs: 60 });
         await s.key("\r", 300);
-        await s.waitFor("/merge 1");
-        await s.snap("screenshot", 1600);
-        await s.type("/merge 1", { chunkSize: 3, delayMs: 80 });
-        await s.key("\r", 300);
-        await s.waitFor("已合入 main", { timeoutMs: 20_000 });
+        await s.waitFor("先满减再打折", { timeoutMs: 20_000 });
         await s.hold(1800);
       },
     });

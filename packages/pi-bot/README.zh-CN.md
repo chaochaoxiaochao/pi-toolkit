@@ -7,18 +7,19 @@
 [![Standalone](https://img.shields.io/badge/pi--toolkit-standalone-orange)](https://github.com/chaochaoxiaochao/pi-toolkit#optional-integrations)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/package.json)
 
-说一句话，bot 就会找到项目，在独立的 worktree 里启动一个看得见的 Pi 伙伴，核对结果，只在需要你拍板时找你。
+在手机上说一句话，bot 就把事办了：启动一个看得见的 Pi 伙伴，核对结果，只在需要你拍板时找你。
 
-**为什么做：** 同时管几个项目，就要不停地切目录、启动 Pi、逐个盯进度。Pi Bot 接手的就是这三步。它不能合入，也不能推送，这两件事由你点一下来定。
+**为什么做：** 同时管几个项目，就要不停地切目录、启动 Pi、逐个盯进度。Pi Bot 接手的就是这三步，不属于任何项目的小东西也能做。它不能合入，也不能推送，这两件事由你点一下来定。
 
-![一句话变成改好、检查过、审查过、等你合入的分支](docs/screenshot.png)
+![伙伴在自己的 worktree 里修好问题并汇报，分支等你合入](docs/screenshot.png)
 
 ## 需要什么
 
-- 带 systemd 用户会话的 Linux，Node.js 22.13+，Git 2.31+，Pi 1.10+，[Herdr](https://herdr.dev) 0.9.5+
-- Pi 里装有 [Herdr Subagents](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/README.zh-CN.md) 或完整工具包。伙伴用其中的 `reviewer` 审查；小任务没审查会被退回。
+- 带 systemd 用户会话的 Linux，Node.js 22.19+，Git 2.31+，Pi 1.10+，[Herdr](https://herdr.dev) 0.9.5+
+- [Heeler Android 版](https://github.com/chaochaoxiaochao/HeelerAndroid)，用来跟 bot 说话
+- 可选：Pi 里装 [Herdr Subagents](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/herdr-subagents/README.zh-CN.md) 或完整工具包，想让人审查时用
 - 定时和只读伙伴的 shell 需要 [bubblewrap](https://github.com/containers/bubblewrap)，例如 `sudo apt install bubblewrap`
-- bot 用的模型已登录。默认是 `openai-codex/gpt-6.3-astra`，思考强度 medium。
+- 一个在 Pi 里登录过的模型。默认是 `openai-codex/gpt-6.3-astra`，思考强度 medium。扩展提供的模型和账号池也能用。
 
 ## 安装与更新
 
@@ -37,10 +38,12 @@ pi install npm:@maxiaochao/pi-bot
 
 更新用 `pi update npm:@maxiaochao/pi-bot`，然后重新运行 `/pi-bot install` 重启服务。正在干活的伙伴不受影响。
 
+**从 0.1.0 升级：** App 也要一起更新，旧 App 显示不了新 bot。任务、决定、定时和任务目录都不变，你定过的规则会搬进 `USER.md`。bot 不再有自己的终端，对话从头开始，旧的会话文件还留在电脑上。
+
 ## 演示
 
 <details>
-<summary>看一句话怎样变成合入（GIF）</summary>
+<summary>看伙伴干活和合入（GIF）</summary>
 
 ![Pi Bot 演示](docs/demo.gif)
 
@@ -48,28 +51,31 @@ pi install npm:@maxiaochao/pi-bot
 
 ## 快速开始
 
-用 `herdr session attach bot` 打开主对话。先告诉它能动哪些项目：“管 ~/code/shop”，或者“新建一个叫 notes 的项目”。它不会自己在电脑里找。然后直接说“商城的优惠券叠加算错了，看下”。有事等你时，`/pending` 列出来，`/merge 1` 把任务 1 合入本地 `main`。推送永远另外问你。
+在 Heeler 里用 SSH 添加这台电脑，加一次就行。电脑上有 Pi 和 Herdr、但没有 bot 时，App 会显示“安装 Bot”。装好后 bot 在 Agent 页最上面。电脑不用对外开端口。
 
-检查命令不用你写。第一个改这个项目的伙伴会用现成的；没有就补一条，再写一份 verify skill，合入卡片上看得到。
+- “做一个鹈鹕骑车html”：直接做，做完点一下文件，就在 App 里看到网页。
+- “管 ~/code/shop”：把项目加进它能动的名单。它不会自己在电脑里找。然后说“商城的优惠券叠加算错了，看下”。
+- 有卡片等你时，点一下合入本地 `main`、做选择，或者退回。推送永远另外问你。
+- “以后说短点”：它会记住。它是什么性格、你有什么偏好，在手机上都能看能改。
 
-**在手机上：** 在 [Heeler Android 版](https://github.com/chaochaoxiaochao/HeelerAndroid) 里用 SSH 添加这台电脑，加一次就行。带 Bot 功能的版本发现电脑上有 Pi 和 Herdr、但没有 bot 时，会显示“安装 Bot”，点一下就装好，之后 bot 显示在 Agent 页最上面。电脑不用对外开端口。
-
-[使用、设置与排错](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/usage.zh-CN.md) · [手机接口](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/protocol.md) · [实测结论](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/measurements.md)
+[使用、设置与排错](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/usage.zh-CN.md) · [手机接口](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/protocol.md) · [实测结论](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/measurements.md) · [模拟器试用记录](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/emulator-log.md)
 
 ## 怎么工作
 
 ```mermaid
 flowchart LR
-    You["你：手机或终端"] -->|"聊天"| Bot["bot 对话：判断"]
-    You -->|"合入、选择、停下"| Service["bot 服务：记录和执行"]
-    Bot -->|"派活、回答、验收"| Service
-    Service -->|"启动、转告"| Partner["伙伴：worktree 里的 Pi"]
-    Partner -->|"汇报、提问"| Service
+    You["你：手机"] -->|"聊天"| Bot["bot：判断"]
+    You -->|"合入、选择、停下"| Ledger["服务：记录和执行"]
+    subgraph 同一个进程
+        Bot -->|"派活、回答、验收"| Ledger
+    end
+    Ledger -->|"启动、转告"| Partner["伙伴：Herdr 里的 Pi"]
+    Partner -->|"汇报、提问"| Ledger
 ```
 
-- **bot 服务**是普通程序，也是唯一能写账本的。它启动伙伴、重跑检查命令、核对审查记录、排队合入、跑定时。它不调用模型。
-- **bot** 是负责判断的 Pi 会话。大任务会分叉出自己的任务对话，不同任务的内容不会混在一起。
-- **伙伴**是完整的 Pi 会话，带你装的扩展和项目的 `AGENTS.md`，最多同时 3 个。
+- **服务**是唯一能写账本的。它启动伙伴、重跑检查命令、排队合入、跑定时。任务怎么从一个状态到另一个状态，只看一张表；手机显示的就是服务给的结果。
+- **bot** 用 [pi-durable](https://github.com/earendil-works/pi/tree/main/packages/durable) 跑在服务里。每一步先存下来，回答到一半崩了，重开后不丢也不重复。大任务有自己的对话。
+- **伙伴**是完整的 Pi 会话，带你装的扩展和项目的 `AGENTS.md`，最多同时 3 个。用 `herdr session attach bot` 或在手机上可以看它干活、插话。AGY 模型通过 [Pi ACP](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/README.zh-CN.md) 0.2.0 及以上使用。
 
 拦住推送和递归删除能防误操作，但不是安全沙箱。
 

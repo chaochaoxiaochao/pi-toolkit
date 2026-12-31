@@ -13,7 +13,7 @@
 
 ![Pi ACP 架构图：参考 T3 Code ACP 适配器接入 AGY 完整 Agent](docs/architecture.png)
 
-> **安全提示：** 每次启动均固定传递 `--dangerously-skip-permissions`（`pi --no-approve` 不会关闭），请仅在受信任工作区使用。
+> **安全提示：** 每次启动均固定传递 `--dangerously-skip-permissions`（`pi --no-approve` 不会关闭），请仅在受信任工作区使用。由 Pi Bot 0.2 及以上这类程序看管时不带这个参数：每条命令先问，普通命令放行，推送和删除等你决定。AGY 自带的写文件工具从不询问。
 
 ## 安装与更新
 

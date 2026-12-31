@@ -13,7 +13,7 @@ Connect official [Antigravity CLI (`agy`)](https://antigravity.google/docs/cli/a
 
 ![Pi ACP architecture: T3 Code ACP adapter + AGY full agent](docs/architecture.png)
 
-> **Security notice:** Every session launches `agy` with `--dangerously-skip-permissions` (not disabled by `pi --no-approve`). Use only in trusted workspaces.
+> **Security notice:** Every session launches `agy` with `--dangerously-skip-permissions` (not disabled by `pi --no-approve`). Use only in trusted workspaces. Under a supervisor such as Pi Bot 0.2+ the flag is left out: AGY asks before each command, and the supervisor allows it, or holds a push or delete for you. AGY's own file tools never ask.
 
 ## Install & Update
 

@@ -18,7 +18,7 @@ Example: [`acp.json`](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/e
 }
 ```
 
-**Use only in trusted workspaces.** The adapter adds `--dangerously-skip-permissions` even with `pi --no-approve`. This file is optional. With no file, the effective entry is `agy` with the defaults below.
+**Use only in trusted workspaces.** The adapter adds `--dangerously-skip-permissions` even with `pi --no-approve`, except under a supervisor such as Pi Bot. This file is optional. With no file, the effective entry is `agy` with the defaults below.
 
 | Field | Meaning |
 |---|---|
