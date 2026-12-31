@@ -85,7 +85,7 @@ export class Bot {
 	 * answer the user typed to a card need no reply. Everything else gets a run of its own: what the bot does is then
 	 * always about one message. Resolves with the submission once it is stored.
 	 */
-	async say(conversation, { id, kind, text, words, taskId, message = kind === "said" ? id : undefined, quiet = false }) {
+	async say(conversation, { id, kind, text, words, taskId, message = kind === "said" || kind === "answered" ? id : undefined, quiet = false }) {
 		const entry = { kind: `bot.${kind}`, data: { id, ...(taskId ? { taskId } : {}), ...(message ? { message } : {}), ...(kind === "wake" ? { quiet } : {}), ...(words ?? (kind === "said" && text) ? { words: words ?? text } : {}) } };
 		const submission = await conversation.submit(kind === "note" || kind === "answered"
 			? { type: "write", requestId: `message-${id}`, entry: { ...entry, model: [{ role: "user", content: text, timestamp: Date.now() }] } }
@@ -98,7 +98,7 @@ export class Bot {
 		const end = await submission.wait(context), error = end.status === "unanswered" && !["aborted", "reset"].includes(end.reason) ? failure(end) : undefined;
 		const id = this.saying.get(submission.id);
 		this.saying.delete(submission.id);
-		if (error && id) await this.mark(id, error);
+		if (id) await this.mark(id, error);
 		return error;
 	}
 	/** Shown only, the model never sees it. The latest mark of a message counts. */
@@ -109,10 +109,10 @@ export class Bot {
 	/** Answers the user's words that got no answer, however much was said since. `messageId` is the one `messages()` gave. */
 	async retry(messageId) {
 		const failed = (await this.messages(this.main.id, 200)).find((message) => message.id === messageId && message.error);
-		if (!failed) return;
+		if (!failed || [...this.saying.values()].includes(failed.message)) return;
 		const text = `这句刚才没处理成，现在处理：${failed.text}`;
 		const submission = await this.main.submit({ type: "input", content: text, entry: { kind: "bot.retry", data: { message: failed.message, words: failed.text } }, whenBusy: "followUp" }, context);
-		await this.mark(failed.message);
+		// The mark goes when there is an answer, not before: a crash in between leaves the words visible.
 		this.saying.set(submission.id, failed.message);
 		return this.answered(submission);
 	}
@@ -142,6 +142,7 @@ export class Bot {
 				const answer = spoken(entry);
 				if (answer) { hidden.push(answer); continue; }
 				if (!["bot.said", "bot.wake", "bot.answered", "bot.retry"].includes(entry.kind)) continue;
+				if (entry.kind === "bot.retry" && !marks.has(entry.data.message) && hidden.some((item) => item.role === "assistant")) marks.set(entry.data.message, null);
 				found.push(...hidden.filter((item) => item.role === "event" || !entry.data.quiet));
 				hidden = [];
 				if (entry.kind === "bot.said" || entry.kind === "bot.answered") {

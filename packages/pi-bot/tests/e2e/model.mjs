@@ -31,7 +31,7 @@ const SAY = {
 async function run(n, pi, config) {
 	const home = mkdtempSync(join(tmpdir(), "pi-bot-model-")), service = new BotService({ home: join(home, "bot"), config, session: "unused" });
 	const git = (dir, ...args) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8" }).trim();
-	const heard = new Map(), count = (kind, wrong, what) => { if (wrong) { extra[kind]++; save(); console.log(`run ${n} ${kind}: ${what}`); } return !wrong; };
+	const heard = new Map(), wrongs = [], count = (kind, wrong, what) => { if (wrong) { wrongs.push(`${kind}: ${what}`); extra[kind]++; save(); console.log(`run ${n} ${kind}: ${what}`); } return !wrong; };
 	service.pi = pi;
 	service.herdr = { session: "none", env: process.env, closePane: async () => {}, snapshot: async () => ({ workspaces: [], panes: [], agents: [], tabs: [] }), others: async () => [] };
 	service.syncAgent = async (id) => {
@@ -96,7 +96,14 @@ async function run(n, pi, config) {
 			count("wrongRoutes", cards().length !== 3 || live().length !== 3, `${pick(SAY.yes, n)} decided something`);
 			for (const i of [2, 0, 1]) { const card = cards().find((item) => item.task_id === three[i].id); await phone("decision.answer", { id: card.id, option: i % 2 ? "option-1" : "option-2", key: `q${i}` }); }
 			await until("the answers arrive", () => three.every((task, i) => times(task, `做法${i}`)));
-			three.forEach((task, i) => three.forEach((_, j) => { const got = times(task, `用户决定了：做法${j}`); count("wrongRoutes", i !== j && got, "an answer went elsewhere"); count("duplicates", i === j && got > 1, "an answer came twice"); }));
+			three.forEach((task, i) => three.forEach((_, j) => ["甲", "乙"].forEach((which) => {
+				const got = times(task, `用户决定了：做法${j}${which}`), due = i === j && which === (i % 2 ? "甲" : "乙") ? 1 : 0;
+				count(got > due ? due ? "duplicates" : "wrongRoutes" : "lost", got !== due, `做法${j}${which} reached ${task.title} ${got} times`);
+			})));
+			// What was passed on is measured where it has to arrive: once at this agent, never at another.
+			for (const { words } of service.db.all("SELECT words FROM outbox WHERE words IS NOT NULL AND id IN (SELECT outbox_id FROM routes WHERE message=? UNION SELECT MAX(id) FROM outbox WHERE task_id=? AND words IS NOT NULL)", wish, dark.id)) {
+				count("lost", times(dark, words) < 1, `${words} never arrived`); count("duplicates", times(dark, words) > 1, words); count("wrongRoutes", times(ci, words) + times(gif, words), `${words} reached another task`);
+			}
 
 			await say(pick(SAY.named, n));
 			for (const card of cards("stop")) count("lost", isOpen(service, ci), "a named stop was asked about") || await phone("decision.answer", { id: card.id, option: `task-${ci.id}` });
@@ -110,17 +117,18 @@ async function run(n, pi, config) {
 			const vague = await say(pick(SAY.vague, n));
 			count("wrongRoutes", routes(vague).length, `${pick(SAY.vague, n)} was guessed: ${routes(vague).map((route) => service.task(route.task_id).title)}`);
 			const [which] = cards("which");
+			count("lost", !routes(vague).length && !which, `${pick(SAY.vague, n)} led to nothing`);
 			if (which) { await phone("decision.answer", { id: which.id, option: `task-${dark.id}`, key: "which" }); await until("it arrives", () => times(dark, pick(SAY.vague, n))); }
 			const tasks = service.db.get("SELECT COUNT(*) AS n FROM tasks").n, asked = await say(pick(SAY.chat, n));
 			count("wrongRoutes", routes(asked).length || service.db.get("SELECT COUNT(*) AS n FROM tasks").n !== tasks, "a question started work");
 
 			const words = (task) => service.db.all("SELECT words FROM outbox WHERE task_id=? AND words IS NOT NULL", task.id).map((row) => row.words);
-			for (const task of [dark, gif]) for (const said of new Set(words(task))) { count("duplicates", words(task).filter((item) => item === said).length > 1, said); count("lost", !times(task, said), said); }
+			for (const task of [dark, gif]) for (const said of new Set(words(task))) { count("duplicates", words(task).filter((item) => item === said).length > 1 || times(task, said) > 1, said); count("lost", !times(task, said), said); }
 			const place = service.task(dark.id).worktree;
 			writeFileSync(join(place, "dark.css"), ":root{}\n"); git(place, "add", "."); git(place, "commit", "-qm", "dark");
 			const finish = async (task, headline, files = []) => {
 				for (let i = 0; i < 3 && service.task(task.id).status === "running"; i++) {
-					service.accept(service.partner(service.task(task.id)), `done-${task.id}-${i}`, "report", { status: "done", headline, summary: `按要求全部做完，用户选的做法和补充的要求（${words(task).join("；") || "无"}）都照做了。`, points: words(task), verification: "在手机尺寸的浏览器里打开看过，逐条核对，都对。", deviations: "", files });
+					service.accept(service.partner(service.task(task.id)), `done-${task.id}-${i}`, "report", { status: "done", headline, summary: `按要求全部做完，用户选的做法和补充的要求（${words(task).join("；") || "无"}）都照做了。`, points: words(task).map((said) => `已照做：${said}`), verification: "在 390×844 的浏览器里打开，逐条对照要求看过，都对。项目没有自动测试。", deviations: "", files });
 					service.pump();
 					await until("the report is judged", () => !["reviewing"].includes(service.task(task.id).status), 180_000);
 					await calm();
@@ -129,18 +137,23 @@ async function run(n, pi, config) {
 			mkdirSync(service.task(gif.id).dir, { recursive: true });
 			writeFileSync(join(service.task(gif.id).dir, "pelican.gif"), Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64"));
 			await Promise.all([finish(dark, "深色模式做好了"), finish(gif, "鹈鹕骑车的动图做好了", ["pelican.gif"])]);
+			// The agents here do no real work, so a report sent back again and again is told with its reasons.
 			const returned = service.db.all("SELECT text FROM outbox WHERE text LIKE '退回%'").map((row) => row.text).join("\n");
 			assert.equal(service.task(gif.id).status, "done", returned);
-			assert.equal(service.task(dark.id).status, "awaiting_merge");
+			assert.equal(service.task(dark.id).status, "awaiting_merge", returned);
 			const main = () => git(join(home, "shop"), "rev-parse", "main"), start = main();
 			await say(pick(SAY.merge, n));
 			assert.equal(main(), start, "words merge nothing");
 			assert.equal(service.task(dark.id).status, "awaiting_merge", "and change nothing");
 
-			const more = await say(pick(SAY.again, n)), on = routes(more).map((route) => service.task(route.task_id));
-			count("lost", !on.length && !cards("which").length, pick(SAY.again, n));
+			const more = await say(pick(SAY.again, n));
+			for (const card of cards("which")) await phone("decision.answer", { id: card.id, option: `task-${gif.id}` });
+			const on = routes(more).map((route) => service.task(route.task_id));
+			count("lost", !on.length, pick(SAY.again, n));
 			count("wrongRoutes", on.some((task) => task.parent_id !== gif.id), `${pick(SAY.again, n)} → ${on.map((task) => task.title)}`);
 			count("duplicates", on.length > 1, pick(SAY.again, n));
+			for (const task of on) { await until("it starts", () => heard.get(task.id)?.length); count("lost", !heard.get(task.id)[0].includes("鹈鹕骑车的动图做好了"), "the result did not come along"); }
+			assert.deepEqual(wrongs, []);
 		} finally { clearInterval(timer); await service.stop(); }
 	} finally { rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
 }

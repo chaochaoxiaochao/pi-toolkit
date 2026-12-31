@@ -1,6 +1,6 @@
 // The user's three files, and what an earlier version leaves behind.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -49,9 +49,13 @@ test("the ledger of an earlier version is put aside once, also after a crash in 
 		CREATE TABLE schedules(title TEXT, when_text TEXT, script TEXT, prompt TEXT, project TEXT, enabled INTEGER, next_run_at INTEGER, last TEXT);
 		INSERT INTO projects VALUES('shop','/s','/s/.git','[]',NULL,NULL,NULL,NULL,'main'); INSERT INTO agents VALUES('w1:p1'),(NULL),('w1:p1')`);
 	old.close();
+	mkdirSync(join(home, "tasks", "1", "attempts", "1"), { recursive: true });
+	writeFileSync(join(home, "tasks", "1", "attempts", "1", "old.report.json"), "{}");
 	// Killed after the files moved and before the new ledger was written.
-	mkdirSync(join(home, "backup-0.2"));
-	renameSync(file, join(home, "backup-0.2", "ledger.db"));
+	new Ledger(file).close();
+	for (const end of ["", "-wal", "-shm"]) rmSync(file + end, { force: true });
+	assert.ok(!existsSync(join(home, "tasks")), "no new task finds the report of an old one");
+	assert.ok(existsSync(join(home, "backup-0.2", "tasks", "1", "attempts", "1", "old.report.json")));
 	for (let i = 0; i < 2; i++) {
 		const now = new Ledger(file);
 		assert.equal(now.get("SELECT dir FROM projects").dir, "/s");

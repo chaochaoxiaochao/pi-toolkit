@@ -73,7 +73,8 @@ export function connectSession(pi: ExtensionAPI, options: Options = {}): BotSess
 			return link?.report("activity", { busy: false });
 		}
 		if (!link) return;
-		if (unconfirmed.has(delivery.id) || storedIds().includes(delivery.id)) return link!.tell("delivered", { id: delivery.id });
+		if (unconfirmed.has(delivery.id)) return; // still queued here
+		if (storedIds().includes(delivery.id)) return link!.tell("delivered", { id: delivery.id });
 		options.beforeDelivery?.(delivery);
 		const message = { customType: MESSAGE_TYPE, content: delivery.text, display: true, details: { id: delivery.id, kind: delivery.kind, taskId: delivery.taskId } };
 		unconfirmed.add(delivery.id);
@@ -102,7 +103,7 @@ export function connectSession(pi: ExtensionAPI, options: Options = {}): BotSess
 	const connect = (ctx: ExtensionContext) => {
 		link = new ServiceLink(socket, () => ({
 			token, sessionFile: ctx.sessionManager.getSessionFile(), sessionId: ctx.sessionManager.getSessionId(), pid: process.pid, idle: ctx.isIdle(), waiting: options.waiting?.() ?? false,
-			delivered: [...storedIds(), ...unconfirmed], model: nameOf(ctx.model), last: lastText, ...options.hello?.(),
+			delivered: storedIds(), queued: [...unconfirmed], model: nameOf(ctx.model), last: lastText, ...options.hello?.(),
 		}), (method, params) => {
 			if (method === "ready") info = params;
 			else if (method === "compact") compact();

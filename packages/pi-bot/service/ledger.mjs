@@ -7,7 +7,7 @@ const VERSION = 3;
 const SCHEMA = `
 CREATE TABLE projects(name TEXT PRIMARY KEY, dir TEXT NOT NULL, store TEXT NOT NULL, aliases TEXT NOT NULL DEFAULT '[]', check_cmd TEXT, setup_cmd TEXT, check_by TEXT, check_since TEXT, base TEXT NOT NULL, workspace_id TEXT, memory TEXT NOT NULL DEFAULT '[]');
 CREATE TABLE tasks(
-	id INTEGER PRIMARY KEY AUTOINCREMENT, parent_id INTEGER, title TEXT NOT NULL, goal TEXT NOT NULL, status TEXT NOT NULL, project TEXT NOT NULL, dir TEXT,
+	id INTEGER PRIMARY KEY AUTOINCREMENT, parent_id INTEGER, title TEXT NOT NULL, goal TEXT NOT NULL, status TEXT NOT NULL, project TEXT NOT NULL, store TEXT, dir TEXT,
 	branch TEXT, worktree TEXT, base_commit TEXT, merged_commit TEXT, readonly INTEGER NOT NULL DEFAULT 0, review INTEGER NOT NULL DEFAULT 0, model TEXT,
 	plan TEXT NOT NULL DEFAULT '[]', plan_at INTEGER NOT NULL DEFAULT 0, worked INTEGER NOT NULL DEFAULT 0, since INTEGER, fresh INTEGER NOT NULL DEFAULT 0,
 	returns INTEGER NOT NULL DEFAULT 0, return_limit INTEGER NOT NULL DEFAULT 3, auto_returns INTEGER NOT NULL DEFAULT 0, round_at INTEGER NOT NULL, notice TEXT,
@@ -29,7 +29,7 @@ CREATE TABLE outbox(
 	id INTEGER PRIMARY KEY AUTOINCREMENT, agent_id INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, words TEXT, task_id INTEGER,
 	state TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL);
 CREATE TABLE messages(
-	id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, text TEXT NOT NULL, project TEXT, about TEXT, origin INTEGER, task_id INTEGER, report_id INTEGER,
+	id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, text TEXT NOT NULL, project TEXT, about TEXT, origin INTEGER, task_id INTEGER, report_id INTEGER, moved INTEGER NOT NULL DEFAULT 0,
 	state TEXT NOT NULL DEFAULT 'pending', dedupe TEXT UNIQUE, created_at INTEGER NOT NULL);
 CREATE TABLE routes(message INTEGER NOT NULL, task_id INTEGER NOT NULL, how TEXT NOT NULL, made INTEGER NOT NULL DEFAULT 0, outbox_id INTEGER, PRIMARY KEY(message, task_id));
 CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, task_id INTEGER, decision_id INTEGER, data TEXT NOT NULL DEFAULT '{}', at INTEGER NOT NULL);
@@ -52,6 +52,8 @@ function setAside(path) {
 		db.close();
 		if (old) {
 			mkdirSync(backup, { recursive: true, mode: 0o700 });
+			// The numbers of tasks start again, so an old report file must not lie where a new task looks.
+			if (existsSync(join(home, "tasks")) && !existsSync(join(backup, "tasks"))) renameSync(join(home, "tasks"), join(backup, "tasks"));
 			for (const name of ["conversations.db", "ledger.db"]) for (const end of ["-wal", "-shm", ""]) if (existsSync(join(home, name + end))) renameSync(join(home, name + end), join(backup, name + end));
 		}
 	}

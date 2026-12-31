@@ -74,6 +74,10 @@ test("a check is not asked for; one that a partner brings is tried in a clean di
 	await offer("true; echo ok");
 	assert.match(w.said(a.id), /什么也没检查/);
 	w.put(a.id, "running");
+	await offer(`git -C ${w.repo} merge ${service.task(a.id).branch}`);
+	assert.match(w.said(a.id), /由用户来点/, "a check is no way around the card");
+	assert.equal(git(w.repo, "rev-list", "--count", "main"), "1");
+	w.put(a.id, "running");
 	writeFileSync(join(a.worktree, "local.txt"), "only here");
 	await offer("test -e local.txt");
 	assert.match(w.said(a.id), /干净目录/);

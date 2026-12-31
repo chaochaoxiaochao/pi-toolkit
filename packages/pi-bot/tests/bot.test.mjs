@@ -71,6 +71,7 @@ test("words that got no answer stay marked until they get one, whatever is said 
 	const said = async () => (await w.bot.messages(w.bot.main.id, 50)).map(({ text, error }) => [text, !!error]);
 	assert.deepEqual(await said(), [["bad", true], ["good", false], ["re: good", false]]);
 	const [bad] = await w.bot.messages(w.bot.main.id, 50);
+	assert.equal((await w.bot.messages(w.bot.main.id, 50))[0].message, 1);
 	assert.match(bad.error, /额度用完了/, "the phone gets words it can act on");
 	await w.bot.retry(bad.id);
 	assert.equal((await said())[0][1], true, "a try that fails too");

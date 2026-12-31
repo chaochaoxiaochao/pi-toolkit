@@ -93,7 +93,8 @@ function ghApiWrites(args) {
 		else if (short || /^--(raw-)?field$/.test(name)) { body = true; query += ` ${attached ?? value ?? args[++i] ?? ""}`; }
 		else if (name === "--input") { body = true; query += " @"; if (value === undefined) i++; }
 	}
-	if (args.includes("graphql")) return /\bmutation\b|(^|[\s=])@/.test(query);
+	// Only a query that stands there in full is known to read.
+	if (args.includes("graphql")) return !/\bquery=\s*(query\b|\{)/.test(query) || /\bmutation\b|(^|[\s=])@/.test(query);
 	return method ? !/^(GET|HEAD)$/.test(method) : body;
 }
 

@@ -61,6 +61,7 @@ export function reportBody(report) {
 		report.headline && `结论：${report.headline}`,
 		`做了什么：${report.summary}`,
 		block("改动要点：", bullets(report.points ?? [])),
+		report.files?.length > 0 && `交付的文件（服务核对过，都在；用户会在卡片上看到）：${report.files.join("、")}`,
 		report.verification && `怎么验证的：${report.verification}`,
 		report.check?.command && `交了检查命令：${report.check.command}（${report.check.why}）`,
 		report.deviations && `和要求不同的地方：${report.deviations}`,
@@ -72,6 +73,7 @@ export function reportWake(task, report, { decisions, evidence }) {
 		`${taskName(task)}${task.project ? `，项目 ${task.project}` : ""}`,
 		`目标：${task.goal}`,
 		block("用户定过的、补充过的：", bullets([...decided(decisions), ...task.wishes ?? []])),
+		task.place && `做在哪里：${task.place}`,
 		"", evidence,
 		`汇报 #${report.id}，原文：`, reportBody(report.payload), "",
 		`对照目标判断，然后调用 task_judge（task=${task.id}，report=${report.id}）。`,
@@ -92,6 +94,8 @@ export const decidedText = (question, answer) => `用户决定了：${answer}\n\
 export const changedText = (question, answer) => `用户改主意了，现在选：${answer}\n\n问题是：${question}\n之前按旧答案做的要改过来，做完用 task_report 汇报。`;
 export const returned = (reason) => `退回：${reason}\n\n改完后重新用 task_report 汇报。`;
 export const resumeText = (task) => `终端断过，现在接着做任务 #${task.id}。先看已经做了什么，不要重做，做完用 task_report 汇报。`;
+export const RETRY = "刚才模型出错，断在这里了。接着做，不要重做已经做完的，做完用 task_report 汇报。";
+export const NOTHING_NEW = "没有新的要求，刚才的结果不变。直接用 task_report 再汇报一次。";
 export const asNew = (words, not) => lines(not ? `用户说这句不是在说「${not}」，是新的事。` : "用户选了：这句是新的事。", "用 task_dispatch 派出去。原话：", words);
 export const scheduleWake = (schedule, output, failed) => lines(
 	`定时「${schedule.title}」（${schedule.when_text}）${failed ? "的脚本失败了" : "有变化"}`, `要做的事：${schedule.prompt}`,
@@ -113,7 +117,7 @@ export function taskMemory(task) {
 	return lines(
 		`${taskName(task)}，${task.project ? `项目 ${task.project}，` : ""}${task.view.name}：${task.view.words}`,
 		`目标：${task.goal}`,
-		task.plan.length > 0 && `步骤：${task.plan.map((step) => `${step.name}${{ done: "（做完）", now: "（在做）", wait: "（在等用户）" }[step.state] ?? ""}`).join("、")}`,
+		task.view.plan.length > 0 && `步骤：${task.view.plan.map((step) => `${step.name}${{ done: "（做完）", now: "（在做）", wait: "（在等用户）" }[step.state] ?? ""}`).join("、")}`,
 		block("用户定的：", bullets(task.decisions.filter((item) => ["choice", "confirm"].includes(item.kind)).map((item) => `${item.question.split("\n")[0]} → ${item.status === "pending" ? "等用户选" : item.answerLabel}`))),
 		task.report && `最近的汇报：${[task.report.headline, task.report.summary].filter(Boolean).join("。")}`,
 	);

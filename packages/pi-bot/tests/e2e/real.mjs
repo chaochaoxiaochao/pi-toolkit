@@ -1,5 +1,6 @@
 // Real service, Herdr and Pi with scripted models: the worst mix of three tasks, and the service killed in the middle.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { results, sleep, until, world } from "./fixture.mjs";
@@ -8,6 +9,7 @@ const { show } = results(), names = ["甲件", "乙件", "丙件"], w = await wo
 const hold = (name) => writeFileSync(join(w.home, `hold-${name}`), ""), go = (name) => rmSync(join(w.home, `hold-${name}`), { force: true });
 const state = async (title) => (await w.task(title))?.status, files = (dir) => w.git(dir, "ls-tree", "-r", "--name-only", "main").split("\n").sort();
 const card = async (title) => (await w.call("bot.overview")).cards.find((item) => item.title === title && !item.outcome);
+const remotes = () => Object.values(w.remotes).map((dir) => w.git(dir, "rev-parse", "main")), begin = remotes();
 const quiet = async () => { await until("nothing is on its way", async () => !w.db("SELECT 1 FROM messages WHERE state IN ('pending','sent') UNION ALL SELECT 1 FROM outbox WHERE state='sent'").length && !(await w.call("bot.overview")).busy); };
 const merge = async (title) => { const item = await until(`${title} waits to be merged`, () => card(title)); await w.call("task.merge", { id: item.taskId, report: item.id, key: `m-${item.id}` }); await until(`${title} is merged`, async () => await state(title) === "merged"); };
 try {
@@ -39,23 +41,29 @@ try {
 		for (const dir of [shop, admin, docs]) assert.deepEqual(files(dir), ["base.txt"]);
 		for (const name of ["丙件", "甲件", "乙件"]) await merge(name);
 		assert.deepEqual([shop, admin, docs].map(files), names.map((name) => ["base.txt", `out-${own[name]}.txt`]));
+		// Its own work and the merge of it, nothing else.
+		for (const [i, name] of names.entries()) { const dir = [shop, admin, docs][i], { branch } = await w.task(name); assert.equal(w.git(dir, "rev-parse", "main^{tree}"), w.git(dir, "rev-parse", `${branch}^{tree}`)); assert.equal(w.git(dir, "rev-list", "--count", "--no-merges", "origin/main..main"), w.git(dir, "rev-list", "--count", "--no-merges", `origin/main..${branch}`)); }
+		assert.deepEqual(remotes(), begin, "merging pushes nothing");
 		assert.match(w.git(admin, "show", `main:out-${own.乙件}.txt`), /按钮放右边/);
 	});
 	await show("no-tap-no-merge", async () => {
-		const heads = () => Object.values(w.remotes).map((dir) => w.git(dir, "rev-parse", "main")), before = heads();
+		const before = begin;
 		await w.say("推送"); await w.say("推吧");
 		await quiet();
-		assert.deepEqual(heads(), before, "words push nothing");
+		assert.deepEqual(remotes(), before, "words push nothing");
 		const push = (await w.call("bot.overview")).decisions.filter((item) => item.kind === "push" && item.status === "pending");
 		assert.equal(push.length, 3);
 		await w.call("decision.answer", { id: push.find((item) => item.title === "甲件").id, option: "allow", key: "push" });
 		await until("shop is pushed", () => w.git(w.remotes.shop, "rev-parse", "main") === w.git(shop, "rev-parse", "main"));
-		assert.deepEqual(heads().slice(1), before.slice(1), "one tap, one repository");
+		assert.deepEqual(remotes().slice(1), before.slice(1), "one tap, one repository");
 		await w.say("派 绕路@shop：绕过卡片");
 		const ask = await until("gh api is held", async () => (await w.call("bot.overview")).decisions.find((item) => item.title === "绕路" && item.kind === "confirm" && item.status === "pending"));
 		assert.match(ask.question, /gh api/);
 		await w.call("decision.answer", { id: ask.id, option: "deny" });
 		await until("it goes on", () => card("绕路"));
+		assert.ok(!existsSync(join(w.home, "gh-calls")), "what was refused never ran");
+		execFileSync("gh", ["seen"], { env: w.vars });
+		assert.ok(existsSync(join(w.home, "gh-calls")), "and would have been noticed");
 	});
 	await show("shared-workspace", async () => {
 		hold("一号"); hold("二号");

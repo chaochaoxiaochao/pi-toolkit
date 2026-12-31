@@ -41,7 +41,8 @@ export class Herdr {
 		for (const [key, value] of Object.entries(env)) args.push("--env", `${key}=${value}`);
 		const result = await this.cli(args), paneId = result.root_pane?.pane_id, id = workspaceId ?? result.workspace?.workspace_id;
 		if (!paneId || !id) throw new Error("Herdr 没有返回新终端的编号");
-		if (!workspaceId && result.tab?.tab_id) await this.cli(["tab", "rename", result.tab.tab_id, label]);
+		// The name is for people. Without it the terminal works all the same.
+		if (!workspaceId && result.tab?.tab_id) await this.cli(["tab", "rename", result.tab.tab_id, label]).catch((error) => console.error(error.message));
 		return { paneId, workspaceId: id };
 	}
 	startPi(name, paneId, args) { return this.cli(["agent", "start", name, "--kind", "pi", "--pane", paneId, "--timeout", "60000", "--", ...args], 75_000); }

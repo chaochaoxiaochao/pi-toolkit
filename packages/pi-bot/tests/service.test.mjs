@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { BotService } from "../service/bot-service.mjs";
 import { danger, leavesTaskBranch, simpleCommands } from "../service/guard.mjs";
+import { names, saysAll } from "../service/names.mjs";
 import { nextRun, parseWhen } from "../service/when.mjs";
 import { doing } from "../service/texts.mjs";
 import { BOT_TOOLS } from "../service/tools.mjs";
@@ -12,10 +15,10 @@ test("guard finds pushes and recursive deletes, not mentions of them", () => {
 	const risky = {
 		推送: ["git push", "git -C a push origin x", "cd a && git push", "bash -c 'git push'", "echo $(git push)", "timeout 5 git push", "if true; then git push; fi", "bash <<EOF\ngit push\nEOF", "/usr/bin/git push"],
 		删除: ["rm -rf a", "rm -r a", "rm -fR a", "X=1 sudo rm -r a", "ls | xargs rm -rf", "find . -name x -delete", "git clean -fd", "git branch -D x", "git worktree remove x"],
-		对外发送: ["npm publish", "gh pr create"],
+		对外发送: ["npm publish", "gh pr create", "gh api graphql -f query=\"$query\"", "gh api graphql -F query=@m.graphql", "gh workflow run x"],
 	};
 	for (const [what, commands] of Object.entries(risky)) for (const command of commands) assert.equal(danger(command), what, command);
-	for (const command of ["echo 'git push'", 'git commit -m "fix git push; rm -rf x"', "rm -f a", "rm a/b", "git rm -rq a", "git branch -d x", "git clean -n", "cat > f <<EOF\nrm -rf x\nEOF\necho ok", "grep -r rm .", "git log --grep=push", "git stash push", "gh pr view 1"]) assert.equal(danger(command), undefined, command);
+	for (const command of ["echo 'git push'", 'git commit -m "fix git push; rm -rf x"', "rm -f a", "rm a/b", "git rm -rq a", "git branch -d x", "git clean -n", "cat > f <<EOF\nrm -rf x\nEOF\necho ok", "grep -r rm .", "git log --grep=push", "git stash push", "gh pr view 1", "gh api graphql -f query='query($o: String!) { x }' -f o=a", "gh api graphql -f query='{ viewer { login } }'"]) assert.equal(danger(command), undefined, command);
 	assert.deepEqual(simpleCommands("a 'b c' \"d\" && e"), [["a", "b c", "d"], ["e"]]);
 });
 
@@ -262,4 +265,156 @@ test("finished tasks and schedules can be deleted; live tasks are refused", asyn
 	await service.phone("schedule.delete", { id: sid });
 	assert.equal(service.db.get("SELECT 1 FROM schedules WHERE id=?", sid), undefined);
 	await assert.rejects(() => service.phone("schedule.delete", { id: sid }), /没有定时/);
+});
+
+test("which words name a task: all of the name, one task only, and never when something is to go on", () => {
+	const live = [{ id: 1, title: "登录接口", project: "shop", aliases: ["商城"], goal: "修登录接口" }, { id: 2, title: "文档", project: "", goal: "补文档" }, { id: 3, title: "CI 为什么红", project: "pi-toolkit", aliases: ["工具箱"], goal: "查 CI" }];
+	const hit = (said, quote = said) => live.filter((task) => names(said, quote, task, live)).map((task) => task.id);
+	for (const [said, quote, ids] of [["停登录接口", "登录接口", [1]], ["把登录的停了", "登录", [1]], ["停商城那个", "商城那个", [1]], ["CI 不用查了，停掉", "CI", [3]], ["把查 CI 的停了", "查 CI 的", [3]], ["工具箱的先停", "工具箱的", [3]]]) assert.deepEqual(hit(said, quote), ids, said);
+	for (const [said, quote] of [["停登录页", "登录页"], ["停登录页", "登录"], ["停一下", "停一下"], ["停第二个", "第二个"], ["别停登录接口", "登录接口"], ["停文档，登录接口继续", "登录接口"], ["除了文档都停", "文档"], ["停登录接口", "文档"]]) assert.deepEqual(hit(said, quote), [], said);
+	for (const said of ["全部停下", "都停了吧", "所有的都停"]) assert.equal(saysAll(said), true, said);
+	for (const said of ["不要全部停下", "别都停", "除了文档全部停下", "停一下"]) assert.equal(saysAll(said), false, said);
+});
+
+test("words that settle something do it only on the card they belong to", async (t) => {
+	const { service, tool, dispatch, status } = await world(t), a = await dispatch("A"), b = await dispatch("B");
+	service.send(service.partner(service.task(a)), "go", a);
+	service.modelError(service.partner(service.task(a)), "quota");
+	await service.phone("chat.send", { text: "停下", key: "1" });
+	assert.deepEqual([status(a), status(b)], ["awaiting_user", "running"], "the choice of an error card is not an answer to type");
+	await tool("task_stop", { all: true }, { said: "不要全部停下" }).catch(() => {});
+	assert.deepEqual([status(a), status(b)], ["awaiting_user", "running"]);
+});
+
+test("a retry after a model error is a new turn, also when another task took the terminal meanwhile", async (t) => {
+	const { service, dispatch, status } = await world(t), id = await dispatch("A"), partner = service.partner(service.task(id)), rows = () => service.db.all("SELECT id, text, state FROM outbox WHERE task_id=? ORDER BY id", id);
+	const retry = async () => service.phone("decision.answer", { id: service.pending(service.task(id), "choice")[0].id, option: "retry" });
+	service.modelError(partner, "Unknown model"); // never reached the session
+	await retry();
+	assert.deepEqual(rows().map(({ state }) => state), ["pending"]);
+	service.db.run("UPDATE outbox SET state='done'");
+	service.modelError(partner, "quota");
+	service.db.update("agents", partner.id, { state: "closed", pane_id: null });
+	await retry();
+	assert.equal(rows().length, 2);
+	assert.match(rows()[1].text, /接着做/);
+	assert.deepEqual([status(id), service.agent(partner.id).state], ["running", "open"]);
+});
+
+test("an answered task that waits in the queue does not keep the terminal the first one needs", async (t) => {
+	const { service, dispatch, status } = await world(t);
+	service.config.maxPartners = 1;
+	const a = await dispatch("A"), partner = service.partner(service.task(a)), link = { peer: { notify() {} }, busy: true };
+	service.db.update("agents", partner.id, { pane_id: "p" });
+	service.links.set(partner.id, link);
+	const b = await dispatch("B");
+	service.accept(partner, "q", "ask", { question: "?", options: ["x", "y"], recommended: "x", reason: "r" });
+	await service.phone("decision.answer", { id: service.pending(service.task(a), "choice")[0].id, option: "option-1" });
+	assert.deepEqual([status(a), status(b)], ["queued", "queued"], "it is still busy ending its turn");
+	link.busy = false;
+	service.fillSlots();
+	service.db.update("agents", partner.id, { pane_id: null });
+	service.fillSlots();
+	assert.deepEqual([status(a), status(b)], ["queued", "running"]);
+});
+
+test("a new session gets what the old one had not confirmed, once, and a later change replaces it", async (t) => {
+	const { service, dispatch } = await world(t), id = await dispatch("A"), now = () => service.partner(service.task(id));
+	service.db.run("UPDATE agents SET started=1"); service.db.run("UPDATE outbox SET state='done'");
+	await service.phone("task.message", { id, text: "圆角" });
+	service.db.run("UPDATE outbox SET state='sent' WHERE words='圆角'");
+	service.accept(now(), "q", "ask", { question: "哪种？", options: ["甲", "乙"], recommended: "甲", reason: "r" });
+	const [card] = service.pending(service.task(id), "choice");
+	await service.phone("decision.answer", { id: card.id, option: "option-1" });
+	await service.phone("task.session", { id, action: "new" });
+	const got = () => service.db.all("SELECT text FROM outbox WHERE agent_id=? AND state='pending' ORDER BY id", now().id).map(({ text }) => text);
+	assert.equal(got().filter((text) => text.includes("圆角")).length, 1);
+	assert.equal(got().filter((text) => text.includes("甲")).length, 1);
+	await service.phone("decision.change", { id: card.id, option: "option-2" });
+	assert.deepEqual([got().filter((text) => text.includes("甲")).length, got().filter((text) => text.includes("乙")).length], [0, 1]);
+});
+
+test("a reconnect takes nothing that still waits inside Pi for read", async (t) => {
+	const { service, dispatch } = await world(t), id = await dispatch("A"), partner = service.partner(service.task(id)), state = () => service.db.get("SELECT state FROM outbox WHERE words='圆角'").state;
+	await service.phone("task.message", { id, text: "圆角" });
+	service.db.run("UPDATE outbox SET state='sent'");
+	const row = service.db.get("SELECT id FROM outbox WHERE words='圆角'").id, peer = { notify() {}, socket: { destroy() {} } };
+	service.hello(partner, { sessionFile: null, sessionId: "s", idle: false, delivered: [row - 1], queued: [row] }, peer);
+	assert.equal(state(), "sent");
+	assert.equal(service.unread(service.task(id)), true);
+	await service.fromAgent(partner, "activity", { busy: false, lost: [row] });
+	assert.equal(state(), "pending");
+	clearTimeout(service.doingTimer);
+});
+
+test("moving words: other wishes stay, the same words arrive once, and what was read counts no more", async (t) => {
+	const { service, tool, dispatch, status } = await world(t), live = (id) => service.db.all("SELECT words FROM outbox WHERE task_id=? AND words IS NOT NULL AND state<>'dropped'", id).map(({ words }) => words);
+	const say = async (text) => { await service.phone("chat.send", { text, key: text }); return service.db.get("SELECT MAX(id) AS id FROM messages").id; };
+	const first = await say("做个网页"), a = await dispatch("网页", {}, { said: "做个网页", message: first }), b = await dispatch("B");
+	await service.phone("task.message", { id: a, text: "标题居中" });
+	await service.phone("chat.move", { message: first, task: b });
+	assert.notEqual(status(a), "stopped", "it has something else to do");
+	assert.deepEqual(live(a), ["标题居中"]);
+	const both = await say("都用蓝色"), turn = { said: "都用蓝色", message: both };
+	for (const id of [a, b]) await tool("task_reply", { task: id, text: "都用蓝色" }, turn);
+	await service.phone("chat.move", { message: both, from: a, task: b });
+	assert.equal(live(b).filter((words) => words === "都用蓝色").length, 1);
+	await assert.rejects(tool("task_reply", { task: a, text: "都用蓝色" }, turn), /自己改过/, "a late call of the same turn does not undo it");
+	const read = await say("加边框");
+	await tool("task_reply", { task: a, text: "加边框" }, { said: "加边框", message: read });
+	service.db.run("UPDATE outbox SET state='done'");
+	await service.phone("chat.move", { message: read, task: b });
+	assert.ok(!live(a).includes("加边框"));
+	assert.equal(service.unread(service.task(a)), true, "a report counts only after it read that");
+});
+
+test("words that lose their only reason to go on have the finished work reported again", async (t) => {
+	const { service, tool, dispatch, put, status } = await world(t), a = await dispatch("A"), b = await dispatch("B");
+	service.db.run("UPDATE outbox SET state='done'");
+	service.db.insert("reports", { task_id: a, agent_id: 1, attempt_id: "r", kind: "report", payload: { status: "done", headline: "h", summary: "s" }, state: "handled", shown_at: 1, created_at: 1 });
+	put(a, "awaiting_merge");
+	await service.phone("chat.send", { text: "大一点", key: "k" });
+	const message = service.db.get("SELECT MAX(id) AS id FROM messages").id;
+	await tool("task_reply", { task: a, text: "大一点" }, { said: "大一点", message });
+	await service.phone("chat.move", { message, task: b });
+	assert.equal(status(a), "running");
+	assert.match(service.db.get("SELECT text FROM outbox WHERE task_id=? AND state='pending'", a).text, /再汇报一次/);
+});
+
+test("deleting a task the bot is at does not hold up what comes after; a repeated typed answer stays harmless", async (t) => {
+	const { service, dispatch } = await world(t), id = await dispatch("A"), ends = [], said = [];
+	service.accept(service.partner(service.task(id)), "q", "ask", { question: "?", options: ["就这个", "乙"], recommended: "乙", reason: "r" });
+	await service.phone("chat.send", { text: "就这个", key: "typed" });
+	service.bot = { ...service.bot, say: async (_c, message) => { said.push(message.text); return { id: message.id }; }, answered: () => new Promise((done) => ends.push(done)) };
+	service.tell("wake", "报告", { taskId: id });
+	service.tell("wake", "后面的");
+	await BotService.prototype.talk.call(service);
+	await service.phone("task.stop", { id }); await service.phone("task.delete", { id });
+	ends[0](undefined);
+	await new Promise((done) => setTimeout(done, 20));
+	await BotService.prototype.talk.call(service);
+	assert.ok(said.includes("后面的"));
+	const count = service.db.get("SELECT COUNT(*) AS n FROM messages").n;
+	await service.phone("chat.send", { text: "就这个", key: "typed" });
+	assert.equal(service.db.get("SELECT COUNT(*) AS n FROM messages").n, count);
+});
+
+test("a task never goes on in another project, and another repository under a name starts with nothing", async (t) => {
+	const { service, home, tool, dispatch, put } = await world(t), id = await dispatch("A"), other = join(home, "other");
+	execFileSync("git", ["init", "-q", "-b", "main", other]);
+	execFileSync("git", ["-C", other, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "init"]);
+	await service.addProject({ name: "other", dir: other });
+	await tool("remember", { text: "圆角", project: "shop" });
+	put(id, "done");
+	await assert.rejects(dispatch("B", { project: "other", continues: id }), /另一个项目/);
+	await assert.rejects(tool("task_dispatch", { title: "C", goal: "g", dir: join(home, "x"), project: undefined, continues: id }), /project/);
+	await service.addProject({ name: "shop", dir: other });
+	assert.deepEqual((await service.phone("project.get", { name: "shop" })).memory, []);
+	await assert.rejects(service.phone("task.message", { id, text: "再改" }), /另一个项目/);
+});
+
+test("the bot can look at one task and at all of them", async (t) => {
+	const { tool, dispatch } = await world(t), id = await dispatch("深色");
+	assert.match(await tool("task_list", {}), /深色[\s\S]*步骤：/);
+	assert.match(await tool("task_list", { task: id }), /目标：深色/);
 });

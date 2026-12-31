@@ -156,6 +156,17 @@ test("the task's directory does not matter: another branch, a detached commit, e
 	assert.doesNotMatch(w.git(w.repo, "worktree", "list"), /merging/);
 });
 
+test("words that come while Git moves main start the next version instead of getting lost", async (t) => {
+	const w = await ready(t), { id } = await w.waiting("late-wish"), remote = w.service.remoteOf.bind(w.service);
+	w.finish("late-wish");
+	w.service.remoteOf = async (project) => { await w.service.phone("task.message", { id, text: "再加一行" }); return remote(project); };
+	await w.merge(id);
+	assert.equal(w.status(id), "merged");
+	const [next] = w.service.db.all("SELECT * FROM tasks WHERE parent_id=?", id);
+	assert.equal(next.goal, "再加一行");
+	assert.equal(w.service.unread(w.service.task(id)), false);
+});
+
 test("a lost task branch is never replaced by an empty one, and frees the queue", async (t) => {
 	const w = await ready(t);
 	const lost = await w.waiting("lost"), next = await w.waiting("next");

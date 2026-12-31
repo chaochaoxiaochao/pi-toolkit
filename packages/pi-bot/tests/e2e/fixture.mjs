@@ -31,8 +31,11 @@ export function results() {
 
 export async function world({ projects = ["shop", "admin", "docs"], bot = { model: "offline/bot", thinking: "off" }, env = {}, prepare = () => {} } = {}) {
 	const home = mkdtempSync(join(tmpdir(), "pi-bot-e2e-")), agent = join(home, ".pi", "agent"), data = join(agent, "pi-bot"), session = `e2e-${process.pid}-${Date.now().toString(36)}`;
-	const socket = join(data, "bot.sock"), path = process.env.PATH;
+	const socket = join(data, "bot.sock"), path = `${join(home, "bin")}:${process.env.PATH}`;
 	mkdirSync(agent, { recursive: true });
+	// No test reaches GitHub: this gh only writes down that it was called.
+	mkdirSync(join(home, "bin"));
+	writeFileSync(join(home, "bin", "gh"), `#!/bin/sh\necho "$@" >> "${home}/gh-calls"\n`, { mode: 0o755 });
 	prepare(agent);
 	writeFileSync(join(home, ".gitconfig"), "[user]\n\tname = t\n\temail = t@example.invalid\n[init]\n\tdefaultBranch = main\n");
 	const settings = existsSync(join(agent, "settings.json")) ? JSON.parse(readFileSync(join(agent, "settings.json"), "utf8")) : {};

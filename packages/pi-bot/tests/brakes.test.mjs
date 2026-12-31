@@ -36,6 +36,11 @@ test("live partners stay within the limit when tasks wait for the user", async (
 	assert.equal(service.partner(service.task(ids[0])).session_id, session, "the closed partner continues its own session");
 });
 
+test("the bot is told which files were delivered", () => {
+	const text = reportWake({ id: 1, title: "t", goal: "g" }, { id: 2, payload: { status: "done", summary: "s", files: ["/f/pelican.gif"] } }, { decisions: [] });
+	assert.match(text, /交付的文件.*\/f\/pelican\.gif/, "or it sends the work back for them");
+});
+
 test("messages carry no stray values", () => {
 	const task = { id: 1, title: "t", goal: "g", project: "p", readonly: 1 };
 	const report = { id: 2, payload: { status: "done", headline: "h", summary: "s", verification: "", deviations: "" } };
