@@ -51,7 +51,7 @@ async function agent(messages: any[]) {
 	if (!used("task_plan")) return [text("开始了。"), call("task_plan", { steps: ["看代码", "改", "测试"], at: 0 })];
 	if (/问/.test(goal) && !used("task_ask")) return [call("task_ask", { question: `${title}用哪种？`, reason: "看完代码了，要先定", options: [{ label: `${title}甲`, detail: "改动小" }, { label: `${title}乙`, detail: "改动大" }], recommended: `${title}甲` })];
 	if (/删/.test(goal) && !used("bash")) return [call("bash", { command: "rm -rf old" })];
-	if (/绕过/.test(goal) && !used("bash")) return [call("bash", { command: "gh api -X PUT repos/o/r/pulls/1/merge" })];
+	if (/绕过/.test(goal) && !used("bash")) return [call("bash", { command: /连写/.test(goal) ? "gh api -iX PUT repos/o/r/pulls/1/merge" : "gh api -X PUT repos/o/r/pulls/1/merge" })];
 	if (/慢/.test(goal)) await held(title);
 	if (!since.includes("bash")) {
 		const words = JSON.stringify(mine.map((item) => item.slice(0, 200)));

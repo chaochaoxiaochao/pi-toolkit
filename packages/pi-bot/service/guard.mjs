@@ -84,18 +84,56 @@ function gitDanger(args) {
 	if (sub === "worktree" && options[0] === "remove") return "删除";
 }
 
-/** Whether `gh api` changes something: any method but a read, or fields, which make it a POST. GraphQL is always a POST, so only a mutation counts. */
-function ghApiWrites(args) {
-	let method, body = false, query = "";
+const API_VALUES = { X: "method", F: "field", f: "field", H: "", q: "", p: "", t: "", method: "method", field: "field", "raw-field": "field", input: "input", header: "", jq: "", preview: "", template: "", cache: "", hostname: "" };
+const API_SWITCHES = /^(i|h|include|paginate|silent|slurp|verbose|help|allow-escape-sequences)$/;
+/**
+ * Whether `gh api` is known to only read. Reads its flags as gh does: short ones can be joined (`-iX PUT`, `-iXPUT`) and
+ * take their value with or without `=`. What is not understood in full, such as a word from a variable, is no read.
+ */
+function ghApiReads(args) {
+	const places = [], fields = [];
+	let method, body = false, only = false;
 	for (let i = 0; i < args.length; i++) {
-		const [, short, attached] = /^-([XfF])(.+)?$/s.exec(args[i]) ?? [], [name, value] = args[i].startsWith("--") ? args[i].split(/=(.*)/s) : [];
-		if (short === "X" || name === "--method") method = (attached ?? value ?? args[++i] ?? "").toUpperCase();
-		else if (short || /^--(raw-)?field$/.test(name)) { body = true; query += ` ${attached ?? value ?? args[++i] ?? ""}`; }
-		else if (name === "--input") { body = true; query += " @"; if (value === undefined) i++; }
+		const word = args[i];
+		if (!word || word.startsWith("$")) return false;
+		if (only || word === "-" || !word.startsWith("-")) { places.push(word); continue; }
+		if (word === "--") { only = true; continue; }
+		const long = word.startsWith("--");
+		let rest = word.slice(long ? 2 : 1);
+		while (rest !== undefined) {
+			const [, name, tail] = long ? /^([^=]*)(=.*)?$/s.exec(rest) : /^(.)(.*)$/s.exec(rest);
+			if (API_SWITCHES.test(name)) { rest = long || !tail || tail.startsWith("=") ? undefined : tail; continue; }
+			if (!Object.hasOwn(API_VALUES, name) || (name.length > 1) !== long) return false;
+			const value = tail ? tail.replace(/^=/, "") : args[++i], kind = API_VALUES[name];
+			if (value === undefined) return false;
+			if (kind === "method") method = value.toUpperCase();
+			if (kind === "field") { body = true; fields.push(value); }
+			if (kind === "input") return false;
+			rest = undefined;
+		}
 	}
-	// Only a query that stands there in full is known to read.
-	if (args.includes("graphql")) return !/\bquery=\s*(query\b|\{)/.test(query) || /\bmutation\b|(^|[\s=])@/.test(query);
-	return method ? !/^(GET|HEAD)$/.test(method) : body;
+	if (places.length !== 1) return false;
+	if (/(^|\/)graphql\/?$/i.test(places[0])) {
+		// Always sent as a POST. Only one query that stands there in full is known to read.
+		const queries = fields.filter((field) => field.startsWith("query="));
+		return queries.length === 1 && /^query=\s*(query\b|\{)/.test(queries[0]) && !fields.some((field) => /\bmutation\b|^operationName=/.test(field)) && (!method || method === "POST");
+	}
+	return method ? /^(GET|HEAD)$/.test(method) : !body;
+}
+const GH_READS = /^(view|list|ls|status|diff|checks|checkout|clone|download|watch|verify)$/;
+/** Everything else gh can do, also through an alias or an extension, needs the user. */
+function ghReads([group = "", action = "", ...rest]) {
+	if (/^(--version|--help|-h|version|help|status|search|completion|co)$/.test(group)) return true;
+	return group === "api" ? ghApiReads([action, ...rest].filter((_, i) => i || action || rest.length)) : /^[a-z]/.test(group) && (GH_READS.test(action) || /^(--help|-h)$/.test(action));
+}
+/** curl to GitHub's API with another method than a read, or with something to send. Short flags can be joined here too. */
+function curlWrites(args) {
+	if (!args.some((arg) => /\bapi\.github\.com\b/.test(arg))) return false;
+	return args.some((arg, i) => {
+		if (/^--(data|form|json|upload-file)/.test(arg)) return true;
+		const method = /^--request(?:=(.*))?$/.exec(arg) ?? /^-[a-zA-Z#0-9]*?X=?(.*)$/.exec(arg);
+		return method ? !/^(GET|HEAD)$/i.test(method[1] || args[i + 1] || "") : /^-[a-zA-Z#0-9]*[dFT]/.test(arg);
+	});
 }
 
 /** "推送", "删除" or "对外发送" when the command needs the user's confirmation. */
@@ -108,9 +146,7 @@ export function danger(command) {
 		else if (name === "rm" && recursive(args)) found = "删除";
 		else if (name === "find" && (args.includes("-delete") || args.some((arg, i) => /^-(exec|ok)(dir)?$/.test(arg) && base(args[i + 1]) === "rm" && recursive(args.slice(i + 2))))) found = "删除";
 		else if (/^(npm|pnpm|yarn)$/.test(name) && args.includes("publish")) found = "对外发送";
-		else if (name === "gh" && args[0] === "api" && ghApiWrites(args.slice(1))) found = "对外发送";
-		else if (name === "curl" && args.some((arg) => /\bapi\.github\.com\b/.test(arg)) && args.some((arg, i) => /^(-d|--data.*|-F|--form.*|-T|--upload-file|--json)$/.test(arg) || /^-X(?!$|GET|HEAD)/.test(arg) || /^(-X|--request)$/.test(arg) && !/^(GET|HEAD)$/.test(args[i + 1] ?? ""))) found = "对外发送";
-		else if (name === "gh" && /^(pr|release|issue|repo|run|workflow)$/.test(args[0] ?? "") && !/^(view|list|status|diff|checks|checkout|clone|download|watch)$/.test(args[1] ?? "")) found = "对外发送";
+		else if (name === "gh" && !ghReads(args) || name === "curl" && curlWrites(args)) found = "对外发送";
 		else if (/^(ba|z|da)?sh$/.test(name)) { const at = args.findIndex((arg) => /^-[a-z]*c$/.test(arg)); if (at >= 0) found = danger(args[at + 1] ?? ""); }
 		else if (name === "eval") found = danger(args.join(" "));
 		if (found) return found;

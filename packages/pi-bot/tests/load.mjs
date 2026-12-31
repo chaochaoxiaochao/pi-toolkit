@@ -14,6 +14,9 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const home = mkdtempSync(join(tmpdir(), "pi-bot-load-"));
 mkdirSync(join(home, "agent"));
 writeFileSync(join(home, "agent", "settings.json"), "{}");
+// Nothing reaches GitHub: this gh only writes down that it was called.
+mkdirSync(join(home, "bin"));
+writeFileSync(join(home, "bin", "gh"), `#!/bin/sh\necho "$@" >> "${join(home, "gh-calls")}"\n`, { mode: 0o755 });
 const children = new Set();
 async function until(what, check) {
 	for (let i = 0; i < 300; i++) { const value = check(); if (value) return value; await new Promise((resolve) => setTimeout(resolve, 50)); }
@@ -30,7 +33,7 @@ async function session(role, extension, task, model = ["--model", "offline/echo"
 	const server = await listen(path, (socket) => { peer = new Peer(socket, (method, params) => { if (method !== "hello") calls.push([method, params]); return answers[method]?.(params) ?? {}; }); });
 	const child = spawn(process.env.PI_TEST_BINARY || "pi", ["--mode", "rpc", "-ne", "-ns", "--no-mcp", "-e", join(root, "tests/fixtures/provider.ts"), "-e", join(root, extension), ...model, "--session-dir", join(home, role)], {
 		cwd: home, stdio: ["pipe", "pipe", "inherit"],
-		env: { ...process.env, PI_CODING_AGENT_DIR: join(home, "agent"), PI_OFFLINE: "1", PI_BOT_TOKEN: "t", PI_BOT_AGENT_SOCK: path, ...(model.length ? { PI_BOT_MODEL_GIVEN: "1" } : {}), PI_BOT_ATTEMPTS: join(home, `${role}-attempts`) },
+		env: { ...process.env, PATH: `${join(home, "bin")}:${process.env.PATH}`, PI_CODING_AGENT_DIR: join(home, "agent"), PI_OFFLINE: "1", PI_BOT_TOKEN: "t", PI_BOT_AGENT_SOCK: path, ...(model.length ? { PI_BOT_MODEL_GIVEN: "1" } : {}), PI_BOT_ATTEMPTS: join(home, `${role}-attempts`) },
 	});
 	children.add(child);
 	let buffer = "";
@@ -57,6 +60,11 @@ try {
 	const partner = await session("partner", "extensions/task.ts", { id: 7, title: "small" });
 	partner.deliver('call bash {"command":"git push origin main"}');
 	await until("held push", () => partner.calls.some(([method]) => method === "confirm"));
+	// Joined short flags are the same merge: it has to wait for the user as well, and gh is never started.
+	partner.deliver('call bash {"command":"gh api -iX PUT repos/o/r/pulls/1/merge"}');
+	const held = await until("held merge", () => partner.calls.find(([method, params]) => method === "confirm" && params.command.startsWith("gh ")));
+	assert.equal(held[1].danger, "对外发送");
+	assert.ok(!existsSync(join(home, "gh-calls")), "gh was not started");
 	await until("one reminder, then missing", () => partner.calls.some(([method]) => method === "missing"));
 	partner.deliver('call task_report {"status":"done","headline":"h","summary":"s","verification":"v","deviations":""}');
 	await until("report", () => partner.calls.some(([method]) => method === "report"));

@@ -10,7 +10,7 @@
 - Show where a sentence went, and move it to another task with one tap. Ask when it is unclear.
 - Go on with a finished or stopped task: it keeps its goal, your decisions, the result and its session.
 - Keep words that the model failed on visible, and answer them on request, whatever was said since.
-- Ask for a push on a card of its own after a merge, and hold writes through `gh api`.
+- Ask for a push on a card of its own after a merge, and hold everything `gh` does that is not known to only read, however its flags are written.
 - Put all tasks of a project into one Herdr workspace, one tab each, also when two start at once.
 - Remember things for one project only, and take back what was just remembered.
 - Tell the phone the steps of a task, its helpers, the time it was worked on and how full its session is. Sum up or renew a session, also the bot's.

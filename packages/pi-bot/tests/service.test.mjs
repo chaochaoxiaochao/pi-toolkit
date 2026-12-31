@@ -22,6 +22,21 @@ test("guard finds pushes and recursive deletes, not mentions of them", () => {
 	assert.deepEqual(simpleCommands("a 'b c' \"d\" && e"), [["a", "b c", "d"], ["e"]]);
 });
 
+test("no way of writing it gets a merge through gh or curl without a card", () => {
+	const merge = "repos/o/r/pulls/1/merge";
+	for (const command of [
+		`gh api -iX PUT ${merge}`, `gh api -iXPUT ${merge}`, `gh api -iX=PUT ${merge}`, `gh api ${merge} -iX PUT`, `gh api -X=PUT ${merge}`, `gh api -Xput ${merge}`, `gh api --method PUT ${merge}`, `gh api -iq .sha -X PUT ${merge}`, `gh api -q .sha -iX PUT ${merge}`,
+		"gh api repos/o/r/merges -if base=main -f head=x", "gh api repos/o/r/merges -iFbase=main", "gh api -i repos/o/r/merges --input=x.json", "gh api graphql -if query='mutation { x }'", "gh api /graphql -f query='mutation { x }'", "gh api graphql -f query='{ a }' -f query='mutation { x }'",
+		"gh api $ARGS", `gh api "$FLAG" ${merge}`, `gh api $(echo -XPUT) ${merge}`, `gh api --unknown x ${merge}`, "echo x | xargs gh api", `gh -X PUT api ${merge}`, "gh -R o/r pr merge 1", "gh pr -R o/r merge 1", "gh alias set m 'api -X PUT'", "gh m 1", "gh extension install x", "gh secret set A",
+		`env A=1 gh api -iX PUT ${merge}`, `bash -c "gh api -iX PUT ${merge}"`, `curl -sX PUT https://api.github.com/${merge}`, `curl -sXPUT https://api.github.com/${merge}`, `curl -sSd '{}' https://api.github.com/${merge}`, `curl --request PUT https://api.github.com/${merge}`,
+	]) assert.ok(danger(command), command);
+	for (const command of [
+		"gh api repos/o/r/pulls/1", "gh api -i repos/o/r/pulls/1", "gh api -iX GET search/issues -f q=x", "gh api -X=GET search/issues -f q=x", "gh api --method=GET x", "gh api -iq '.[] | select(.a == \"-X PUT\")' repos/o/r/releases", "gh api -H 'Accept: application/json' --paginate repos/$OWNER/r/releases -t '{{.x}}'",
+		"gh api graphql --paginate -f query='query($o: String!) { x }' -F o=a", "gh pr list --search merge", "gh run watch 1", "gh run download 1", "gh search issues x", "gh auth status", "gh --version", "gh pr diff 1 --help",
+		"curl -fsSL https://api.github.com/repos/o/r/releases", "curl -sX GET https://api.github.com/x", "curl -sd x http://localhost:1",
+	]) assert.equal(danger(command), undefined, command);
+});
+
 test("a partner stays on its task branch", () => {
 	const place = { base: "main", worktree: "/bot/worktrees/1-shop", projects: ["/code/shop", "/code/shop/.git"] };
 	for (const command of ["git switch main", "git checkout main && git merge bot/1", "git checkout -B main", "git branch -f main HEAD", "git branch -M main", "git update-ref refs/heads/main HEAD", "git fetch . HEAD:main", "git -C /code/shop merge bot/1", "cd /code/shop && git pull", "git --git-dir=/code/shop/.git commit -m x", "bash -c 'cd /code/shop; git reset --hard bot/1'"]) assert.ok(leavesTaskBranch(command, place), command);

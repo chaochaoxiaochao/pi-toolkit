@@ -56,11 +56,14 @@ try {
 		await w.call("decision.answer", { id: push.find((item) => item.title === "甲件").id, option: "allow", key: "push" });
 		await until("shop is pushed", () => w.git(w.remotes.shop, "rev-parse", "main") === w.git(shop, "rev-parse", "main"));
 		assert.deepEqual(remotes().slice(1), before.slice(1), "one tap, one repository");
-		await w.say("派 绕路@shop：绕过卡片");
-		const ask = await until("gh api is held", async () => (await w.call("bot.overview")).decisions.find((item) => item.title === "绕路" && item.kind === "confirm" && item.status === "pending"));
-		assert.match(ask.question, /gh api/);
-		await w.call("decision.answer", { id: ask.id, option: "deny" });
-		await until("it goes on", () => card("绕路"));
+		await w.say("派 绕路@shop：绕过卡片；连写@admin：绕过卡片，参数连写");
+		for (const [title, written] of [["绕路", /gh api -X PUT/], ["连写", /gh api -iX PUT/]]) {
+			const ask = await until("gh api is held", async () => (await w.call("bot.overview")).decisions.find((item) => item.title === title && item.kind === "confirm" && item.status === "pending"));
+			assert.match(ask.question, written);
+			assert.ok(!existsSync(join(w.home, "gh-calls")));
+			await w.call("decision.answer", { id: ask.id, option: "deny" });
+			await until("it goes on", () => card(title));
+		}
 		assert.ok(!existsSync(join(w.home, "gh-calls")), "what was refused never ran");
 		execFileSync("gh", ["seen"], { env: w.vars });
 		assert.ok(existsSync(join(w.home, "gh-calls")), "and would have been noticed");
