@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -140,6 +140,139 @@ assert.equal(root.scripts["load-test"].includes("./packages/background-tasks/ext
 assert.equal(root.peerDependencies["@earendil-works/pi-coding-agent"], ">=1.3.0");
 assert.equal(root.pi.skills.includes("./packages/worktree/skills"), true);
 assert.equal(root.bin["pi-worktree"], "packages/worktree/bin/pi-worktree");
+
+// Any npm script invoking Pi directly must pass an explicit non-interactive mode;
+// otherwise Pi enters the interactive TUI and hangs whenever stdin is a PTY.
+function splitShellCommands(command) {
+  const segments = [];
+  let current = "";
+  let quote = null;
+  for (let i = 0; i < command.length; i += 1) {
+    const ch = command[i];
+    if (quote) {
+      if (ch === "\\" && quote === '"' && i + 1 < command.length) {
+        current += ch + command[++i];
+      } else {
+        if (ch === quote) quote = null;
+        current += ch;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      current += ch;
+    } else if (ch === "\\" && i + 1 < command.length) {
+      current += ch + command[++i];
+    } else if ((ch === "&" && command[i + 1] === "&") || (ch === "|" && command[i + 1] === "|")) {
+      if (current.trim()) segments.push(current.trim());
+      current = "";
+      i += 1;
+    } else if (ch === ";" || ch === "|" || ch === "\n") {
+      if (current.trim()) segments.push(current.trim());
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  if (current.trim()) segments.push(current.trim());
+  return segments;
+}
+
+function tokenizeShellSegment(segment) {
+  const tokens = [];
+  let current = "";
+  let quote = null;
+  for (let i = 0; i < segment.length; i += 1) {
+    const ch = segment[i];
+    if (quote) {
+      if (ch === "\\" && quote === '"' && i + 1 < segment.length) {
+        current += segment[++i];
+      } else if (ch === quote) {
+        quote = null;
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else if (ch === "\\" && i + 1 < segment.length) {
+      current += segment[++i];
+    } else if (/\s/.test(ch)) {
+      if (current) {
+        tokens.push(current);
+        current = "";
+      }
+    } else {
+      current += ch;
+    }
+  }
+  if (current) tokens.push(current);
+  return tokens;
+}
+
+function unwrapCommandTokens(tokens) {
+  let i = 0;
+  while (i < tokens.length) {
+    const token = tokens[i];
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) {
+      i += 1;
+    } else if (token === "env") {
+      i += 1;
+      while (i < tokens.length) {
+        if (tokens[i] === "-u" || tokens[i] === "--unset") i += 2;
+        else if (tokens[i] === "-i" || tokens[i].startsWith("--unset=") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i])) i += 1;
+        else break;
+      }
+    } else if (token === "exec" || token === "command") {
+      i += 1;
+    } else {
+      break;
+    }
+  }
+  return tokens.slice(i);
+}
+
+const piNonInteractiveSubcommands = new Set(["install", "remove", "uninstall", "update", "list", "auth", "mcp"]);
+const piNonInteractiveFlags = new Set(["-p", "--print", "--export", "--list-models", "-h", "--help", "-v", "--version"]);
+function isPiBinaryToken(token) {
+  return token === "pi" || token.endsWith("/pi") || /^\$\{?PI(?:_TEST)?_BINARY(?::-[^}]+)?\}?$/.test(token);
+}
+function hasNonInteractivePiMode(args) {
+  if (args.length > 0 && piNonInteractiveSubcommands.has(args[0])) return true;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === "--") break;
+    if (piNonInteractiveFlags.has(arg)) return true;
+    if (arg === "--mode=rpc" || arg === "--mode=json") return true;
+    if (arg === "--mode" && (args[i + 1] === "rpc" || args[i + 1] === "json")) return true;
+  }
+  return false;
+}
+
+const manifestPaths = [
+  "package.json",
+  ...readdirSync("packages")
+    .map((slug) => join("packages", slug, "package.json"))
+    .filter((manifestPath) => existsSync(manifestPath))
+    .sort(),
+];
+const interactivePiViolations = [];
+for (const manifestPath of manifestPaths) {
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  for (const [scriptName, scriptBody] of Object.entries(manifest.scripts ?? {})) {
+    for (const segment of splitShellCommands(scriptBody)) {
+      const [binary, ...args] = unwrapCommandTokens(tokenizeShellSegment(segment));
+      if (!binary || !isPiBinaryToken(binary)) continue;
+      if (!hasNonInteractivePiMode(args)) {
+        interactivePiViolations.push(
+          `${manifestPath} scripts.${scriptName} invokes pi without a non-interactive mode (${segment}); pass -p/--print (or --mode rpc/json) so it does not enter the interactive TUI and hang under a PTY.`,
+        );
+      }
+    }
+  }
+}
+assert.deepEqual(interactivePiViolations, [], `\n${interactivePiViolations.join("\n")}`);
 
 const antiSlopCommentsSkill = readFileSync("skills/anti-slop-comments/SKILL.md", "utf8");
 assert.match(antiSlopCommentsSkill, /^name: anti-slop-comments$/m);

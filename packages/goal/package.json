@@ -47,7 +47,7 @@
   },
   "scripts": {
     "test": "node --experimental-strip-types --import ../background-tasks/tests/runtime.mjs tests/goal-file.mjs && node --experimental-strip-types --import ../background-tasks/tests/runtime.mjs tests/goal-extension.mjs && node --experimental-strip-types --import ../background-tasks/tests/runtime.mjs tests/goal-print-run.mjs",
-    "load-test": "pi -ne -e ./extensions/goal.ts"
+    "load-test": "pi -p -ne -e ./extensions/goal.ts"
   },
   "publishConfig": {
     "access": "public"

@@ -17,15 +17,15 @@ const checks = [
   },
   {
     name: "原生 edit 与本地 Codex Edit 对比",
-    command: ["pi", "-ne", "-e", "./tests/native-vs-codex.ts"],
+    command: ["pi", "-p", "-ne", "-e", "./tests/native-vs-codex.ts"],
   },
   {
     name: "扩展加载",
-    command: ["pi", "-ne", "-e", "./extensions/codex-edit.ts"],
+    command: ["pi", "-p", "-ne", "-e", "./extensions/codex-edit.ts"],
   },
   {
     name: "用户配置与父子会话编辑器集成",
-    command: ["pi", "-ne", "-e", "./tests/config-integration.ts"],
+    command: ["pi", "-p", "-ne", "-e", "./tests/config-integration.ts"],
   },
   {
     name: "独立包 tarball",

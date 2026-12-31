@@ -116,9 +116,9 @@ Score v2 = `覆盖率 ×（0.75 × 首次精确率 + 0.25 × 最终精确率）`
 | 检查项 | 结果 | 命令 |
 |---|---|---|
 | Node 回归测试 | 通过 | `node --experimental-strip-types --test tests/package.test.mjs tests/config.test.mjs tests/parser.test.mjs tests/released-vs-local.test.mjs tests/benchmark.test.mjs` |
-| 原生 edit 与本地 Codex Edit 对比 | 通过 | `pi -ne -e ./tests/native-vs-codex.ts` |
-| 扩展加载 | 通过 | `pi -ne -e ./extensions/codex-edit.ts` |
-| 用户配置与父子会话编辑器集成 | 通过 | `pi -ne -e ./tests/config-integration.ts` |
+| 原生 edit 与本地 Codex Edit 对比 | 通过 | `pi -p -ne -e ./tests/native-vs-codex.ts` |
+| 扩展加载 | 通过 | `pi -p -ne -e ./extensions/codex-edit.ts` |
+| 用户配置与父子会话编辑器集成 | 通过 | `pi -p -ne -e ./tests/config-integration.ts` |
 | 独立包 tarball | 通过 | `npm pack --dry-run --json` |
 
 ## 确定性回归基线

@@ -48,10 +48,12 @@ test("a failed Pi integration reports its cause without replacing the reference 
   try {
     for (const command of ["node", "npm"]) writeFileSync(join(dir, command), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
     writeFileSync(join(dir, "pi"), `#!/bin/sh
-if [ "$3" = "./tests/config-integration.ts" ]; then
-  echo "fixture: navigation assertion failed" >&2
-  exit 17
-fi
+for arg in "$@"; do
+  if [ "$arg" = "./tests/config-integration.ts" ]; then
+    echo "fixture: navigation assertion failed" >&2
+    exit 17
+  fi
+done
 `, { mode: 0o755 });
     const files = ["test-summary.md", "test-report.md", "test-report.html"];
     for (const file of files) writeFileSync(join(dir, file), "previous report");

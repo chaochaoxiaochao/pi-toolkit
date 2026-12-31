@@ -43,7 +43,7 @@
   },
   "scripts": {
     "test": "node --experimental-strip-types --import ../background-tasks/tests/runtime.mjs tests/scheduler-core.mjs && node --experimental-strip-types --import ../background-tasks/tests/runtime.mjs tests/scheduler-extension.mjs",
-    "load-test": "pi -ne -e ./extensions/scheduler.ts"
+    "load-test": "pi -p -ne -e ./extensions/scheduler.ts"
   },
   "publishConfig": {
     "access": "public"
