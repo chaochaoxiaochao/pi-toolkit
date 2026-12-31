@@ -4,13 +4,14 @@
 // world (Herdr panes, connected Pi sessions, Git) and does what is missing. After a crash the next pump continues.
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { addWorktree, branchExists, branchHead, checkoutOf, fastForward, git, head, isAncestor, mergeBase, numstat, openRepository, rebasing, removeWorktree, trackedChanges, uncommitted, untracked, withCheckout } from "./git.mjs";
-import { NO_PUSH_ENV, notACheck } from "./guard.mjs";
+import { NO_PUSH_ENV, noRealCheck, notACheck } from "./guard.mjs";
 import { Herdr } from "./herdr.mjs";
 import { Ledger } from "./ledger.mjs";
 import { findReview } from "./review.mjs";
+import { createProject, expand, isOwn, nestedRepositories, nestedWork, usualPlace } from "./projects.mjs";
 import { listen, Peer, refuse, RpcError } from "./rpc.mjs";
 import { run } from "./run.mjs";
 import { NEEDS_SANDBOX, runCheckScript, sandboxArgs, sandboxWorks } from "./sandbox.mjs";
@@ -30,9 +31,10 @@ const AUTO_RETURN_LIMIT = 5;
 /** How often one merge starts over because main moved during its check. */
 const MERGE_ATTEMPTS = 5;
 const DOING_INTERVAL = 3000;
+const VERSION = JSON.parse(readFileSync(join(PACKAGE, "package.json"), "utf8")).version;
 const BUSY = "('running','reviewing')";
 const LIVE = new Set(["queued", "running", "reviewing", "awaiting_user", "awaiting_merge", "unconfirmed"]);
-const BOT_TOOLS = { main: ["project_list", "task_list", "task_dispatch", "task_reply", "task_judge", "ask_user", "task_stop", "schedule_set", "rule_set"], conversation: ["project_list", "task_list", "task_reply", "task_judge", "ask_user", "task_stop"] };
+const BOT_TOOLS = { main: ["project_list", "project_add", "task_list", "task_dispatch", "task_reply", "task_judge", "ask_user", "task_stop", "schedule_set", "rule_set"], conversation: ["project_list", "task_list", "task_reply", "task_judge", "ask_user", "task_stop"] };
 const json = (text, fallback) => text ? JSON.parse(text) : fallback;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const need = (value, message) => { if (!value) throw refuse(message); return value; };
@@ -68,6 +70,11 @@ export class BotService {
 		if (!existsSync(settings)) writeFileSync(settings, `${JSON.stringify({ compaction: { keepRecentTokens: 8000 } }, null, 2)}\n`);
 		this.canSandbox = await sandboxWorks();
 		if (!this.canSandbox) console.error(NEEDS_SANDBOX);
+		for (const item of this.config.projects ?? []) {
+			const project = typeof item === "string" ? { dir: item } : item, dir = expand(project.dir);
+			const known = this.db.get("SELECT 1 FROM projects WHERE dir=?", dir);
+			if (!known) await this.addProject({ name: basename(dir), ...project, dir }).catch((error) => console.error(`项目 ${dir}：${error.message}`));
+		}
 		await this.herdr.ensureServer();
 		if (!this.db.get("SELECT 1 FROM agents WHERE role='main'")) this.newAgent({ role: "main", state: "open" });
 		// A confirmed command that was running when the service died is reported, never repeated.
@@ -113,7 +120,7 @@ export class BotService {
 		return { id: row.id, taskId: row.task_id, kind: row.kind, question: row.question, options: json(row.options, []), recommended: row.recommended, reason: row.reason, by: row.by_whom, status: row.status, answer: row.answer, answerLabel: this.answerLabel(row), system: !!JSON.parse(row.source).type, createdAt: row.created_at, answeredAt: row.answered_at };
 	}
 	/** What a working partner does right now. Only in memory: after a restart the next tool call tells it again. */
-	doing(partner) { const link = partner?.state === "open" ? this.links.get(partner.id) : undefined; return link?.busy ? link.doing || "正在想" : null; }
+	doing(partner) { const link = partner?.state === "open" ? this.links.get(partner.id) : undefined; return link?.busy ? link.doing || "正在想" : link?.waiting ? "在等审查或后台命令" : null; }
 	/** The phone names the report the user looked at. A newer one needs a look first. */
 	sameReport(id, seen) {
 		if (seen === undefined) return;
@@ -132,7 +139,7 @@ export class BotService {
 			reports: reports.map((item) => ({ id: item.id, ...item.payload, at: item.created_at, final: !!row.big && item.phase === this.steps(row.id).length })),
 			decisions: this.db.all("SELECT * FROM decisions WHERE task_id=? ORDER BY id", row.id).map((item) => this.decisionView(item)),
 			diff: JSON.parse(row.diff), bot: row.bot, notice: row.notice, merging: !!row.merge_requested, base: this.project(row.project)?.base ?? "main",
-			big: !!row.big, finalReview: !!row.big && row.phase === this.steps(row.id).length, check: evidence.check ?? null, review: evidence.review ?? null,
+			big: !!row.big, finalReview: !!row.big && row.phase === this.steps(row.id).length, check: reports.findLast((item) => item.evidence.check)?.evidence.check ?? null, review: evidence.review ?? null, repos: (evidence.repos ?? []).map(({ path, branch, commits, pushed }) => ({ path, branch, commits, pushed })),
 			messages: this.db.all("SELECT text, created_at FROM outbox WHERE task_id=? AND kind='user' ORDER BY id", row.id).map((item) => ({ text: json(item.text).words, at: item.created_at })),
 			createdAt: row.created_at, updatedAt: row.updated_at,
 		};
@@ -275,7 +282,12 @@ export class BotService {
 			return this.activate({ ...task, phase: index }, { text: say.finalReviewText(task, project, results) }, { round: true });
 		}
 		this.db.run("UPDATE steps SET status='running' WHERE task_id=? AND idx=?", task.id, index);
-		this.activate({ ...task, phase: index }, { text: say.dispatchText(task, project, { step: steps[index], count: steps.length, handoff: index > 0 && last(index - 1)?.handoff, history: steps.slice(0, index).map((step) => `- ${step.text}：${step.result ?? ""}`).join("\n") }) }, { round: true });
+		this.activate({ ...task, phase: index }, { text: say.dispatchText(task, project, { step: steps[index], count: steps.length, handoff: index > 0 && last(index - 1)?.handoff, prepare: index === 0 && this.prepare(task, project), history: steps.slice(0, index).map((step) => `- ${step.text}：${step.result ?? ""}`).join("\n") }) }, { round: true });
+	}
+	/** Where the work is that lies in repositories inside the project, for the user. */
+	innerWork(task) {
+		const repos = this.lastReport(task)?.evidence.repos;
+		return repos?.length ? `改动在这些仓库的分支上：\n${repos.map((repo) => `${repo.path}：${repo.branch || repo.to.slice(0, 10)}${repo.pushed ? "，已推送" : "，还没推送"}`).join("\n")}\n目录保留在 ${task.worktree}` : null;
 	}
 	pass(task, report) {
 		this.db.update("reports", report.id, { state: "handled" });
@@ -286,7 +298,12 @@ export class BotService {
 			return this.startStep(task, task.phase + 1);
 		}
 		if (task.readonly) { this.setTask(task.id, { status: "done", notice: null }); this.finish(task, "已完成"); }
-		else { this.setTask(task.id, { status: "awaiting_merge", notice: null }); this.fillSlots(); }
+		else {
+			// Work in repositories inside the project has nothing to merge here. It stays on their branches, and the directory stays too.
+			const where = this.innerWork(task), merges = JSON.parse(this.task(task.id).diff).files > 0;
+			if (where && !merges) { this.setTask(task.id, { status: "done", notice: where }); this.finish(task, "已完成"); }
+			else { this.setTask(task.id, { status: "awaiting_merge", notice: where }); this.fillSlots(); }
+		}
 	}
 	giveBack(task, reason) {
 		if (task.returns < task.return_limit) {
@@ -328,15 +345,19 @@ export class BotService {
 		if (typeof params !== "object" || Array.isArray(params)) throw new RpcError(-32602, "params 要是对象");
 		try { return await handler.call(this, params, peer); } finally { this.pump(); }
 	}
+	saveProject({ name, dir, store, base, own, aliases = [], check = null, setup = null }) {
+		const known = this.project(name), command = check || known?.check_cmd || null;
+		this.db.run("INSERT INTO projects(name, dir, store, aliases, check_cmd, setup_cmd, check_by, own, base) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET dir=excluded.dir, store=excluded.store, aliases=excluded.aliases, check_cmd=excluded.check_cmd, setup_cmd=excluded.setup_cmd, check_by=excluded.check_by, check_since=CASE WHEN excluded.check_by='user' THEN NULL ELSE check_since END, own=excluded.own, base=excluded.base",
+			name, dir, store, JSON.stringify(aliases), command, setup || null, check ? "user" : known?.check_by ?? null, own ? 1 : 0, base);
+		this.event("project");
+		return projectView(this.project(name));
+	}
 	async addProject({ name, dir, aliases = [], check = null, setup = null }) {
 		const { root, store, base } = await openRepository(text(dir, "dir")).catch((error) => { throw refuse(`${dir} 不是能用的 Git 仓库：${error.message}`); });
 		await head(root).catch(() => { throw refuse(`${root} 还没有提交`); });
 		const known = this.project(text(name, "name"));
 		need(!known || known.store === store || !this.db.all("SELECT status FROM tasks WHERE project=?", known.name).some((task) => LIVE.has(task.status)), `${name} 还有没结束的任务，不能换成另一个仓库`);
-		this.db.run("INSERT INTO projects(name, dir, store, aliases, check_cmd, setup_cmd, base) VALUES(?,?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET dir=excluded.dir, store=excluded.store, aliases=excluded.aliases, check_cmd=excluded.check_cmd, setup_cmd=excluded.setup_cmd, base=excluded.base",
-			text(name, "name"), root, store, JSON.stringify(aliases), check || null, setup || null, base);
-		this.event("project");
-		return projectView(this.project(name.trim()));
+		return this.saveProject({ name: name.trim(), dir: root, store, base, own: await isOwn(root), aliases, check, setup });
 	}
 	requestMerge(id) {
 		const task = this.task(id);
@@ -425,7 +446,7 @@ export class BotService {
 			this.pumpSoon(800);
 		});
 	}
-	hello(agent, { sessionFile, sessionId, pid, idle, delivered = [], missing }, peer) {
+	hello(agent, { sessionFile, sessionId, pid, idle, waiting = false, delivered = [], missing }, peer) {
 		this.links.get(agent.id)?.peer.socket.destroy();
 		this.db.tx(() => {
 			this.db.update("agents", agent.id, { session_file: sessionFile, session_id: sessionId, started: 1 });
@@ -433,7 +454,7 @@ export class BotService {
 			for (const row of this.db.all("SELECT id FROM outbox WHERE agent_id=? AND state='sent'", agent.id)) this.db.update("outbox", row.id, { state: seen.has(row.id) ? "done" : "pending" });
 			for (const row of this.db.all("SELECT id FROM outbox WHERE agent_id=? AND state='pending'", agent.id)) if (seen.has(row.id)) this.db.update("outbox", row.id, { state: "done" });
 		});
-		this.links.set(agent.id, { peer, pid, busy: !idle, activeAt: Date.now(), idleSince: idle ? Date.now() : undefined });
+		this.links.set(agent.id, { peer, pid, busy: !idle, waiting, activeAt: Date.now(), idleSince: idle && !waiting ? Date.now() : undefined });
 		if (agent.role === "partner") {
 			this.collectReports(agent);
 			if (missing && idle) this.db.tx(() => this.missing(this.agent(agent.id), "催过一次，伙伴仍没有汇报"));
@@ -460,7 +481,8 @@ export class BotService {
 				if (!params.busy) link.doing = undefined;
 				this.doingChanged();
 				// After Escape the user is at the terminal: leave the partner alone for longer.
-				link.idleSince = params.busy || params.aborted ? undefined : Date.now();
+				link.waiting = params.waiting === true;
+				link.idleSince = params.busy || params.aborted || params.waiting ? undefined : Date.now();
 			}
 			if (params.busy === false) this.db.tx(() => {
 				for (const id of params.lost ?? []) this.db.run("UPDATE outbox SET state='pending' WHERE id=? AND agent_id=? AND state='sent'", id, agent.id);
@@ -507,7 +529,29 @@ export class BotService {
 		return PHONE[method].call(this, params);
 	}
 	/** Runs a bot tool once per key: a repeated request after a lost reply returns the first result. */
-	tool(agent, { name, args, key }) {
+	tool(agent, call) {
+		if (call.name === "project_add" && agent.role === "main") return this.addByBot(agent, call);
+		return this.runTool(agent, call);
+	}
+	/** The bot puts a directory on the list, or starts a new project, because the user said so in this turn. */
+	async addByBot(agent, { args: { dir, name, create = false, aliases = [] }, key }) {
+		const known = this.db.get("SELECT result FROM calls WHERE key=?", key);
+		if (known) return JSON.parse(known.result);
+		const { wake } = this.links.get(agent.id) ?? {};
+		need(!wake || wake.spoke, "只有用户说了才能加项目");
+		need(dir || create && name, "写清楚目录；新建时至少写名字");
+		need(!name || /^[\p{L}\p{N}][\p{L}\p{N}._ -]*$/u.test(name), "项目名里不能有斜杠这类符号");
+		const place = expand(dir ?? join(usualPlace(this.db.all("SELECT dir FROM projects").map((row) => row.dir)), name));
+		need(create || existsSync(place), `没有目录 ${place}。要新建就把 create 设为 true`);
+		if (create) await createProject(place);
+		const title = name ?? basename(place), same = this.project(title);
+		need(!same || same.dir === place, `已经有叫 ${title} 的项目：${same?.dir}。换个名字`);
+		const project = await this.addProject({ name: title, dir: place, aliases, check: same?.check_by === "user" ? same.check_cmd : null, setup: same?.setup_cmd });
+		const result = { text: `${create ? "已新建" : "已加上"} ${project.name}：${project.dir}，合入 ${project.base}。` };
+		this.db.run("INSERT OR IGNORE INTO calls(key, result, at) VALUES(?,?,?)", key, JSON.stringify(result), Date.now());
+		return result;
+	}
+	runTool(agent, { name, args, key }) {
 		if (!BOT_TOOLS[agent.role]?.includes(name)) throw refuse(`这个对话不能用 ${name}`);
 		return this.db.tx(() => {
 			const known = this.db.get("SELECT result FROM calls WHERE key=?", key);
@@ -672,7 +716,8 @@ export class BotService {
 			this.db.update("agents", id, { pane_id: null, workspace_id: null });
 			if (!agent.task_id) return;
 			const task = this.task(agent.task_id), repo = this.project(task.project)?.dir;
-			if (task.status === "merged" && repo && existsSync(task.worktree)) await removeWorktree(repo, task.worktree);
+			// Ignored repositories inside may hold work that exists nowhere else. Git would delete them without a word.
+			if (task.status === "merged" && repo && existsSync(task.worktree) && !nestedRepositories(task.worktree).length) await removeWorktree(repo, task.worktree);
 			this.event("task", { taskId: agent.task_id });
 			return;
 		}
@@ -756,7 +801,7 @@ export class BotService {
 	}
 	/** True when a restarted partner sits idle in the middle of its work and nothing else is on its way to it. */
 	interrupted(agent, task) {
-		return this.task(task.id).status === "running" && !this.links.get(agent.id).busy && !this.waitingReport(task)
+		return this.task(task.id).status === "running" && !this.links.get(agent.id).busy && !this.links.get(agent.id).waiting && !this.waitingReport(task)
 			&& !this.db.get("SELECT 1 FROM outbox WHERE agent_id=? AND state IN ('pending','sent')", agent.id);
 	}
 	async liveWorkspace(id) { return id && (await this.herdr.snapshot()).workspaces.some((workspace) => workspace.workspace_id === id) ? id : undefined; }
@@ -771,6 +816,18 @@ export class BotService {
 		this.setTask(task.id, { worktree: path, base_commit: base });
 		if (task.big) this.db.run("UPDATE steps SET base_commit=? WHERE task_id=? AND idx=0 AND base_commit IS NULL", base, task.id);
 		return path;
+	}
+	/**
+	 * What a project still lacks for checking work by itself. One task at a time adds it, and only once: what the user
+	 * did not want in is not brought up again.
+	 */
+	prepare(task, project) {
+		if (task.readonly || project.prepared) return;
+		if (this.db.all("SELECT status FROM tasks WHERE project=? AND setup=1 AND id<>?", project.name, task.id).some((other) => LIVE.has(other.status))) return;
+		const check = !project.check_cmd, skill = !!project.own && ![".agents", ".claude", ".pi"].some((dir) => existsSync(join(project.dir, dir, "skills", "verify", "SKILL.md")));
+		if (!check && !skill) return;
+		this.db.update("tasks", task.id, { setup: 1 });
+		return { check, skill, own: !!project.own, guide: join(PACKAGE, "prompts", "verify.md") };
 	}
 	/** Checks a report against the worktree before the bot sees it. */
 	async verify(id) {
@@ -800,15 +857,19 @@ export class BotService {
 		const from = task.big ? this.steps(task.id)[task.phase].base_commit ?? task.base_commit : task.base_commit;
 		const dirty = await trackedChanges(task.worktree);
 		if (dirty) return ["没有提交，工作区还有改动。", dirty.slice(0, 1000)];
-		if (await head(task.worktree) === from) return ["没有提交。这个分支上还没有新的提交。"];
+		const nested = await nestedWork(task.worktree, task.created_at);
+		const loose = nested.filter((repo) => repo.dirty);
+		if (loose.length) return [`里面的仓库还有没提交的改动：${loose.map((repo) => repo.path).join("、")}`];
+		if (nested.length) {
+			evidence.repos = nested;
+			notes.push(`改动在里面的仓库：${nested.map((repo) => `${repo.path}（${repo.branch || "没有分支"}，${repo.commits} 个提交，${repo.pushed ? "已推送" : "没有推送"}）`).join("；")}。服务没有替这些仓库跑检查，看伙伴写的验证够不够`);
+		}
+		const only = nested.length > 0 && await head(task.worktree) === from;
+		if (!nested.length && await head(task.worktree) === from) return ["没有提交。这个分支上还没有新的提交。"];
 		const branch = await git(task.worktree, "branch", "--show-current");
 		if (branch !== task.branch) return [`没有提交到任务分支。现在在 ${branch || "游离的提交"} 上，应该在 ${task.branch} 上。`];
-		if (project.check_cmd) {
-			const result = await this.inProject(project.check_cmd, task, task.worktree, `check-${report.id}.log`);
-			evidence.check = { ok: result.code === 0, command: project.check_cmd };
-			if (result.code !== 0) return [`检查没过：${project.check_cmd}${result.timedOut ? " 超时" : ` 退出码 ${result.code}`}`, `${result.stdout}\n${result.stderr}`.trim().slice(-3000)];
-			notes.push(`检查通过（${project.check_cmd}）`);
-		} else notes.push("这个项目没有设置检查命令，没有重跑检查");
+		const failed = !only && await this.runCheck(task, project, report, evidence, notes);
+		if (failed) return failed;
 		if (!task.big) {
 			const commits = (await git(task.worktree, "log", "--format=%ct", `${from}..HEAD`)).split("\n").map((value) => Number(value) * 1000);
 			const review = findReview(task.worktree, Math.max(task.round_at, commits.at(-1)));
@@ -818,6 +879,36 @@ export class BotService {
 		}
 		const extra = await untracked(task.worktree);
 		if (extra.length) notes.push(`有 ${extra.length} 个没加进 Git 的文件：${extra.slice(0, 5).join("、")}`);
+	}
+	/** Runs the project's check, or tries the one this report brings. Returns why the report goes back. */
+	async runCheck(task, project, report, evidence, notes) {
+		const log = `check-${report.id}.log`, offered = report.payload.check?.command?.trim();
+		const why = (command, result) => [`检查没过：${command}${result.timedOut ? " 超时" : ` 退出码 ${result.code}`}`, `${result.stdout}\n${result.stderr}`.trim().slice(-3000)];
+		if (offered && offered !== (task.check_cmd ?? project.check_cmd)) {
+			if (project.check_by === "user") return ["检查命令是用户定的，不能换。觉得它不对，就用 task_ask 说明。"];
+			const problem = noRealCheck(offered);
+			if (problem) return [`${problem}：${offered}`];
+			// It has to work without anything that only exists in the partner's directory.
+			const path = join(this.home, "merging", `check-${task.id}`);
+			const result = await withCheckout(project.dir, path, await head(task.worktree), () => this.inProject(offered, task, path, log));
+			if (result.code !== 0) { const [reason, output] = why(offered, result); return [`${reason}\n你交的检查命令要能在只有已提交内容的干净目录里跑通，依赖也由它装。`, output]; }
+			if (this.stopped) return;
+			this.db.update("tasks", task.id, { check_cmd: offered });
+			evidence.check = { ok: true, command: offered, added: true, ...(project.check_cmd ? { replaces: project.check_cmd } : {}) };
+			notes.push(`伙伴${project.check_cmd ? `把检查命令从 ${project.check_cmd} 换成了` : "给项目加了检查命令"} ${offered}（${report.payload.check.why}），在干净目录里跑通了。看它是不是真的能查出错，没有变松`);
+			return;
+		}
+		const command = task.check_cmd ?? project.check_cmd;
+		if (!command) return void notes.push("这个项目还没有检查命令，没有重跑检查");
+		// Another task brought the check to main after this one started. Its files may be missing here; the merge brings both together.
+		if (!task.check_cmd && project.check_since && !(await isAncestor(project.dir, project.check_since, task.branch))) {
+			evidence.check = { later: true, command };
+			return void notes.push(`检查命令（${command}）是这个任务开始后才有的，合入前会跑`);
+		}
+		const result = await this.inProject(command, task, task.worktree, log);
+		evidence.check = { ok: result.code === 0, command, ...(task.check_cmd ? { added: true } : {}) };
+		if (result.code !== 0) return why(command, result);
+		notes.push(`检查通过（${command}）`);
 	}
 	/** Runs one of the project's own commands, which cannot push. */
 	inProject(command, task, cwd, log) {
@@ -887,25 +978,30 @@ export class BotService {
 		if (files) return { end: { back: `和最新的 ${project.base} 有冲突。先把 ${project.base} 并进当前分支，解决后提交。`, detail: `冲突的文件：${files.join("、")}` } };
 		const checked = await head(path);
 		const output = (result) => `${result.timedOut ? "超时" : `退出码 ${result.code}`}\n${`${result.stdout}\n${result.stderr}`.trim().slice(-3000)}`;
-		if (project.check_cmd && project.setup_cmd && wanted()) {
+		const command = task.check_cmd ?? project.check_cmd;
+		if (command && project.setup_cmd && wanted()) {
 			const setup = await this.inProject(project.setup_cmd, task, path, "setup-merge.log");
 			// Usually the network or the command itself, which the partner cannot repair.
 			if (setup.code !== 0) return { end: { notice: `准备命令没成功，没有合入：${project.setup_cmd} ${output(setup)}`.slice(0, 600) } };
 		}
-		if (!project.check_cmd || !wanted()) return { checked };
-		const result = await this.inProject(project.check_cmd, task, path, "check-merge.log");
+		if (!command || !wanted()) return { checked };
+		const result = await this.inProject(command, task, path, "check-merge.log");
 		if (result.code === 0) return { checked };
-		const hint = `这次检查在一个干净的目录里跑，里面只有已提交的内容，并入了最新的 ${project.base}${project.setup_cmd ? `，先跑过准备命令 ${project.setup_cmd}` : ""}。先看是不是漏提交了文件。如果是缺依赖或本机配置，不要改代码绕过，用 task_ask 说明需要用户设置什么准备命令。`;
-		return { end: { back: `检查没过。${hint}`, detail: `${project.check_cmd} ${output(result)}` } };
+		const hint = `这次检查在一个干净的目录里跑，里面只有已提交的内容，并入了最新的 ${project.base}${project.setup_cmd ? `，先跑过准备命令 ${project.setup_cmd}` : ""}。先看是不是漏提交了文件。${project.check_by === "user" ? "如果是缺依赖或本机配置，不要改代码绕过，用 task_ask 说明需要用户设置什么准备命令。" : "如果是命令本身的问题，例如没装依赖，就修好它，把新命令写进汇报的 check。"}`;
+		return { end: { back: `检查没过。${hint}`, detail: `${command} ${output(result)}` } };
 	}
 	/** Git has the merge now, so the ledger says so, even if the user stopped the task in that very moment. */
 	async merged(id, project, tip) {
-		const { worktree } = this.task(id);
+		const { worktree } = this.task(id), inside = this.innerWork(this.task(id));
 		// Uncommitted work is not part of the merge. Say so; the directory stays because Git does not remove it.
 		const left = existsSync(join(worktree, ".git")) ? await uncommitted(worktree).catch(() => "") : "";
 		if (this.stopped) return;
 		this.db.tx(() => {
-			this.setTask(id, { status: "merged", merge_requested: null, merged_commit: tip, notice: left ? `已合入。任务目录里还有没提交的内容，没有合入，保留在 ${worktree}\n${left.split("\n").slice(0, 5).join("\n")}` : null });
+			this.setTask(id, { status: "merged", merge_requested: null, merged_commit: tip, notice: left ? `已合入。任务目录里还有没提交的内容，没有合入，保留在 ${worktree}\n${left.split("\n").slice(0, 5).join("\n")}` : inside });
+			// From here on every task of this project is checked with what this one brought, unless the user chose otherwise.
+			const { check_cmd: command, setup, merging } = this.task(id);
+			if (command) this.db.run("UPDATE projects SET check_cmd=?, check_by='bot', check_since=? WHERE name=? AND check_by IS NOT 'user'", command, json(merging, {}).checked ?? tip, project.name);
+			if (setup) this.db.run("UPDATE projects SET prepared=1 WHERE name=?", project.name);
 			this.finish(this.task(id), `已合入 ${project.base}`);
 		});
 	}
@@ -979,7 +1075,7 @@ export class BotService {
 }
 
 const clockText = (at) => { const date = new Date(at); return `${date.getMonth() + 1}月${date.getDate()}日 ${date.getHours()}:${String(date.getMinutes()).padStart(2, "0")}`; };
-const projectView = (row) => ({ name: row.name, dir: row.dir, aliases: JSON.parse(row.aliases), check: row.check_cmd, setup: row.setup_cmd, base: row.base });
+const projectView = (row) => ({ name: row.name, dir: row.dir, aliases: JSON.parse(row.aliases), check: row.check_cmd, setup: row.setup_cmd, checkBy: row.check_by, own: !!row.own, base: row.base });
 const eventView = (row) => ({ ...json(row.data, {}), seq: row.seq, type: row.type, at: row.at, ...(row.task_id ? { taskId: row.task_id } : {}), ...(row.decision_id ? { decisionId: row.decision_id } : {}) });
 
 // `this` is the service.
@@ -993,7 +1089,7 @@ const PHONE = {
 			tasks: this.db.all(`SELECT * FROM tasks WHERE status IN (${[...LIVE].map((name) => `'${name}'`)}) OR id IN (SELECT id FROM tasks ORDER BY id DESC LIMIT 100) ORDER BY id DESC`).map((row) => this.taskView(row)),
 			decisions: this.db.all("SELECT * FROM decisions WHERE status='pending' ORDER BY id").map((row) => this.decisionView(row)),
 			schedules: this.db.all("SELECT * FROM schedules ORDER BY id").map((row) => this.scheduleView(row)),
-			ready: this.mainReady(), busy: !!this.links.get(main.id)?.busy, last: last ?? null, herdrSession: this.herdr.session, seq: this.lastSeq(), chat: this.chatRevision,
+			version: VERSION, projects: this.db.get("SELECT COUNT(*) AS n FROM projects").n, ready: this.mainReady(), busy: !!this.links.get(main.id)?.busy, last: last ?? null, herdrSession: this.herdr.session, seq: this.lastSeq(), chat: this.chatRevision,
 		};
 	},
 	"chat.list"(params) { return this.chat(params); },
@@ -1053,7 +1149,10 @@ const PHONE = {
 	async "task.diff"({ id }) {
 		const task = this.task(id);
 		if (!task.base_commit) return { diff: "" };
-		const diff = await git(need(this.project(task.project), `项目 ${task.project} 已经移除，看不了改动`).dir, "diff", "--no-color", "--no-ext-diff", `${task.base_commit}...${task.merged_commit ?? task.branch}`);
+		const parts = [];
+		for (const repo of this.lastReport(task)?.evidence.repos ?? []) if (repo.from) parts.push(await git(join(task.worktree, repo.path), "diff", "--no-color", "--no-ext-diff", `--src-prefix=a/${repo.path}/`, `--dst-prefix=b/${repo.path}/`, repo.from, repo.to).catch(() => ""));
+		parts.unshift(await git(need(this.project(task.project), `项目 ${task.project} 已经移除，看不了改动`).dir, "diff", "--no-color", "--no-ext-diff", `${task.base_commit}...${task.merged_commit ?? task.branch}`));
+		const diff = parts.filter(Boolean).join("\n");
 		const limit = 1024 * 1024;
 		return { diff: diff.length > limit ? diff.slice(0, limit) : `${diff}\n`, truncated: diff.length > limit };
 	},
@@ -1097,7 +1196,10 @@ const PHONE = {
 const TOOLS = {
 	project_list() {
 		const rows = this.db.all("SELECT * FROM projects ORDER BY name").map(projectView);
-		return rows.length ? rows.map((row) => `- ${row.name}${row.aliases.length ? `（也叫 ${row.aliases.join("、")}）` : ""}：${row.dir}${row.check ? `，检查命令 ${row.check}` : ""}`).join("\n") : "还没有登记项目。请用户在电脑上运行 pi-bot project add。";
+		return [
+			rows.length ? rows.map((row) => `- ${row.name}${row.aliases.length ? `（也叫 ${row.aliases.join("、")}）` : ""}：${row.dir}${row.check ? `，检查命令 ${row.check}` : ""}`).join("\n") : "还没有项目。请用户说要管哪些目录，再用 project_add 加进来。",
+			`新项目默认建在 ${usualPlace(rows.map((row) => row.dir))}。`,
+		].join("\n");
 	},
 	task_list(_args, agent) { return this.memory(agent); },
 	task_dispatch({ project: name, title, goal, steps = [], readonly = false, model }, agent) {
@@ -1118,7 +1220,7 @@ const TOOLS = {
 			this.startStep(task, 0);
 		} else {
 			this.newAgent({ role: "partner", taskId: id, phase: 0 });
-			this.activate(task, { text: say.dispatchText(task, project) });
+			this.activate(task, { text: say.dispatchText(task, project, { prepare: this.prepare(task, project) }) });
 		}
 		return `已派出任务 #${id}「${task.title}」，项目 ${project.name}。${this.task(id).status === "queued" ? "现在满员，正在排队。" : ""}有结果会叫醒你，不用等。`;
 	},

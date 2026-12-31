@@ -34,9 +34,10 @@ function options(args, flags) {
 
 export function readConfig(path) {
 	const input = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
-	const config = { bot: { ...DEFAULTS.bot, ...input.bot }, maxPartners: input.maxPartners ?? DEFAULTS.maxPartners };
+	const config = { bot: { ...DEFAULTS.bot, ...input.bot }, maxPartners: input.maxPartners ?? DEFAULTS.maxPartners, projects: input.projects ?? [] };
 	if (!/^[^/\s]+\/\S+$/.test(config.bot.model)) throw new Error(`${path}：bot.model 要写成 provider/id`);
 	if (!Number.isInteger(config.maxPartners) || config.maxPartners < 1) throw new Error(`${path}：maxPartners 要是正整数`);
+	if (!Array.isArray(config.projects) || config.projects.some((item) => typeof (item?.dir ?? item) !== "string")) throw new Error(`${path}：projects 要是目录的列表`);
 	return config;
 }
 
@@ -75,11 +76,24 @@ async function serve(args) {
 }
 
 async function systemctl(...args) {
-	const result = await run("systemctl", ["--user", ...args]);
+	// A plain SSH command may lack the address of the user's service manager.
+	const result = await run("systemctl", ["--user", ...args], { env: { XDG_RUNTIME_DIR: `/run/user/${process.getuid()}`, ...process.env } });
 	if (result.code !== 0) throw new Error(`systemctl --user ${args.join(" ")}：${result.stderr.trim()}`);
 }
 
+/** What has to be there before a service makes sense. Said before anything is changed. */
+async function missing() {
+	if (process.platform !== "linux") return "现在只支持带 systemd 的 Linux";
+	const lacks = [];
+	for (const name of ["pi", "herdr", "git", "systemctl"]) if ((await run("bash", ["-c", `command -v ${name}`])).code !== 0) lacks.push(name);
+	if (lacks.length) return `缺少 ${lacks.join("、")}。装好后再试`;
+	const packages = await run("pi", ["list"]);
+	if (packages.code === 0 && !/pi-toolkit|herdr-subagents/.test(packages.stdout)) return "缺少审查用的 Herdr Subagents。先运行 pi install npm:@maxiaochao/pi-herdr-subagents";
+}
+
 async function install() {
+	const problem = await missing();
+	if (problem) throw new Error(problem);
 	const config = join(agentDir(), "pi-bot.json");
 	if (!existsSync(config)) writeFileSync(config, `${JSON.stringify(DEFAULTS, null, 2)}\n`);
 	readConfig(config);
@@ -105,7 +119,7 @@ WantedBy=default.target
 	await systemctl("daemon-reload");
 	await systemctl("enable", UNIT);
 	await systemctl("restart", UNIT);
-	console.log(`已安装并启动 ${UNIT}。\n登录前也要运行的话，再执行：loginctl enable-linger\n下一步：pi-bot project add <项目目录> --check "<检查命令>"`);
+	console.log(`已安装并启动 ${UNIT}。\n登录前也要运行的话，再执行：loginctl enable-linger\n下一步：告诉 bot 要管哪些目录，或写进 ${config} 的 projects。`);
 }
 
 export async function main([command, ...args]) {
@@ -132,7 +146,7 @@ export async function main([command, ...args]) {
 			if (args[0] === "add" && parsed.rest.length === 1) {
 				const dir = resolve(parsed.rest[0]);
 				const { project } = await request(socket, "project.add", { dir, name: parsed.one("name") ?? basename(dir), aliases: parsed.values.alias ?? [], check: parsed.one("check"), setup: parsed.one("setup") });
-				console.log(`已登记 ${project.name}：${project.dir}（合入 ${project.base}）${project.check ? "" : "\n没有设置检查命令，汇报时不会重跑检查。加上 --check 可以设置。"}${project.check && !project.setup ? "\n合入时，检查在只有已提交内容的干净目录里跑。要先装依赖的话，加上 --setup，例如 --setup \"npm ci\"。" : ""}`);
+				console.log(`已登记 ${project.name}：${project.dir}（合入 ${project.base}）${project.check ? "" : "\n没有检查命令。第一个改它的伙伴会找一条或补一条，也可以用 --check 自己定。"}${project.check && !project.setup ? "\n合入时，检查在只有已提交内容的干净目录里跑。要先装依赖的话，加上 --setup，例如 --setup \"npm ci\"。" : ""}`);
 				return;
 			}
 			if (args[0] === "remove" && parsed.rest.length === 1) { await request(socket, "project.remove", { name: parsed.rest[0] }); console.log("已移除"); return; }

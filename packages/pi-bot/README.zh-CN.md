@@ -30,7 +30,6 @@ pi install npm:@maxiaochao/pi-bot
 
 ```text
 /pi-bot install
-/pi-bot project add /path/to/shop-api --alias 商城 --check "npm test"
 /pi-bot status
 ```
 
@@ -49,9 +48,11 @@ pi install npm:@maxiaochao/pi-bot
 
 ## 快速开始
 
-用 `herdr session attach bot` 打开主对话，直接说“商城的优惠券叠加算错了，看下”。有事等你时，`/pending` 列出来，`/merge 1` 把任务 1 合入本地 `main`。推送永远另外问你。
+用 `herdr session attach bot` 打开主对话。先告诉它能动哪些项目：“管 ~/code/shop”，或者“新建一个叫 notes 的项目”。它不会自己在电脑里找。然后直接说“商城的优惠券叠加算错了，看下”。有事等你时，`/pending` 列出来，`/merge 1` 把任务 1 合入本地 `main`。推送永远另外问你。
 
-**在手机上：** 在 [Heeler Android 版](https://github.com/chaochaoxiaochao/HeelerAndroid) 里用 SSH 添加这台电脑，加一次就行。带 Bot 功能的版本会用同一个连接找到 bot，显示在 Agent 页最上面。电脑不用对外开端口。
+检查命令不用你写。第一个改这个项目的伙伴会用现成的；没有就补一条，再写一份 verify skill，合入卡片上看得到。
+
+**在手机上：** 在 [Heeler Android 版](https://github.com/chaochaoxiaochao/HeelerAndroid) 里用 SSH 添加这台电脑，加一次就行。带 Bot 功能的版本发现电脑上有 Pi 和 Herdr、但没有 bot 时，会显示“安装 Bot”，点一下就装好，之后 bot 显示在 Agent 页最上面。电脑不用对外开端口。
 
 [使用、设置与排错](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/usage.zh-CN.md) · [手机接口](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/protocol.md) · [实测结论](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/measurements.md)
 

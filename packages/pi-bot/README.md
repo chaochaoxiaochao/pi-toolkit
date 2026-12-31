@@ -32,7 +32,6 @@ Then run these inside Pi:
 
 ```text
 /pi-bot install
-/pi-bot project add /path/to/shop-api --alias shop --check "npm test"
 /pi-bot status
 ```
 
@@ -51,9 +50,11 @@ Update with `pi update npm:@maxiaochao/pi-bot`, then run `/pi-bot install` again
 
 ## Quick start
 
-Open the bot with `herdr session attach bot` and say what you want, for example “the coupon total in shop is wrong, take a look”. When a card waits for you, `/pending` lists it and `/merge 1` merges task 1 into your local `main`. Pushing is always a separate question.
+Open the bot with `herdr session attach bot`. First tell it which projects it may work in: “manage ~/code/shop”, or “start a new project called notes”. It never searches your computer. Then say what you want, for example “the coupon total in shop is wrong, take a look”. When a card waits for you, `/pending` lists it and `/merge 1` merges task 1 into your local `main`. Pushing is always a separate question.
 
-**On your phone:** add the computer once in [Heeler for Android](https://github.com/chaochaoxiaochao/HeelerAndroid) over SSH. A version with Bot support finds the bot through the same connection and shows it at the top of the Agent page. No port is opened on the computer.
+You do not have to write a check command. The first partner that changes a project uses the one it finds, or adds one with a verify skill, and you see it on the merge card.
+
+**On your phone:** add the computer once in [Heeler for Android](https://github.com/chaochaoxiaochao/HeelerAndroid) over SSH. A version with Bot support offers **Install Bot** when Pi and Herdr are there and the bot is not, then shows the bot at the top of the Agent page. No port is opened on the computer.
 
 [Usage, settings & troubleshooting](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/usage.md) · [Phone protocol](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/protocol.md) · [Measurements](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/pi-bot/docs/measurements.md)
 

@@ -158,5 +158,13 @@ export function notACheck(script) {
 	if (/\b(bot|agents)\.sock\b/.test(script)) return "定时脚本不能连 bot 服务";
 }
 
+/** Why a command a partner offers as the project's check is not one. */
+export function noRealCheck(command) {
+	const what = danger(command);
+	if (what) return `检查命令不能${what}`;
+	const names = simpleCommands(command).map((words) => base(unwrap(words)[0]));
+	if (names.every((name) => /^(true|:|echo|printf|exit|cd|set|export|sleep|ls|pwd)$/.test(name))) return "这条命令什么也没检查，永远会通过";
+}
+
 /** Environment that makes every `git push` fail, also from scripts and child programs. */
 export const NO_PUSH_ENV = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "url.pi-bot-blocked://.pushInsteadOf", GIT_CONFIG_VALUE_0: "" };

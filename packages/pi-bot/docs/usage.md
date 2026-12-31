@@ -30,7 +30,11 @@ A partner's “done” is checked first. The service sends the work back without
 
 A merge happens in a throwaway directory that holds only committed content: the task branch plus the latest `main`. The check command runs there, and `main` moves to exactly that commit. Uncommitted work in the task's directory is neither checked nor merged; it stays where it is and a note names it. A conflict or a failed check goes back to the partner.
 
-The clean directory has no ignored files, so no `node_modules` and no local `.env`. If the check needs them, give the project a setup command: `/pi-bot project add <dir> --check "npm test" --setup "npm ci"`. When the setup command fails, the merge stops and you get a note. Write both commands with relative paths.
+The clean directory has no ignored files, so no `node_modules` and no local `.env`. The check has to work there, so it installs what it needs, for example `npm ci && npm test`. If you set the check yourself, you can also give a separate `--setup "npm ci"`; when that fails, the merge stops and you get a note.
+
+**Where the check comes from.** Set it with `--check`, or leave it out. Then the first partner that changes the project looks for one in `AGENTS.md`, `package.json`, Gradle, Makefile and CI. With nothing to use it adds `scripts/check.sh`, and a verify skill if there is none, in a commit of its own. The service tries the command in a clean directory, the reviewer looks at it, and it becomes the project's check when you merge. A partner may repair it later, and the card says so. It never replaces a check you set. In a repository that is mostly someone else's work, nothing is added; the command is only remembered. Without any check the card says that only the review looked at the work.
+
+**Repositories inside a project.** A multi-repository workspace may hold repositories that the project ignores. Work there stays on their own branches. It is listed on the task and in the changes, the service runs no check on it, and the task's directory is kept, so unpushed commits are not lost. Pushing asks you as always.
 
 A merge is refused while your `main` checkout has uncommitted changes, new files included, or while you rebase `main`. This is checked again right before `main` moves. A missing task branch is also refused. Tasks of one repository merge one after another, whatever names it is registered under.
 
@@ -41,9 +45,12 @@ A merge is refused while your `main` checkout has uncommitted changes, new files
 ```json
 {
   "bot": { "model": "openai-codex/gpt-6.3-astra", "thinking": "medium" },
-  "maxPartners": 3
+  "maxPartners": 3,
+  "projects": ["~/code/shop", { "dir": "~/code/admin", "aliases": ["backend"], "check": "make test" }]
 }
 ```
+
+`projects` is optional. These directories are registered when the service starts. The bot works only in registered projects; you can also add one by telling the bot or with `project add`. A new project gets an empty Git repository next to your other projects, unless you name a place.
 
 Run `/pi-bot install` again after a change. A new model applies to a new bot conversation; use `/model` to switch the running one. Partners use Pi's default model unless you name one, as in “use openai-codex/gpt-6.3-astra for the partner”.
 

@@ -42,7 +42,7 @@ export async function withCheckout(repo, path, commit, work) {
 	} finally { await clear(); }
 }
 
-/** Removes a clean worktree. Git refuses when it still has files of its own, and then it stays. */
+/** Removes a clean worktree. Git refuses when it has new files, but not for ignored ones: look for repositories in there first. */
 export const removeWorktree = (repo, path) => ok(repo, "worktree", "remove", path);
 
 export async function numstat(cwd, from, to) {
@@ -52,8 +52,15 @@ export async function numstat(cwd, from, to) {
 }
 
 export const trackedChanges = (cwd) => git(cwd, "status", "--porcelain", "--untracked-files=no");
-/** Everything not committed, new files included. Ignored files do not count. */
-export const uncommitted = (cwd) => git(cwd, "status", "--porcelain", "--untracked-files=normal");
+/** Everything not committed, new files included. Ignored files and this repository's own linked worktrees do not count. */
+export async function uncommitted(cwd) {
+	const changes = await git(cwd, "status", "--porcelain", "--untracked-files=normal");
+	if (!changes.includes("?? ")) return changes;
+	const root = await git(cwd, "rev-parse", "--show-toplevel");
+	const linked = (await git(cwd, "worktree", "list", "--porcelain")).split("\n").filter((line) => line.startsWith("worktree ")).map((line) => line.slice(9)).filter((path) => path !== root && path.startsWith(`${root}/`)).map((path) => path.slice(root.length + 1));
+	if (!linked.length) return changes;
+	return git(cwd, "status", "--porcelain", "--untracked-files=normal", "--", ":/", ...linked.map((path) => `:(top,exclude,literal)${path}`));
+}
 /** New files and directories Git does not know, as "name" or "directory/". */
 export const untracked = async (cwd) => (await uncommitted(cwd)).split("\n").filter((line) => line.startsWith("?? ")).map((line) => line.slice(3));
 

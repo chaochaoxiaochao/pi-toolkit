@@ -17,7 +17,14 @@ const KEEP_MESSAGES = 3;
 
 const task = Type.Integer({ description: "任务编号" });
 const tools: Record<string, { label: string; description: string; parameters: TSchema }> = {
-	project_list: { label: "查项目", description: "列出登记过的项目：名字、别名、目录、检查命令。", parameters: Type.Object({}) },
+	project_list: { label: "查项目", description: "列出能动的项目：名字、别名、目录、检查命令。", parameters: Type.Object({}) },
+	project_add: {
+		label: "加项目", description: "用户说要管某个目录，或要新建项目时用。不是用户说的就不要用。",
+		parameters: Type.Object({
+			dir: Type.Optional(Type.String({ description: "绝对路径或 ~ 开头。新建时可以不写，用默认位置" })), name: Type.Optional(Type.String({ description: "项目名，默认用目录名。新建时用简短的英文" })),
+			create: Type.Optional(Type.Boolean({ description: "新建一个空项目" })), aliases: Type.Optional(Type.Array(Type.String(), { description: "用户平时怎么叫它" })),
+		}),
+	},
 	task_list: { label: "看任务", description: "从账本读进行中的任务：状态、步骤、决定、汇报。", parameters: Type.Object({}) },
 	task_dispatch: {
 		label: "派活", description: "把一件事派给一个新伙伴。马上返回，有结果会叫醒你，不要等。",

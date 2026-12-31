@@ -106,3 +106,24 @@ test("a tap on an old card does not decide about a newer report; old open tasks 
 	for (let i = 0; i < 101; i++) service.setTask(dispatch(`later ${i}`), { status: "stopped", queued_at: null });
 	assert.ok((await service.phone("bot.overview", {})).tasks.some((task) => task.id === id));
 });
+
+test("a partner that waits for its reviewer is not taken for one that stopped", async (t) => {
+	const { service, dispatch, status } = await world(t), id = dispatch("fix");
+	const partner = service.partner(service.task(id));
+	service.db.update("agents", partner.id, { state: "open" });
+	service.links.set(partner.id, { peer: { notify() {} }, busy: true });
+	service.herdr.snapshot = async () => ({ agents: [] });
+	const idle = (waiting) => service.fromAgent(partner, "activity", { busy: false, waiting });
+	const later = async (minutes) => { const now = Date.now; Date.now = () => now() + minutes * 60_000; try { await service.watchPartners(); } finally { Date.now = now; } };
+	await idle(true);
+	assert.equal(service.taskView(service.task(id)).doing, "在等审查或后台命令");
+	await later(10);
+	assert.equal(status(id), "running");
+	await later(31); // it never came back
+	assert.equal(status(id), "unconfirmed");
+	service.setTask(id, { status: "running" });
+	await idle(false);
+	await later(10);
+	assert.equal(status(id), "unconfirmed");
+	clearTimeout(service.doingTimer);
+});

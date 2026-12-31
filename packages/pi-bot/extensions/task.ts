@@ -3,8 +3,11 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { StringEnum } from "@earendil-works/pi-ai";
+import * as piAi from "@earendil-works/pi-ai";
+import * as piCodingAgent from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { publishReport, readReport, registerAgentReport, type ReportAttempt } from "@maxiaochao/pi-toolkit-core/agent-report";
+import { bindSessionJobRuntime, cacheRefreshFromPi } from "@maxiaochao/pi-toolkit-core/session-jobs";
 import { Type } from "typebox";
 import { danger, leavesTaskBranch } from "../service/guard.mjs";
 import { sandboxedCommand } from "../service/sandbox.mjs";
@@ -20,6 +23,7 @@ const ReportParameters = Type.Object({
 	summary: Type.String({ minLength: 1, description: "做了什么。先说结果，用户在手机上看这段话" }),
 	verification: Type.String({ description: "怎么验证的：跑了什么命令，结果是什么" }),
 	decisions: Type.Array(Type.Object({ what: Type.String({ minLength: 1 }), why: Type.String() }), { description: "你自己定了哪些事，每件写依据。没有就填空数组" }),
+	check: Type.Optional(Type.Object({ command: Type.String({ minLength: 1, description: "一条 bash 命令，在只有已提交内容的干净目录里能跑通，出错时退出码不是 0。依赖也由它装" }), why: Type.String({ description: "从哪里找到的，或为什么这样检查" }) }, { description: "这个项目的检查命令。只在项目还没有，或原来的坏了时填。合入后服务每次都用它复查" })),
 	deviations: Type.String({ description: "和要求不同的地方。没有就填空字符串" }),
 	handoff: Type.String({ description: "交给下一步的内容。没有就填空字符串" }),
 });
@@ -40,7 +44,11 @@ export default function (pi: ExtensionAPI) {
 		const entry = ctx.sessionManager.getEntries().findLast((item: any) => item.type === "custom" && item.customType === ATTEMPT_ENTRY) as any;
 		current = entry && open(entry.data.attemptId);
 	});
+	const jobs = bindSessionJobRuntime(pi as any, { cacheRefresh: cacheRefreshFromPi(piAi, piCodingAgent) });
+	// A reviewer or command in the background wakes the partner when it is done. Until then nothing is missing.
+	const waiting = () => !!jobs.runtime()?.list().some((job) => job.status === "running" && job.accepted && !job.foreground);
 	const session = connectSession(pi, {
+		waiting,
 		hello: () => ({ missing: !!current && !reported() && reminded() }),
 		beforeDelivery: () => { if (!current || reported() || reminded()) renew(); },
 	});
@@ -58,7 +66,7 @@ export default function (pi: ExtensionAPI) {
 			return { content: [{ type: "text" as const, text: "已汇报，等结果。" }], details: undefined };
 		},
 	}, {
-		attempt: () => current,
+		attempt: () => waiting() && !reported() && !session.lastError() ? undefined : current,
 		validate: () => {},
 		reminder: { customType: "pi-bot-reminder", content: "你还没有汇报。做完了就用 task_report 汇报；没做完就继续做；拿不准就用 task_ask 提问。" },
 		onMissing: () => session.link().tell("missing"),

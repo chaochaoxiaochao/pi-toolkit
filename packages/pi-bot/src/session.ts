@@ -18,6 +18,8 @@ interface Options {
 	beforeDelivery?(delivery: Delivery): void;
 	/** Work to finish before the service may send the next message, such as compaction. */
 	beforeIdle?(ctx: ExtensionContext): Promise<void>;
+	/** True while something in the background, such as a reviewer, will wake this session by itself. */
+	waiting?(): boolean;
 }
 
 /** Connects a Pi session to the bot service: receives messages, confirms the ones the session stored, and reports when it is busy. */
@@ -56,7 +58,7 @@ export function connectSession(pi: ExtensionAPI, options: Options = {}): BotSess
 	pi.on("resources_discover", (_event, ctx) => {
 		link?.close();
 		link = new ServiceLink(socket, () => ({
-			token, sessionFile: ctx.sessionManager.getSessionFile(), sessionId: ctx.sessionManager.getSessionId(), pid: process.pid, idle: ctx.isIdle(),
+			token, sessionFile: ctx.sessionManager.getSessionFile(), sessionId: ctx.sessionManager.getSessionId(), pid: process.pid, idle: ctx.isIdle(), waiting: options.waiting?.() ?? false,
 			delivered: [...storedIds(), ...unconfirmed], ...options.hello?.(),
 		}), (method, params) => {
 			if (method === "ready") { info = params; rules = params.rules; }
@@ -92,7 +94,7 @@ export function connectSession(pi: ExtensionAPI, options: Options = {}): BotSess
 			// Escape clears queued messages. The service sends them again.
 			const lost = [...unconfirmed];
 			unconfirmed.clear();
-			link.report("activity", { busy: false, aborted: event.aborted === true, lost, ...(lastError ? { error: lastError } : {}) });
+			link.report("activity", { busy: false, waiting: options.waiting?.() ?? false, aborted: event.aborted === true, lost, ...(lastError ? { error: lastError } : {}) });
 		}, 0);
 	});
 	return {

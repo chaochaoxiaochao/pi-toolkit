@@ -5,7 +5,7 @@
 | 方法 | 参数 | 结果 |
 |---|---|---|
 | `bot.main` | | `{sessionFile, paneId, herdrSession}`，没就绪时前两项为 null |
-| `bot.overview` | | 列表页要的全部数据：`{tasks, decisions, schedules, ready, busy, last, herdrSession, seq, chat}` |
+| `bot.overview` | | 列表页要的全部数据：`{version, projects, tasks, decisions, schedules, ready, busy, last, herdrSession, seq, chat}` |
 | `chat.list` | `{task?}` | 主对话或任务对话的消息：`{messages, forwards, busy}` |
 | `chat.send` | `{text, key}` | 对主对话说话。同一个 `key` 只送一次，断线后可以放心重试 |
 | `project.add`、`project.list`、`project.remove` | `{name, dir, aliases?, check?, setup?}` 等 | 管理项目 |
