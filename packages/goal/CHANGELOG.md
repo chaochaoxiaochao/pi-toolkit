@@ -1,3 +1,7 @@
+## 2026-12-31 - v0.1.16
+
+- expand personal-setup examples with sanitized ~/.pi reference configs
+
 ## 2026-12-23 - v0.1.15
 
 - Reduce repeated review rounds and duplicate checks, undo unsubmitted check edits, and resume stopped goals

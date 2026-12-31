@@ -1,3 +1,7 @@
+## 2026-12-31 - v0.14.12
+
+- expand personal-setup examples with sanitized ~/.pi reference configs
+
 ## 2026-12-23 - v0.14.11
 
 - fix edge-case bugs and prune redundant logic

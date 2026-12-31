@@ -1,3 +1,7 @@
+## 2026-12-31 - v0.23.3
+
+- goal v0.1.16, herdr-subagents v0.14.12: expand personal-setup examples with sanitized ~/.pi reference configs
+
 ## 2026-12-31 - v0.23.2
 
 - pi-bot v0.1.0: add Pi Bot, one bot that dispatches work to visible Pi partners and asks only when you must decide
