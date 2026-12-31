@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
-import { Bot } from "../service/bot.mjs";
+import { Bot, openaiCache12h } from "../service/bot.mjs";
 
 async function ready(t, answer) {
 	const home = mkdtempSync(join(tmpdir(), "pi-bot-durable-")), requests = [], calls = [];
@@ -86,4 +86,41 @@ test("a large task's conversation branches off, shows only its own part and comp
 	for (let i = 5; i < 9; i++) await w.bot.answered(await w.bot.say(talk, { id: i, kind: "user", text: `${i} ${"long ".repeat(9000)}`, taskId: 3 }));
 	assert.match(w.requests.at(-1).text, new RegExp(`MEMORY-${id}`), "no model writes that summary");
 	assert.ok(w.requests.at(-1).text.length < 260_000);
+});
+
+test("bot rewrites openai gpt-6 30m cache ttl to 12h when PI_CACHE_RETENTION=long", async (t) => {
+	const model = { provider: "openai", api: "openai-responses", id: "gpt-6.3" };
+	const base = { model: "gpt-6.3", prompt_cache_options: { mode: "implicit", ttl: "30m" } };
+	assert.deepEqual(openaiCache12h(model, base, { PI_CACHE_RETENTION: "long" }), {
+		payload: { model: "gpt-6.3", prompt_cache_options: { mode: "implicit", ttl: "12h" } },
+	});
+	assert.equal(openaiCache12h(model, base, { PI_CACHE_RETENTION: "short" }), undefined);
+	assert.equal(openaiCache12h({ ...model, provider: "openai-codex" }, base, { PI_CACHE_RETENTION: "long" }), undefined);
+	assert.equal(openaiCache12h({ ...model, id: "gpt-5" }, base, { PI_CACHE_RETENTION: "long" }), undefined);
+	assert.equal(openaiCache12h(model, { model: "gpt-6.3", prompt_cache_options: { ttl: "12h" } }, { PI_CACHE_RETENTION: "long" }), undefined);
+
+	// Verify GenerationTask wires beforeProviderRequest into options.onPayload during a real Bot turn.
+	const prev = process.env.PI_CACHE_RETENTION;
+	process.env.PI_CACHE_RETENTION = "long";
+	const home = mkdtempSync(join(tmpdir(), "pi-bot-cache12h-"));
+	let seenPayload;
+	const faux = fauxProvider({ provider: "openai", api: "openai-responses", models: [{ id: "gpt-6.3", contextWindow: 200_000 }] });
+	const models = createModels();
+	models.setProvider(faux.provider);
+	faux.setResponses([(_context, options) => {
+		seenPayload = options.onPayload?.(base);
+		return fauxAssistantMessage("ok");
+	}]);
+	const bot = await Bot.open({
+		file: join(home, "c.db"), config: { model: "openai/gpt-6.3", thinking: "off" }, pi: { models, readOnlyTools: [] },
+		persona: { read: () => "" }, host: { tool: async () => "ok", memory: () => "", changed() {} },
+	});
+	t.after(async () => {
+		if (prev === undefined) delete process.env.PI_CACHE_RETENTION;
+		else process.env.PI_CACHE_RETENTION = prev;
+		await bot.close();
+		rmSync(home, { recursive: true, force: true });
+	});
+	await bot.answered(await bot.say(bot.main, { id: 1, kind: "said", text: "hi" }));
+	assert.deepEqual(await seenPayload, { model: "gpt-6.3", prompt_cache_options: { mode: "implicit", ttl: "12h" } });
 });

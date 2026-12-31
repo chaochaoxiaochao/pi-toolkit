@@ -16,6 +16,7 @@
 - Decide what is easy to change later, such as style or wording, without asking you, also when a partner asks. Only what is hard to undo reaches you.
 - Start a partner's work only once it has the model it should use. A model error reads as what to do about it; the provider's own words are in the service log.
 - Do not send a partner back to a command you refused.
+- Extend `openai/gpt-6*` prompt cache TTL from `30m` to `12h` when `PI_CACHE_RETENTION=long`, matching `openai-cache-12h`.
 
 ## 2026-12-31 - v0.1.0
 

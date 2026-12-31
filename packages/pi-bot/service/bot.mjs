@@ -2,7 +2,7 @@
 // crash, sends a message once per request ID, queues what comes while the bot is busy, and compacts by itself.
 import { chmodSync, readFileSync } from "node:fs";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { AssistantEntry, CompactionTask, createRegistry, defineExtension, defineTool, Harness, hook, LiveDoc, section, UserEntry } from "@earendil-works/pi-durable";
+import { AssistantEntry, CompactionTask, createRegistry, defineExtension, defineTool, GenerationTask, Harness, hook, LiveDoc, section, UserEntry } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { modelTrouble } from "./texts.mjs";
 import { BOT_TOOLS } from "./tools.mjs";
@@ -41,7 +41,10 @@ export class Bot {
 				section("today", () => new Date().toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric", weekday: "long" })),
 			],
 			// The ledger already holds a task, so no model writes a summary of its conversation.
-			hooks: [hook(CompactionTask, { beforeCompact: (_, api) => api.conversationId === bot.main.id ? undefined : { kind: "summary", summary: host.memory(api.conversationId) } })],
+			hooks: [
+				hook(CompactionTask, { beforeCompact: (_, api) => api.conversationId === bot.main.id ? undefined : { kind: "summary", summary: host.memory(api.conversationId) } }),
+				hook(GenerationTask, { beforeProviderRequest: ({ model, payload }) => openaiCache12h(model, payload) }),
+			],
 		}));
 		const model = reference(config.model), size = pi.models.getModel(model.provider, model.modelId)?.contextWindow ?? 0;
 		bot.harness = await Harness.open(storage ?? await openNodeSqliteStorage(file), {
@@ -150,4 +153,13 @@ function failure(end) {
 	if (!end || ["aborted", "reset"].includes(end.reason)) return;
 	const detail = typeof end.detail === "string" ? end.detail : "";
 	return end.reason === "no_model" ? `找不到模型 ${detail}` : detail || end.reason;
+}
+/** Matches pi-toolkit's openai-cache-12h extension: pi-durable calls ModelRuntime directly and skips Pi extension hooks. */
+export function openaiCache12h(model, payload, env = process.env) {
+	if (env.PI_CACHE_RETENTION !== "long" || !payload || typeof payload !== "object" || Array.isArray(payload)) return;
+	if (model?.provider !== "openai" || model?.api !== "openai-responses") return;
+	if (model.id !== "gpt-6" && !model.id.startsWith("gpt-6-") && !model.id.startsWith("gpt-6.")) return;
+	const options = payload.prompt_cache_options;
+	if (!options || typeof options !== "object" || Array.isArray(options) || options.ttl !== "30m") return;
+	return { payload: { ...payload, prompt_cache_options: { ...options, ttl: "12h" } } };
 }
