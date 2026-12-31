@@ -82,7 +82,7 @@ flowchart LR
 - **The bot** runs inside the service on [pi-durable](https://github.com/earendil-works/pi/tree/main/packages/durable). It stores every step first, so a crash in the middle of an answer loses and repeats nothing. It handles one message at a time, yours first, so two things never meet in one answer.
 - **Partners** are the agents: one per task, a full Pi session with your extensions and the project's `AGENTS.md`, at most three at work. A project is a Herdr workspace, a task is a tab in it. Your words reach a partner without the bot in between, and its questions reach you the same way. You can watch and type along with `herdr session attach bot` or from the phone. AGY models work through [Pi ACP](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/README.md) 0.2.0+.
 
-Holding back pushes and recursive deletes stops mistakes. It is not a security sandbox.
+Pushes, recursive deletes and every `gh` command that is not known to only read, such as a merge through `gh api`, wait for your tap. This stops mistakes. It is not a security sandbox: what a script written by a partner does is not seen.
 
 ## Testing
 

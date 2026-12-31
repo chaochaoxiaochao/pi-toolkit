@@ -80,7 +80,7 @@ flowchart LR
 - **bot** 用 [pi-durable](https://github.com/earendil-works/pi/tree/main/packages/durable) 跑在服务里。每一步先存下来，回答到一半崩了，重开后不丢也不重复。它一次只处理一句话，你的话优先，所以两件事不会混进同一个回答。
 - **伙伴**就是干活的 Agent：一件任务一个，是完整的 Pi 会话，带你装的扩展和项目的 `AGENTS.md`，最多同时 3 个在干活。一个项目是一个 Herdr workspace，一件任务是里面的一个 tab。你对任务说的话直达伙伴，它的提问也直接到你，不经 bot 转述。用 `herdr session attach bot` 或在手机上可以看它干活、插话。AGY 模型通过 [Pi ACP](https://github.com/chaochaoxiaochao/pi-toolkit/blob/main/packages/acp/README.zh-CN.md) 0.2.0 及以上使用。
 
-拦住推送和递归删除能防误操作，但不是安全沙箱。
+推送、递归删除，以及不能确认是只读的 `gh` 命令（包括 `gh api` 合入），都会先停下来等你点卡片。这能防误操作，但不是安全沙箱：伙伴自己写的脚本里做了什么，它看不出来。
 
 ## 测试
 
