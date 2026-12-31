@@ -151,3 +151,19 @@ test("a partner that waits for its reviewer is not taken for one that stopped", 
 	assert.equal(status(id), "unconfirmed");
 	clearTimeout(service.doingTimer);
 });
+
+test("finished tasks and schedules can be deleted; live tasks are refused", async (t) => {
+	const { service, dispatch, put } = await world(t), liveId = await dispatch("active"), doneId = await dispatch("finished");
+	put(doneId, "done");
+	await assert.rejects(() => service.phone("task.delete", { id: liveId }), /还没结束/);
+	await service.phone("task.delete", { id: doneId });
+	const overview = await service.phone("bot.overview", {});
+	assert.ok(overview.tasks.some((task) => task.id === liveId));
+	assert.ok(!overview.tasks.some((task) => task.id === doneId));
+	assert.equal(service.db.get("SELECT 1 FROM agents WHERE task_id=?", doneId), undefined);
+
+	const sid = service.db.insert("schedules", { title: "看 CI", when_text: "每天 9:00", script: "git status", prompt: "p", project: "shop", next_run_at: 0 });
+	await service.phone("schedule.delete", { id: sid });
+	assert.equal(service.db.get("SELECT 1 FROM schedules WHERE id=?", sid), undefined);
+	await assert.rejects(() => service.phone("schedule.delete", { id: sid }), /没有定时/);
+});
