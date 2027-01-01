@@ -20,6 +20,7 @@
 - Show how full the conversation with the bot is as the model counts it, and with what. Start a new one on request, and sum a long one up after an hour of silence. All three numbers can be changed on the phone.
 - Let AGY do read-only tasks, so they follow Pi's default model like all others. It can read, search and list files, and has no tool that writes or runs anything. This needs the pi-acp of the same release; with an older one the task stops and says so.
 - Let RTK shorten the commands of read-only tasks too, when it is installed. It is asked before the sandbox is put around a command.
+- Do not repeat the goal, the decisions and the whole last report to a session that still has them. It hears only what changed since, such as a merge.
 - Go on in the same session when a follow-up comes before Pi has stored it.
 - Let the summary limits be changed with a model whose window is small.
 - Keep the tool lines of models with tools of their own, such as AGY, out of the chat.

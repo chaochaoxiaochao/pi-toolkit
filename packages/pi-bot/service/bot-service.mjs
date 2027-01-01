@@ -383,7 +383,9 @@ export class BotService {
 		// A running one may not be stored yet: Pi writes it with the first whole answer, and for AGY that is a whole turn.
 		const same = !!old?.started && from.fresh !== 1 && (stored || this.links.has(old.id)) && this.place(this.task(id)) === this.place(from) && !!readonly === !!from.readonly && (!model || model === from.model);
 		const kept = same || stored && from.fresh !== 1;
-		const before = from && say.story({ task: from, moved: writes && !!from.worktree && !stopped, decisions: this.chain(from).reverse().flatMap((task) => this.decided(task)), report: this.lastReport(from)?.payload });
+		// What never reached the old session is not in it. Then it is told everything again.
+		const remembers = kept && !this.db.get("SELECT 1 FROM outbox WHERE task_id=? AND state<>'done'", from.id);
+		const before = from && say.story({ task: from, remembers, moved: writes && !!from.worktree && !stopped, decisions: this.chain(from).reverse().flatMap((task) => this.decided(task)), report: this.lastReport(from)?.payload });
 		if (from?.fresh === 2 && kept) this.db.update("tasks", id, { fresh: 2 });
 		if (same) {
 			this.collectReports(old); // one that nobody read yet belongs to the round before

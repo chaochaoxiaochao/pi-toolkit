@@ -365,6 +365,32 @@ test("a running session that Pi has not stored yet goes on too; one that is gone
 	}
 });
 
+test("a session that goes on is not told again what it knows; one that does not know it is", async (t) => {
+	const { service, home, dispatch, put } = await world(t), file = join(home, "s.jsonl");
+	writeFileSync(file, "{}");
+	const next = async ({ status = "done", heard = true, fresh = false, readonly = true }) => {
+		const id = await dispatch("old goal", { readonly }), agent = service.partner(service.task(id));
+		if (!readonly) await service.worktree(service.task(id), service.project("shop"));
+		service.db.update("agents", agent.id, { started: 1, session_file: file });
+		if (heard) service.db.run("UPDATE outbox SET state='done'");
+		service.accept(agent, `r${id}`, "report", { status: "done", headline: "old result", summary: "big diagram" });
+		put(id, status);
+		if (fresh) await service.phone("task.session", { id, action: "new" });
+		const { task } = await service.phone("task.message", { id, text: "new wish" });
+		const { text } = service.db.get("SELECT text FROM outbox WHERE task_id=? ORDER BY id", task);
+		assert.match(text, /new wish[\s\S]*task_plan[\s\S]*task_report/);
+		assert.doesNotMatch(text, /\n\n\n|undefined|false/);
+		return text;
+	};
+	const known = /目标：|old result|big diagram/, same = await next({});
+	assert.doesNotMatch(same, known);
+	assert.doesNotMatch(same, /上次的情况/);
+	const merged = await next({ status: "merged", readonly: false });
+	assert.match(merged, /已经合入[\s\S]*换了新分支/);
+	assert.doesNotMatch(merged, known);
+	for (const how of [{ heard: false }, { fresh: true }]) assert.match(await next(how), /目标：old goal[\s\S]*old result[\s\S]*big diagram/, JSON.stringify(how));
+});
+
 test("another model goes on in a copy of the session", async (t) => {
 	const { service, tool, home, dispatch, put } = await world(t), id = await dispatch("A"), old = service.partner(service.task(id)), file = join(home, "s.jsonl");
 	writeFileSync(file, "{}");

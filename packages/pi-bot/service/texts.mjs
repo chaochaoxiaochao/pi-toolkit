@@ -35,7 +35,7 @@ export function dispatchText(task, { before, resumed, preferences = [], memory =
 		`任务 #${task.id}：${task.title}`,
 		"",
 		task.goal,
-		before && lines("", resumed ? "这是接着你上次做的事。上次的情况：" : "这是接着以前做过的事，以前的情况：", before),
+		before ? lines("", resumed ? "这是接着你上次做的事。上次的情况：" : "这是接着以前做过的事，以前的情况：", before) : undefined,
 		block("\n用户的习惯：", bullets(preferences)),
 		block(`\n项目 ${task.project} 记住的事：`, bullets(memory)),
 		"",
@@ -46,13 +46,15 @@ export function dispatchText(task, { before, resumed, preferences = [], memory =
 	);
 }
 
-/** What happened in a task that is over, for the agent that goes on with it. */
-export function story({ task, decisions, report, moved = false }) {
+/** What happened in a task that is over, for the agent that goes on with it. One that `remembers` hears only what changed since. */
+export function story({ task, decisions, report, moved = false, remembers = false }) {
 	return lines(
-		`目标：${task.goal}`,
-		block("用户定过的事：", bullets(decided(decisions))),
-		report && `结果：${[report.headline, report.summary].filter(Boolean).join("。")}`,
-		report?.files?.length > 0 && `做出来的文件：${report.files.join("、")}`,
+		...(remembers ? [] : [
+			`目标：${task.goal}`,
+			block("用户定过的事：", bullets(decided(decisions))),
+			report && `结果：${[report.headline, report.summary].filter(Boolean).join("。")}`,
+			report?.files?.length > 0 && `做出来的文件：${report.files.join("、")}`,
+		]),
 		task.status === "merged" && "上次的改动已经合入。",
 		task.status === "stopped" && task.worktree && `上次被用户停下。改动都还在 ${task.worktree}，没提交的也在。`,
 		moved && "目录没变，换了新分支，从最新的主分支开始。",
