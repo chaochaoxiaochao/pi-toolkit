@@ -7,28 +7,49 @@ import { test } from "node:test";
 import { sandboxedCommand } from "../service/sandbox.mjs";
 import { world } from "./world.mjs";
 
-test("opening a terminal by hand stays within the limit", async (t) => {
-	const { service, dispatch, status, put } = await world(t);
-	const live = () => service.db.get("SELECT COUNT(*) AS n FROM agents WHERE state='open' OR pane_id IS NOT NULL").n;
-	const partner = (id) => service.partner(service.task(id));
-	const ids = [];
-	for (let i = 1; i <= 5; i++) ids.push(await dispatch(`t${i}`));
-	for (const id of ids.slice(0, 3)) service.db.update("agents", partner(id).id, { pane_id: `p${id}`, started: 1 });
-	assert.deepEqual(ids.map(status), ["running", "running", "running", "queued", "queued"]);
-	assert.throws(() => service.openTerminal(ids[3]), /还在排队/);
-	service.db.update("agents", partner(ids[3]).id, { started: 1 }); // it worked before and waits for a slot again
-	assert.throws(() => service.openTerminal(ids[3]), /已经有 3 件在做/);
-	assert.equal(live(), 3);
+test("a terminal stays when its task is over, opens again with its session, and only the last ones are kept", async (t) => {
+	const { service, home, dispatch, put, status } = await world(t), file = join(home, "s.jsonl"), partner = (id) => service.partner(service.task(id)), ids = [];
+	writeFileSync(file, "{}");
+	for (let i = 1; i <= 7; i++) {
+		const id = await dispatch(`t${i}`);
+		ids.push(id);
+		assert.equal(status(id), "running", "what is over takes no place from work");
+		service.db.update("agents", partner(id).id, { pane_id: `p${id}`, started: 1, session_file: file });
+		service.move(id, "report");
+		service.move(id, "finish");
+		service.finish(service.task(id), "做完了");
+		service.db.update("tasks", id, { updated_at: i });
+		assert.equal(partner(id).state, "open");
+	}
+	const open = () => ids.filter((id) => partner(id).state === "open");
+	service.trimTabs();
+	assert.deepEqual(open(), ids.slice(2));
+	assert.equal(service.taskView(service.task(ids[0])).view.terminal, true);
+	service.openTerminal(ids[0]);
+	service.trimTabs();
+	assert.deepEqual(open(), [ids[0], ...ids.slice(3)], "the one just opened counts as used");
+	service.links.set(partner(ids[3]).id, { busy: true });
+	service.openTerminal(ids[1]);
+	service.trimTabs();
+	assert.ok(open().includes(ids[3]), "nothing is closed while it is at something");
 
-	// One partner now waits for the user: it makes room, but only once its terminal is really gone.
-	put(ids[0], "awaiting_merge");
-	assert.equal(service.openTerminal(ids[3]), false);
-	assert.equal(partner(ids[0]).state, "closed");
-	assert.equal(live(), 3);
-	service.db.update("agents", partner(ids[0]).id, { pane_id: null });
-	assert.equal(service.openTerminal(ids[3]), true);
-	assert.equal(live(), 3);
-	assert.throws(() => service.openTerminal(ids[0]), /已经有 3 件在做/);
+	const waits = await dispatch("waits");
+	put(waits, "queued");
+	assert.throws(() => service.openTerminal(waits), /还没开始/);
+	service.db.update("agents", partner(ids[2]).id, { session_file: join(home, "gone.jsonl") });
+	assert.throws(() => service.openTerminal(ids[2]), /没有这件事的会话记录/);
+});
+
+test("a stop closes the terminal; one the user closed stays closed, unless the task is at work", async (t) => {
+	const { service, dispatch, put } = await world(t), a = await dispatch("A"), b = await dispatch("B"), c = await dispatch("C"), partner = (id) => service.partner(service.task(id)), opened = [];
+	service.herdr = { snapshot: async () => ({ panes: [], agents: [] }), closePane: async () => {} };
+	service.openAgent = async (agent) => { opened.push(agent.id); };
+	for (const id of [a, b, c]) service.db.update("agents", partner(id).id, { pane_id: `p${id}`, started: 1 });
+	service.stopTask(service.task(a));
+	assert.equal(partner(a).state, "closed");
+	put(b, "done");
+	for (const id of [b, b, c]) await service.syncAgent(partner(id).id);
+	assert.deepEqual([partner(b).state, partner(b).pane_id, partner(c).state, opened], ["closed", null, "open", [partner(c).id]]);
 });
 
 test("an agent that only reads cannot change a project or a directory it was given", async (t) => {

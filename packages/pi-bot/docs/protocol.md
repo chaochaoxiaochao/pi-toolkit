@@ -16,12 +16,11 @@
 | `chat.stop` | | 停止 bot 正在说的回答，不影响任务 |
 | `chat.retry` | `{id}` | 模型报错没处理的那句，再处理一次 |
 | `chat.move` | `{message, from?, task?}` | 把一句话改到另一件任务；不给 `task` 就是新的事。分成几件的话要给 `from` |
-| `task.message` | `{id, text}` | 直达任务的 Agent，不会当成提问的答案。已结束的任务会接着做，返回新的编号 |
+| `task.message` | `{id, text}` | 直达任务的 Agent，不会当成提问的答案。已结束的任务会在原来的会话里接着做，返回新的编号 |
 | `task.merge`、`task.sendBack` | `{id, report?}`、`{id, reason, report?}` | 合入或退回。`report` 是用户看到的那次汇报，已有更新的就拒绝 |
 | `task.stop` | `{id}`、`{ids}` 或 `{all: true}` | 停下，改动保留。`ids` 是用户确认时看到的那几件，之后新开的不受影响 |
 | `task.session` | `{id, action}` | `compact` 整理会话，`new` 换一段新会话 |
-| `task.open`、`task.diff`、`task.get`、`task.list`、`task.delete` | `{id}` | 重开终端、看改动、读任务、删掉已结束任务的记录 |
-| `task.history` | `{id, before?}` | 看过程，只读，不开终端：`{items, from}`。每项有 `kind`（`told` 交代、`user`、`agent`、`tool`、`event`）和 `text`，`tool` 还有 `output`、`failed`。一次最多 120 项，`from` 大于 0 时用它当 `before` 读更早的 |
+| `task.open`、`task.diff`、`task.get`、`task.list`、`task.delete` | `{id}` | 打开终端（结束的也行，关掉的会用原会话重开，返回 `task`）、看改动、读任务、关掉已结束任务的终端并删掉记录 |
 | `decision.answer` | `{id, option?, text?}` | 回答卡片 |
 | `decision.change` | `{id, option?, text?}` | Agent 还在做时改答案，`change` 为真才行 |
 | `memory.undo`、`memory.forget` | `{id}`、`{text, project?}` | 撤回刚记住的，删掉一条 |
@@ -38,7 +37,7 @@
 
 手机不自己推算，只显示服务给的内容：
 
-- `task.view`：`name`、`tone`（颜色）、`live`、`words`（现在怎样）、`plan`（每步的名字和状态：`done`、`now`、`wait` 或空）、`terminal`（终端能不能打开）、`history`（结束了，能看过程）。
+- `task.view`：`name`、`tone`（颜色）、`live`、`words`（现在怎样）、`plan`（每步的名字和状态：`done`、`now`、`wait` 或空）、`terminal`（开始过，能打开终端）。
 - `talk`：Bot 和这件任务的 Agent 来回说的，按时间排。`side` 是谁说的：`bot`、`user`、`agent`、`event`。`kind`：`dispatch`、`return`、`note`（`full` 是发出去的原文）、`pass`、`user`、`event`、`agent`、`plan`（`steps`、`at`、`note`，`at` 等于步数就是全做完了，`how` 是 `new`、`step` 或 `changed`）、`ask`（`decision`）、`report`（`report`、`checking`，给用户看过的还有 `card`）。答案在提问的卡片上，不另出一条。
 - `task.clock`：`{worked, since}`，毫秒。`since` 有值才在走；等用户时不走。
 - `decisions`：`kind` 是 `choice`、`confirm`、`push` 或 `memory`；`type` 是 `stop`、`which`、`error`、`limit`、`judge`，Agent 自己问的没有 `type`。`closed` 表示没等到回答就不用答了。

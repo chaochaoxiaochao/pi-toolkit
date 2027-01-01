@@ -47,13 +47,15 @@ export function dispatchText(task, { before, resumed, preferences = [], memory =
 }
 
 /** What happened in a task that is over, for the agent that goes on with it. */
-export function story({ task, decisions, report }) {
+export function story({ task, decisions, report, moved = false }) {
 	return lines(
 		`目标：${task.goal}`,
 		block("用户定过的事：", bullets(decided(decisions))),
 		report && `结果：${[report.headline, report.summary].filter(Boolean).join("。")}`,
 		report?.files?.length > 0 && `做出来的文件：${report.files.join("、")}`,
-		task.status === "stopped" && task.worktree && `上次被用户停下，已提交的改动在当前分支里。没提交的可能还在 ${task.worktree}，只能看，不要改那里。`,
+		task.status === "merged" && "上次的改动已经合入。",
+		task.status === "stopped" && task.worktree && `上次被用户停下。改动都还在 ${task.worktree}，没提交的也在。`,
+		moved && "目录没变，换了新分支，从最新的主分支开始。",
 	);
 }
 
@@ -142,7 +144,7 @@ export function taskWords(task, { answered, pushing }) {
 	}[status];
 	const changes = merges && task.diff.files > 0 && !!report;
 	return {
-		words, plan: names.map((name, i) => ({ name, state: i < at ? "done" : i === at ? now : "" })), terminal: task.started && !over && status !== "stopped", history: task.started && (over || status === "stopped"), card: status === "awaiting_merge",
+		words, plan: names.map((name, i) => ({ name, state: i < at ? "done" : i === at ? now : "" })), terminal: task.started, card: status === "awaiting_merge",
 		notes: !changes ? [] : [!task.review && "没找人审查", !task.check && "没有自动检查", task.check?.later && "合入前才会跑检查", task.repos.length > 0 && `里面 ${task.repos.length} 个仓库没有自动检查`].filter(Boolean),
 	};
 }

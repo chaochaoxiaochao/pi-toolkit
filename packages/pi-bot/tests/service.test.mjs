@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { BotService } from "../service/bot-service.mjs";
@@ -316,21 +316,62 @@ test("a retry after a model error is a new turn, also when another task took the
 	assert.deepEqual([status(id), service.agent(partner.id).state], ["running", "open"]);
 });
 
-test("an answered task that waits in the queue does not keep the terminal the first one needs", async (t) => {
-	const { service, dispatch, status } = await world(t);
-	service.config.maxPartners = 1;
-	const a = await dispatch("A"), partner = service.partner(service.task(a)), link = { peer: { notify() {} }, busy: true };
-	service.db.update("agents", partner.id, { pane_id: "p" });
-	service.links.set(partner.id, link);
-	const b = await dispatch("B");
-	service.accept(partner, "q", "ask", { question: "?", options: ["x", "y"], recommended: "x", reason: "r" });
-	await service.phone("decision.answer", { id: service.pending(service.task(a), "choice")[0].id, option: "option-1" });
-	assert.deepEqual([status(a), status(b)], ["queued", "queued"], "it is still busy ending its turn");
-	link.busy = false;
-	service.fillSlots();
-	service.db.update("agents", partner.id, { pane_id: null });
-	service.fillSlots();
-	assert.deepEqual([status(a), status(b)], ["queued", "running"]);
+test("a finished task goes on with the same agent, which hears of the new round before its words", async (t) => {
+	const { service, home, dispatch, put, status } = await world(t), id = await dispatch("A"), agent = service.partner(service.task(id)), file = join(home, "s.jsonl"), got = [];
+	writeFileSync(file, "{}");
+	const dir = await service.worktree(service.task(id), service.project("shop"));
+	service.db.update("agents", agent.id, { started: 1, session_file: file, pane_id: "p" });
+	service.db.run("UPDATE outbox SET state='done'");
+	const link = { task: id, activeAt: 0, peer: { notify: (method, params) => got.push([method, params]) } };
+	service.links.set(agent.id, link);
+	put(id, "merged");
+	let task = id;
+	for (let round = 0; round < 6; round++) {
+		got.length = 0;
+		({ task } = await service.phone("task.message", { id: task, text: `再改 ${round}` }));
+		const now = service.partner(service.task(task));
+		assert.deepEqual([now.id, now.session_file, now.pane_id, now.state, status(task)], [agent.id, file, "p", "open", "running"]);
+		service.deliver(agent.id);
+		assert.equal(got.length, 0, "its directory is not ready yet");
+		await service.syncAgent(agent.id);
+		service.deliver(agent.id);
+		assert.deepEqual(got.map(([method]) => method), ["ready", "deliver"]);
+		const { branch } = service.task(task);
+		assert.deepEqual([got[0][1].task.id, got[0][1].task.branch.worktree, service.task(task).worktree], [task, dir, dir]);
+		assert.notEqual(branch, service.task(id).branch);
+		assert.equal(execFileSync("git", ["-C", dir, "branch", "--show-current"], { encoding: "utf8" }).trim(), branch);
+		// A report it wrote before it read the new words is not about them.
+		service.accept(now, `early-${round}`, "report", { status: "done", summary: "s" });
+		assert.equal(status(task), "running");
+		service.db.run("UPDATE outbox SET state='done'");
+		put(task, "merged");
+	}
+	assert.equal(service.db.get("SELECT COUNT(*) AS n FROM agents").n, 1, "however often and fast it goes on");
+	assert.equal(service.attemptDir(service.agent(agent.id)), join(service.home, "tasks", String(task), "attempts", String(agent.id)), "nothing was written yet");
+	mkdirSync(join(service.home, "tasks", String(id), "attempts", String(agent.id)), { recursive: true });
+	assert.equal(service.attemptDir(service.agent(agent.id)), join(service.home, "tasks", String(id), "attempts", String(agent.id)), "the place it was told when it started");
+});
+
+test("another model goes on in a copy of the session", async (t) => {
+	const { service, tool, home, dispatch, put } = await world(t), id = await dispatch("A"), old = service.partner(service.task(id)), file = join(home, "s.jsonl");
+	writeFileSync(file, "{}");
+	service.db.update("agents", old.id, { started: 1, session_file: file });
+	put(id, "done");
+	await tool("task_dispatch", { title: "A", goal: "again", continues: id, model: "a/b" });
+	const next = service.partner(service.newest(service.task(id)));
+	assert.notEqual(next.id, old.id);
+	assert.deepEqual([next.session_file, next.started, service.agent(old.id).state], [file, 0, "closed"]);
+});
+
+test("a task is removed only when its terminal is gone", async (t) => {
+	const { service, dispatch, put } = await world(t), id = await dispatch("A"), agent = service.partner(service.task(id));
+	service.db.update("agents", agent.id, { pane_id: "p" });
+	put(id, "done");
+	let asked = 0;
+	service.pump = () => { asked++; if (service.agent(agent.id)?.state === "closed") service.db.update("agents", agent.id, { pane_id: null }); };
+	await service.phone("task.delete", { id });
+	assert.ok(asked);
+	assert.deepEqual([service.db.get("SELECT 1 FROM tasks"), service.db.get("SELECT 1 FROM agents")], [undefined, undefined]);
 });
 
 test("a new session gets what the old one had not confirmed, once, and a later change replaces it", async (t) => {

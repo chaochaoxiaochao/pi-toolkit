@@ -37,13 +37,14 @@ async function run(n, pi, config) {
 	service.syncAgent = async (id) => {
 		const agent = service.agent(id);
 		if (agent.state === "closed") { service.links.delete(id); service.db.update("agents", id, { pane_id: null }); return; }
-		if (service.links.has(id)) return;
-		const task = service.task(agent.task_id);
+		const task = service.task(agent.task_id), link = service.links.get(id);
+		if (link && !service.newRound(agent)) return;
 		if (task.project && !task.readonly) await service.worktree(task, service.project(task.project));
+		if (link) { link.task = task.id; return; }
 		service.db.update("agents", id, { pane_id: `p${id}`, started: 1 });
-		service.links.set(id, { busy: true, activeAt: Date.now(), peer: { socket: { destroy() {} }, notify(method, params) {
+		service.links.set(id, { task: task.id, busy: true, activeAt: Date.now(), peer: { socket: { destroy() {} }, notify(method, params) {
 			if (method !== "deliver") return;
-			heard.set(agent.task_id, [...heard.get(agent.task_id) ?? [], params.text]);
+			heard.set(params.taskId, [...heard.get(params.taskId) ?? [], params.text]);
 			queueMicrotask(() => void service.fromAgent(service.agent(id), "delivered", { id: params.id }));
 		} } });
 	};

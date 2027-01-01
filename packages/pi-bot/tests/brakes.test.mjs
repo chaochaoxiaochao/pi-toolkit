@@ -15,25 +15,21 @@ test("a wake about a task cannot dispatch; the user's words can", async (t) => {
 	await dispatch("a schedule changed", {}, { spoke: false, tasks: [] });
 });
 
-test("live partners stay within the limit when tasks wait for the user", async (t) => {
-	const { service, dispatch, status } = await world(t);
-	const ids = [];
+test("agents that wait for the user take no place, and go on in their own session", async (t) => {
+	const { service, dispatch, status } = await world(t), ids = [], agents = () => ids.map((id) => service.partner(service.task(id)));
 	for (let i = 0; i < 8; i++) {
 		const id = await dispatch(`task ${i}`);
 		ids.push(id);
-		for (let turn = 0; turn < 8 && status(id) !== "running"; turn++) {
-			for (const agent of service.db.all("SELECT * FROM agents WHERE state='closed'")) service.db.update("agents", agent.id, { pane_id: null });
-			service.fillSlots();
-		}
 		assert.equal(status(id), "running");
-		service.db.update("agents", service.partner(service.task(id)).id, { pane_id: `p${id}` });
-		assert.ok(live(service) <= 3, `${live(service)} live partners`);
 		service.accept(service.partner(service.task(id)), `ask-${i}`, "ask", { question: "?", options: [{ label: "A", detail: "" }, { label: "B", detail: "" }], recommended: "A", reason: "" });
 	}
-	const session = service.partner(service.task(ids[0])).session_id;
-	const { id } = service.pending(service.task(ids[0]), "choice")[0];
-	service.answer({ id, option: "option-1" });
-	assert.equal(service.partner(service.task(ids[0])).session_id, session, "the closed partner continues its own session");
+	service.trimTabs();
+	assert.equal(live(service), 5);
+	const before = agents().map((agent) => agent.session_id);
+	for (const id of ids) service.answer({ id: service.pending(service.task(id), "choice")[0].id, option: "option-1" });
+	assert.deepEqual(ids.map(status), [...Array(3).fill("running"), ...Array(5).fill("queued")]);
+	assert.deepEqual(agents().map((agent) => agent.session_id), before);
+	assert.ok(agents().slice(0, 3).every((agent) => agent.state === "open"));
 });
 
 test("the bot is told which files were delivered", () => {

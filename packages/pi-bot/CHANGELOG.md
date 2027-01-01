@@ -8,12 +8,12 @@
 - Never take an extra wish for the answer to an open question, and never finish or merge a task whose agent has not read your last words.
 - Stop only what your own words name. An unclear “stop” stops nothing and asks which one.
 - Show where a sentence went, and move it to another task with one tap. Ask when it is unclear.
-- Go on with a finished or stopped task: it keeps its goal, your decisions, the result and its session.
+- Go on with a finished or stopped task in the same session, terminal and directory. After a merge it works on a new branch from the latest main.
 - Keep words that the model failed on visible, and answer them on request, whatever was said since.
 - Ask for a push on a card of its own after a merge, and hold everything `gh` does that is not known to only read, however its flags are written.
 - Tell an agent in three lines how to work, and ask for its steps before it starts. Steps are told once; after that the agent only says how far it is, and finished steps keep their names.
 - See on a task's page what the bot told its agent and what the agent answered: steps, questions and full reports, also those sent back.
-- Look at what the agent of a finished task said and did, without opening its terminal again.
+- Keep the terminal of a finished task, the five used last. One that was closed opens again with its session.
 - Keep the tool lines of models with tools of their own, such as AGY, out of the chat.
 - Put all tasks of a project into one Herdr workspace, one tab each, also when two start at once.
 - Remember things for one project only, and take back what was just remembered.

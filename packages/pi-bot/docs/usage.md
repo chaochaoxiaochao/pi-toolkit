@@ -21,7 +21,7 @@ You talk to the bot on the phone. `pi-bot merge` is there for the terminal; the 
 
 The bot decides whether a sentence goes on with a task or starts a new one: the same thing goes on, another thing is new, also in the same project. When it cannot tell, a card asks. Your words then go straight to the agent of that task. They never answer an open question of the agent; you do that on its card, or by typing exactly what one choice says. Moving a sentence to another task takes it back from the first one; if that agent has read it already, it is told to undo it.
 
-A finished or stopped task goes on as a new version with the old goal, your decisions, the result, and a copy of the old session when it still exists. After a stop it begins with what was committed. On the phone it stays one thing.
+A finished or stopped task goes on in the same session and terminal, and stays one thing on the phone. A project task keeps its directory too: after a merge it gets a new branch from the latest main, after a stop it goes on with the changes that were there. Only “换新会话”, another model or another directory opens another terminal.
 
 **Stopping.** Only what you name is stopped. The service checks your own words, not what the model thinks: “stop”, “the second one” or “that one” stop nothing while several tasks are live, and a card asks which. Changes are kept.
 
@@ -81,7 +81,7 @@ Three files in `~/.pi/agent/pi-bot/workspace/` belong to you: `SOUL.md` (who the
 
 ## Conversations
 
-Your conversation with the bot is one, and sums itself up when it gets long. The phone shows how full it is, sums it up on request and shows the summary; what was said stays readable. Every task has a session of its own, which goes on days later and sums itself up as well. Under “⋯” on its page you can start a fresh one that gets the goal, your decisions and the result. The terminal closes when a task is over; “看过程” then shows what the agent said and did, read-only.
+Your conversation with the bot is one, and sums itself up when it gets long. The phone shows how full it is, sums it up on request and shows the summary; what was said stays readable. Every task has a session of its own, which goes on days later and sums itself up as well. Under “⋯” on its page you can start a fresh one that gets the goal, your decisions and the result. When a task is done its terminal stays. It takes no place from work, and the five used last are kept. An older one, a stopped one or one you closed opens again with its session when you tap `>_`. On the phone the terminal of a finished task is only to look at; say on its page what to change. The bot does not notice what you type into it on the computer. The directory of a merged task is removed once its terminal is closed.
 
 ## Other agents
 
@@ -110,4 +110,4 @@ A partner may only change its task branch. Switching to or moving `main`, or Git
 
 A read-only task gets only reading tools and a shell in which every project is read-only. Without bubblewrap it has no shell.
 
-You can type into a partner's terminal at any time. It keeps its session and still reports.
+You can type into a partner's terminal at any time while its task is not over. It keeps its session and still reports.

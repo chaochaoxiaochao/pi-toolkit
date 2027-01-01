@@ -167,6 +167,50 @@ test("words that come while Git moves main start the next version instead of get
 	assert.equal(w.service.unread(w.service.task(id)), false);
 });
 
+test("after a merge the next round begins at the latest main in the same directory; after a stop it goes on where it was", async (t) => {
+	const w = await ready(t), { service } = w, first = await w.waiting("one"), project = service.project("shop"), again = async (id, text) => service.task((await service.phone("task.message", { id, text })).task);
+	w.finish("one");
+	await w.merge(first.id);
+	w.commit(w.repo, "other.txt", "from another task");
+	const second = await again(first.id, "再加");
+	assert.equal(await service.worktree(second, project), first.worktree);
+	assert.equal(w.git(first.worktree, "rev-parse", "HEAD"), w.main());
+	assert.equal(service.task(second.id).base_commit, w.main());
+	w.commit(first.worktree, "two.txt", "2");
+	writeFileSync(join(first.worktree, "tracked.txt"), "half\n");
+	service.stopTask(service.task(second.id));
+	const third = await again(second.id, "接着");
+	await service.worktree(third, project);
+	assert.deepEqual([service.task(third.id).branch, service.task(third.id).base_commit], [service.task(second.id).branch, service.task(second.id).base_commit]);
+	assert.equal(readFileSync(join(first.worktree, "tracked.txt"), "utf8"), "half\n", "what was not committed is still there");
+
+	// Closed long ago: the directory is gone, and comes back in the same place, where Pi looks for the session.
+	w.git(first.worktree, "commit", "-qam", "three");
+	w.put(third.id, "awaiting_merge");
+	await w.merge(third.id);
+	assert.equal(w.status(third.id), "merged", service.task(third.id).notice);
+	const agent = service.partner(service.task(third.id)).id;
+	service.db.update("agents", agent, { state: "closed" });
+	await service.syncAgent(agent);
+	assert.ok(!existsSync(first.worktree));
+	const fourth = await again(third.id, "再来");
+	assert.equal(await service.worktree(fourth, project), first.worktree);
+	assert.equal(w.git(first.worktree, "rev-parse", "HEAD"), w.main());
+});
+
+test("changes in the way of the latest main are kept", async (t) => {
+	const w = await ready(t), { service } = w, { id, worktree } = await w.waiting("dirty");
+	w.finish("dirty");
+	writeFileSync(join(worktree, "tracked.txt"), "mine\n");
+	await w.merge(id);
+	w.commit(w.repo, "tracked.txt", "theirs\n");
+	const { task } = await service.phone("task.message", { id, text: "再改" });
+	await service.worktree(service.task(task), service.project("shop"));
+	assert.equal(readFileSync(join(worktree, "tracked.txt"), "utf8"), "mine\n");
+	assert.equal(w.git(worktree, "branch", "--show-current"), service.task(task).branch);
+	assert.equal(service.task(task).base_commit, w.git(worktree, "rev-parse", "HEAD"));
+});
+
 test("a lost task branch is never replaced by an empty one, and frees the queue", async (t) => {
 	const w = await ready(t);
 	const lost = await w.waiting("lost"), next = await w.waiting("next");

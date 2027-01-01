@@ -9,10 +9,9 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statS
 import { basename, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Bot } from "./bot.mjs";
-import { addWorktree, branchExists, branchHead, checkoutOf, fastForward, git, head, ignored, isAncestor, mergeBase, numstat, openRepository, rebasing, removeWorktree, trackedChanges, uncommitted, untracked, withCheckout } from "./git.mjs";
+import { addWorktree, branchExists, branchHead, checkoutOf, fastForward, git, head, ignored, isAncestor, mergeBase, newBranch, numstat, openRepository, rebasing, removeWorktree, trackedChanges, uncommitted, untracked, withCheckout } from "./git.mjs";
 import { leavesTaskBranch, NO_PUSH_ENV, noRealCheck, notACheck } from "./guard.mjs";
 import { helpers } from "./helpers.mjs";
-import { history } from "./history.mjs";
 import { Herdr } from "./herdr.mjs";
 import { Ledger } from "./ledger.mjs";
 import { names, namesAny, realName, saysAll, unclearStop } from "./names.mjs";
@@ -35,6 +34,8 @@ const COMMAND_TIMEOUT = 10 * MINUTE;
 const SILENT_LIMIT = 30 * MINUTE;
 /** An agent that sits idle or blocked this long without a report is stuck. */
 const IDLE_LIMIT = 3 * MINUTE;
+/** Terminals that stay open with nothing to do. An older one is closed; its session reopens when somebody needs it. */
+const KEPT_TABS = 5;
 const AUTO_RETURN_LIMIT = 5;
 /** How often one merge starts over because main moved during its check. */
 const MERGE_ATTEMPTS = 5;
@@ -70,6 +71,7 @@ export class BotService {
 		this.chatRevision = 0;
 		this.submissions = new Map(); // message id -> what pi-durable made of it, until the bot is through with it
 		this.repairs = new Map(); // agent id -> recent restart times
+		this.opened = new Map(); // agent id -> when the user last opened its terminal
 		this.jobs = new Set(); // running side effects, by key
 		this.holds = new Map(); // decision id -> resolve functions of blocked commands
 		this.locks = new Map(); // project -> the last piece of work on its workspace
@@ -295,7 +297,7 @@ export class BotService {
 	fillSlots() {
 		for (let free = this.config.maxPartners - this.slots(); free > 0; free--) {
 			const first = this.db.get("SELECT * FROM tasks WHERE status='queued' ORDER BY queued_at, id");
-			if (!first || !this.roomFor(first)) return;
+			if (!first) return;
 			this.move(first.id, "start", { queued_at: null });
 			const partner = this.partner(first);
 			this.db.update("agents", partner.id, { state: "open" });
@@ -303,26 +305,23 @@ export class BotService {
 			if (link) link.activeAt = Date.now();
 		}
 	}
-	/** Keeps live partner terminals within maxPartners. An idle one that waits for the user is closed; its session reopens later. */
-	roomFor(task) {
-		const live = this.db.all("SELECT * FROM agents WHERE (state='open' OR pane_id IS NOT NULL)");
-		if (live.some((agent) => agent.id === this.partner(task).id) || live.length < this.config.maxPartners) return true;
-		// One is already on its way out; the pump that follows its close comes back here.
-		if (live.some((agent) => agent.state === "closed")) return false;
-		const idle = live.find((agent) => ["awaiting_user", "awaiting_merge", "unconfirmed", "queued"].includes(this.task(agent.task_id).status) && !this.pending({ id: agent.task_id }, "confirm").length && !this.links.get(agent.id)?.busy);
-		this.closeAgent(idle);
-		return false;
+	/** A terminal stays open when its task is over, like any tab. Only the ones used last do: each is a whole Pi. */
+	trimTabs() {
+		const idle = this.db.all("SELECT * FROM agents WHERE state='open'").map((agent) => ({ agent, task: this.task(agent.task_id), link: this.links.get(agent.id) }))
+			.filter(({ task, link }) => !["running", "reviewing"].includes(task.status) && !link?.busy && !link?.waiting && !this.pending(task, "confirm").length);
+		const used = ({ agent, task }) => Math.max(task.updated_at, this.opened.get(agent.id) ?? 0);
+		for (const { agent } of idle.sort((a, b) => used(b) - used(a)).slice(KEPT_TABS)) this.closeAgent(agent);
 	}
-	/** Opens a partner's terminal for the user, within the same limit. False while another one still has to close. */
+	/** Opens the terminal of a task for the user, also of one that is over. */
 	openTerminal(id) {
-		const task = this.task(id), partner = this.partner(task);
-		need(isLive(task.status), `任务 #${id} 已经结束，终端不再打开`);
-		if (partner.state === "open") return true;
-		need(partner.started, `任务 #${id} 还在排队，还没开始`);
-		if (this.roomFor(task)) { this.db.update("agents", partner.id, { state: "open" }); return true; }
-		const closing = this.db.get("SELECT 1 FROM agents WHERE state='closed' AND pane_id IS NOT NULL");
-		need(closing, `已经有 ${this.config.maxPartners} 件在做，等一件空下来再打开`);
-		return false;
+		const task = this.newest(this.task(id)), partner = this.partner(task);
+		need(partner?.started, `任务 #${id} 还没开始，没有终端`);
+		this.opened.set(partner.id, Date.now());
+		if (partner.state === "open") return;
+		need(partner.session_file && existsSync(partner.session_file), "电脑上没有这件事的会话记录了");
+		need(!task.project || this.project(task.project), `项目 ${task.project} 已经移除，终端打不开了`);
+		this.repairs.delete(partner.id);
+		this.db.update("agents", partner.id, { state: "open" });
 	}
 	/**
 	 * The user's words about a task, straight to its agent. They never answer a question: that one goes on waiting, and the
@@ -348,23 +347,35 @@ export class BotService {
 		this.db.run("INSERT OR REPLACE INTO routes(message, task_id, how, made, outbox_id) VALUES(?,?,?,?,?)", message, taskId, how, made ? 1 : 0, outbox);
 		this.chatChanged();
 	}
-	/** Makes a task and its agent. `from` is the finished task it goes on from: its goal, decisions, result and session come along. */
+	/** Makes a task and its agent. `from` is the finished task it goes on from: its agent comes along, with its session, terminal and directory. */
 	create({ title, goal, project, dir = null, readonly = false, review = false, model = null, name, from, words = goal, message, how = "new" }) {
 		// A session holds what is known about its project. It never goes on in another one.
 		need(!from || (from.store ?? null) === (project?.store ?? null), "它属于另一个项目，不能接着做，当成新的事派");
 		const now = Date.now();
 		const id = this.db.insert("tasks", { title, goal, status: "queued", project: project?.name ?? "", store: project?.store, parent_id: from?.id, readonly, review: review && !!project && !readonly, model: model ?? from?.model, round_at: now, queued_at: now, created_at: now, updated_at: now });
 		const short = this.shortName(name ?? title, id);
-		this.db.update("tasks", id, project ? { branch: readonly ? null : `bot/${short}` } : { dir: dir ?? from?.dir ?? join(this.home, "files", short) });
+		const writes = !!project && !readonly, stopped = from?.status === "stopped" && !!from.base_commit;
+		// The directory stays the same. What a stop left goes on where it was; after a merge the work gets a branch of its own.
+		if (writes) this.db.update("tasks", id, { worktree: from?.worktree, ...(from?.worktree && stopped ? { branch: from.branch, base_commit: from.base_commit } : { branch: `bot/${short}` }) });
+		else if (!project) this.db.update("tasks", id, { dir: dir ?? from?.dir ?? join(this.home, "files", short) });
 		mkdirSync(join(this.home, "tasks", String(id)), { recursive: true, mode: 0o700 });
 		const old = from && this.partner(from), kept = !!old?.session_file && from.fresh !== 1 && existsSync(old.session_file);
-		const before = from && say.story({ task: from, decisions: this.chain(from).reverse().flatMap((task) => this.decided(task)), report: this.lastReport(from)?.payload });
+		const before = from && say.story({ task: from, moved: writes && !!from.worktree && !stopped, decisions: this.chain(from).reverse().flatMap((task) => this.decided(task)), report: this.lastReport(from)?.payload });
 		if (from?.fresh === 2 && kept) this.db.update("tasks", id, { fresh: 2 });
-		this.newPartner(id, kept ? old.session_file : null);
+		// Pi finds a session by its directory, and a running one keeps its model: with another of these it goes on in a copy.
+		const same = kept && !!old.started && this.place(this.task(id)) === this.place(from) && !!readonly === !!from.readonly && (!model || model === from.model);
+		if (same) {
+			this.collectReports(old); // one that nobody read yet belongs to the round before
+			this.db.run("UPDATE outbox SET state='dropped' WHERE agent_id=? AND state IN ('pending','sent')", old.id);
+			this.db.update("agents", old.id, { task_id: id });
+		} else {
+			this.closeAgent(old);
+			this.newPartner(id, kept ? old.session_file : null);
+		}
 		if (from) this.log(id, "event", kept ? "接着上次的会话" : "新会话，带上了之前的摘要");
 		else this.log(id, "event", project ? "新会话，读了项目规矩" : "新会话");
 		this.log(id, "user", words);
-		const outbox = this.activate(this.task(id), say.dispatchText(this.task(id), { before, resumed: kept, preferences: this.persona.memory(), memory: json(project?.memory, []) }));
+		const outbox = this.activate(this.task(id), say.dispatchText(this.task(id), { before, resumed: kept, preferences: this.persona.memory(), memory: json(project?.memory, []) }), { must: same });
 		this.route(message, id, how, { made: true, outbox });
 		return this.task(id);
 	}
@@ -426,9 +437,8 @@ export class BotService {
 		this.fillSlots();
 	}
 	closeAgent(agent) { if (agent && agent.state !== "closed") this.db.update("agents", agent.id, { state: "closed" }); }
-	/** The task is over: close its agent and leave one line in the conversation. */
+	/** The task is over: leave one line in the conversation. Its terminal stays. */
 	finish(task, how) {
-		for (const agent of this.db.all("SELECT * FROM agents WHERE task_id=?", task.id)) this.closeAgent(agent);
 		this.tell("note", say.finishedNote(task, how, how.startsWith("已停下") ? undefined : this.lastReport(task)?.payload), { taskId: task.id });
 		// A card that asks which of several to stop has nothing left to ask when all of them are over.
 		for (const row of this.db.all("SELECT * FROM decisions WHERE status='pending' AND json_extract(source,'$.type')='stop'")) {
@@ -447,7 +457,6 @@ export class BotService {
 		// Work in repositories inside the project has nothing to merge here. It stays on their branches, and the directory stays too.
 		this.move(task.id, finished || nothing ? "finish" : "pass", { notice: where });
 		this.db.update("reports", report.id, { state: "handled", shown_at: Date.now(), evidence: { ...report.evidence, worked: this.task(task.id).worked } });
-		this.closeAgent(this.partner(task));
 		if (finished || nothing) this.finish(this.task(task.id), "做完了");
 		else this.fillSlots();
 	}
@@ -472,6 +481,8 @@ export class BotService {
 		this.db.run("UPDATE reports SET state='handled', outcome=CASE WHEN shown_at IS NOT NULL AND outcome IS NULL THEN 'stopped' ELSE outcome END WHERE task_id=?", task.id);
 		this.move(task.id, "stop", { queued_at: null, merge_requested: null, notice: null });
 		this.log(task.id, "event", "停下了，改动都留着");
+		// Only without its process it has stopped for sure.
+		for (const agent of this.db.all("SELECT * FROM agents WHERE task_id=?", task.id)) this.closeAgent(agent);
 		this.finish(this.task(task.id), "已停下，改动都留着");
 	}
 	/** Asks which task to stop. One card at a time, however often the user says it. */
@@ -691,7 +702,7 @@ export class BotService {
 			for (const row of this.db.all("SELECT id FROM outbox WHERE agent_id=? AND state='sent'", agent.id)) if (seen.has(row.id) || !inside.has(row.id)) this.db.update("outbox", row.id, { state: seen.has(row.id) ? "done" : "pending" });
 			for (const row of this.db.all("SELECT id FROM outbox WHERE agent_id=? AND state='pending'", agent.id)) if (seen.has(row.id)) this.db.update("outbox", row.id, { state: "done" });
 		});
-		this.links.set(agent.id, { peer, pid, last, busy: !idle, waiting, activeAt: Date.now(), idleSince: idle && !waiting ? Date.now() : undefined });
+		this.links.set(agent.id, { peer, pid, last, busy: !idle, waiting, activeAt: Date.now(), idleSince: idle && !waiting ? Date.now() : undefined, task: this.placed(this.task(agent.task_id)) ? agent.task_id : undefined });
 		this.collectReports(agent);
 		if (missing && idle) this.db.tx(() => this.missing(this.agent(agent.id)));
 		peer.afterReply = () => {
@@ -700,6 +711,8 @@ export class BotService {
 		};
 		return { agentId: agent.id, task: this.taskIntro(agent) };
 	}
+	/** Whether the directory of a task is ready for its agent. */
+	placed(task) { return !task.project || !!task.readonly || !!task.base_commit; }
 	taskIntro(agent) {
 		const task = this.task(agent.task_id), readonly = !!task.readonly, cwd = this.place(task), places = this.protectedPlaces();
 		// Without a sandbox a read-only agent has no shell; it can still read and search.
@@ -757,7 +770,7 @@ export class BotService {
 	/** The steps the agent works by, and the one it is at. Each remembers when it began, so a helper finds its step. */
 	plan(agent, { steps, at = 0, note = "" }) {
 		const task = this.task(agent.task_id), old = JSON.parse(task.plan), now = Date.now();
-		if (!steps && !old.length) return;
+		if (!isLive(task.status) || !steps && !old.length) return;
 		// The plan is told once. What is behind the agent keeps its name, whatever it calls it later.
 		const fixed = Math.min(task.plan_at, at), names = steps ? [...old.slice(0, fixed).map((step) => step.name), ...steps.slice(fixed).map((name) => oneLine(String(name)).slice(0, 12))].slice(0, 6) : old.map((step) => step.name);
 		const place = Math.max(0, Math.min(at, names.length - 1)), list = names.map((name, index) => ({ name, began: old[index]?.began ?? (index <= place ? now : null) }));
@@ -805,7 +818,11 @@ export class BotService {
 		const found = readdirSync(dir).filter((name) => name.endsWith(".report.json")).map((name) => JSON.parse(readFileSync(join(dir, name), "utf8"))).sort((a, b) => a.reportedAt < b.reportedAt ? -1 : 1);
 		this.db.tx(() => { for (const { attemptId, reportedAt, kind, ...payload } of found) if (!this.db.get("SELECT 1 FROM reports WHERE attempt_id=?", attemptId)) this.accept(agent, attemptId, kind, payload); });
 	}
-	attemptDir(agent) { return join(this.home, "tasks", String(agent.task_id), "attempts", String(agent.id)); }
+	/** Where an agent leaves its reports. It was told when it started, maybe in an earlier round of the task. */
+	attemptDir(agent) {
+		const places = this.chain(this.task(agent.task_id)).map((task) => join(this.home, "tasks", String(task.id), "attempts", String(agent.id)));
+		return places.find((path) => existsSync(path)) ?? places[0];
+	}
 	accept(agent, attemptId, kind, payload) {
 		const task = this.task(agent.task_id), current = isLive(task.status) && this.partner(task)?.id === agent.id;
 		// Written before the agent read what the user added: it goes on, and reports again.
@@ -925,9 +942,9 @@ export class BotService {
 	/** Starts whatever the ledger wants and the outside world does not have yet. Safe to call any time. */
 	pump() {
 		if (this.stopped) return;
-		this.db.tx(() => this.fillSlots());
+		this.db.tx(() => { this.fillSlots(); this.trimTabs(); });
 		for (const agent of this.db.all("SELECT * FROM agents WHERE state='open' OR pane_id IS NOT NULL")) {
-			if (agent.state === "open" ? !this.links.has(agent.id) : true) void this.job(`agent-${agent.id}`, () => this.syncAgent(agent.id));
+			if (agent.state !== "open" || !this.links.has(agent.id) || this.newRound(agent)) void this.job(`agent-${agent.id}`, () => this.syncAgent(agent.id));
 		}
 		for (const [id] of this.links) this.deliver(id);
 		if (this.bot && this.db.get("SELECT 1 FROM messages WHERE state IN ('pending','sent')")) void this.job("talk", () => this.talk(), { quiet: true });
@@ -936,6 +953,8 @@ export class BotService {
 		for (const row of this.db.all("SELECT tasks.id, projects.store FROM tasks JOIN projects ON projects.name=tasks.project WHERE merge_requested IS NOT NULL AND status='awaiting_merge' ORDER BY merge_requested, tasks.id")) void this.job(`merge-${row.store}`, () => this.merge(row.id));
 		for (const row of this.db.all("SELECT id FROM decisions WHERE json_extract(source,'$.execute')='wanted'")) void this.job(`execute-${row.id}`, () => this.execute(row.id));
 	}
+	/** Whether a connected agent has yet to hear that it is at the next round of its task. */
+	newRound(agent) { return this.links.has(agent.id) && this.links.get(agent.id).task !== agent.task_id && this.task(agent.task_id).status === "running"; }
 	/** `quiet`: what it does comes back here by itself, so another round right after it finds nothing new. */
 	async job(key, work, { quiet = false } = {}) {
 		if (this.jobs.has(key)) return;
@@ -950,7 +969,7 @@ export class BotService {
 	/** While a question waits, everything else for that agent waits with it. */
 	deliver(agentId) {
 		const link = this.links.get(agentId), agent = this.agent(agentId);
-		if (!agent || agent.state !== "open" || this.task(agent.task_id).status !== "running") return;
+		if (!agent || agent.state !== "open" || link.task !== agent.task_id || this.task(agent.task_id).status !== "running") return;
 		for (const row of this.db.all("SELECT * FROM outbox WHERE agent_id=? AND state='pending' ORDER BY id", agentId)) {
 			this.db.update("outbox", row.id, { state: "sent" });
 			link.busy = true;
@@ -974,14 +993,16 @@ export class BotService {
 			// Still connected, so the process is alive and the number is still its own.
 			const { pid } = this.links.get(id) ?? {};
 			if (Number.isInteger(pid) && pid > 1) try { process.kill(pid, "SIGKILL"); } catch (error) { if (error.code !== "ESRCH") throw error; }
+			await this.locked(`worktree-${this.task(agent.task_id).store}`, async () => {
+				const task = this.task(this.agent(id)?.task_id ?? agent.task_id), repo = this.project(task.project)?.dir;
+				// The next round works in the same directory. Ignored repositories inside may hold work that exists nowhere else: Git would delete them without a word.
+				if (task.status === "merged" && this.newest(task).id === task.id && repo && task.worktree && existsSync(task.worktree) && !nestedRepositories(task.worktree).length) await removeWorktree(repo, task.worktree);
+			});
 			this.db.update("agents", id, { pane_id: null, workspace_id: null });
-			const task = this.db.get("SELECT * FROM tasks WHERE id=?", agent.task_id), repo = task && this.project(task.project)?.dir;
-			// Ignored repositories inside may hold work that exists nowhere else. Git would delete them without a word.
-			if (task?.status === "merged" && repo && task.worktree && existsSync(task.worktree) && !nestedRepositories(task.worktree).length) await removeWorktree(repo, task.worktree);
 			this.event("task", { taskId: agent.task_id });
 			return;
 		}
-		if (agent.pane_id) {
+		if (agent.pane_id && !this.links.has(id)) {
 			for (let i = 0; i < 40; i++) {
 				if (this.links.has(id) || this.stopped) return;
 				const snapshot = await this.herdr.snapshot();
@@ -990,11 +1011,14 @@ export class BotService {
 				await sleep(500);
 			}
 			if (this.links.has(id) || this.stopped) return;
+			// The user closed it, or the computer was off. Nothing waits for it, so it stays closed until somebody opens it.
+			const { status } = this.task(this.agent(id).task_id);
+			if (!isLive(status) || status === "awaiting_merge") return this.closeAgent(this.agent(id)); // the next round of this job cleans up
 			await this.closePane(agent, agent.pane_id);
 			this.db.update("agents", id, { pane_id: null, workspace_id: null });
 		}
 		agent = this.agent(id);
-		if (agent.state !== "open") return;
+		if (agent.state !== "open" || this.links.has(id) && !this.newRound(agent)) return;
 		const recent = (this.repairs.get(id) ?? []).filter((at) => at > Date.now() - 5 * MINUTE);
 		if (recent.length >= 4) {
 			if (this.task(agent.task_id).status === "running") {
@@ -1004,15 +1028,27 @@ export class BotService {
 			return void await sleep(30_000);
 		}
 		this.repairs.set(id, [...recent, Date.now()]);
-		try { await this.openAgent(agent); } catch (error) {
+		try {
+			if (!this.links.has(id)) await this.openAgent(agent);
+			else { await this.nextRound(agent); this.repairs.set(id, recent); } // nothing had to be restarted
+		} catch (error) {
 			if (!(error instanceof BranchGone)) throw error;
 			const task = this.task(agent.task_id);
 			this.db.tx(() => {
 				this.closeAgent(agent);
 				if (task.status === "running") this.stuck(task, error.message);
-				else this.setTask(task.id, { notice: error.message });
+				else if (isLive(task.status)) this.setTask(task.id, { notice: error.message });
 			});
 		}
+	}
+	/** The same session in the same terminal goes on with the next round: its directory gets ready, then it learns its branch. */
+	async nextRound(agent) {
+		const task = this.task(agent.task_id);
+		if (!this.placed(task)) await this.worktree(task, this.project(task.project));
+		const link = this.links.get(agent.id);
+		if (!link || this.stopped) return;
+		link.peer.notify("ready", { agentId: agent.id, task: this.taskIntro(agent) });
+		link.task = task.id;
 	}
 	async openAgent(agent) {
 		const task = this.task(agent.task_id), project = this.project(task.project), kept = !!agent.session_file && existsSync(agent.session_file), resuming = !!agent.started && kept;
@@ -1020,7 +1056,7 @@ export class BotService {
 		mkdirSync(attempts, { recursive: true, mode: 0o700 });
 		if (task.dir) mkdirSync(task.dir, { recursive: true });
 		const cwd = task.dir ?? (task.readonly ? project.dir : await this.worktree(task, project)), label = task.title.slice(0, 40);
-		// A session that comes from an earlier task is copied, so the old one stays as it was.
+		// A session that goes on elsewhere is copied, so the old one stays as it was.
 		const args = ["--approve", "-e", join(PACKAGE, "extensions", "task.ts"), ...(kept && !resuming ? ["--fork", agent.session_file] : []), "--session-id", agent.session_id, "--name", label];
 		if (!resuming) {
 			const model = task.model ?? this.pi.defaultModel(cwd);
@@ -1054,36 +1090,36 @@ export class BotService {
 			&& !this.db.get("SELECT 1 FROM outbox WHERE agent_id=? AND state IN ('pending','sent')", agent.id);
 	}
 	async liveWorkspace(id) { return id && (await this.herdr.snapshot()).workspaces.some((workspace) => workspace.workspace_id === id) ? id : undefined; }
-	/** The task's own checkout: 项目/.worktrees/<name>, on branch bot/<name>. One that goes on after a stop begins with what was committed then. */
-	async worktree(task, project) {
-		const there = () => existsSync(join(path, ".git"));
-		let { branch, worktree: path } = task;
-		if (path && task.base_commit && there()) return path;
-		// Only a task that never started gets a new branch. A lost one is not replaced: an empty branch would look like finished work.
-		if (task.base_commit && !(await branchExists(project.dir, task.branch))) throw new BranchGone(task.branch);
-		if (!path) {
-			const name = branch.slice("bot/".length);
+	/** The task's own checkout: 项目/.worktrees/<name>, on branch bot/<name>. Every round of a task works in the same one. */
+	worktree(task, project) { return this.locked(`worktree-${project.store}`, () => this.checkout(this.task(task.id), project)); }
+	async checkout(task, project) {
+		const there = () => existsSync(join(path, ".git")), known = (name) => branchExists(project.dir, name);
+		let { branch, worktree: path, base_commit: base } = task;
+		if (path && base && there()) return path;
+		if (base && !(await known(branch))) {
+			// A lost branch is not replaced: an empty one would look like finished work. Only a round that has not begun starts over.
+			if (!task.parent_id || this.db.get("SELECT 1 FROM outbox WHERE task_id=? AND state='done'", task.id)) throw new BranchGone(branch);
+			base = null;
+		}
+		if (!base) {
+			const name = branch.slice("bot/".length), fixed = path;
+			const mine = async () => !!fixed && there() && await git(path, "branch", "--show-current") === branch;
 			for (let i = 2; ; i++) {
-				path = join(project.dir, ".worktrees", branch.slice("bot/".length));
-				if (!existsSync(path) && !(await branchExists(project.dir, branch))) break;
+				path = fixed ?? join(project.dir, ".worktrees", branch.slice("bot/".length));
+				if (await mine() || (fixed || !existsSync(path)) && !(await known(branch))) break;
 				branch = `bot/${name}-${i}`;
 			}
 			// Known before Git makes it, so that a crash in between does not start a second one.
-			this.setTask(task.id, { worktree: path, branch });
+			this.setTask(task.id, { worktree: path, branch, base_commit: null });
 		}
 		// Git keeps this list for one computer. Nothing is committed for it.
 		if (path.startsWith(join(project.dir, ".worktrees") + sep) && !(await ignored(project.dir, ".worktrees/x"))) {
 			mkdirSync(join(project.store, "info"), { recursive: true });
 			appendFileSync(join(project.store, "info", "exclude"), "\n/.worktrees/\n");
 		}
-		let from;
-		for (const older of this.chain(task).slice(1)) {
-			if (older.status !== "stopped") break;
-			if (older.base_commit && await branchExists(project.dir, older.branch)) { from = older; break; }
-		}
-		const base = task.base_commit ?? from?.base_commit ?? await head(project.dir, project.base);
-		if (!there()) await addWorktree(project.dir, path, branch, from?.branch ?? base);
-		this.setTask(task.id, { base_commit: base });
+		if (!there()) await addWorktree(project.dir, path, branch, base ?? await head(project.dir, project.base));
+		else if (await git(path, "branch", "--show-current") !== branch) await newBranch(path, branch, project.base);
+		if (!base) this.setTask(task.id, { base_commit: await git(path, "merge-base", "HEAD", project.base) });
 		return path;
 	}
 	/** Checks a report against the worktree before the bot sees it. */
@@ -1498,12 +1534,17 @@ const PHONE = {
 		});
 		return { ok: true };
 	},
-	/** Removes a finished task and its earlier versions from the ledger, without touching files, worktrees or Git branches on disk. */
-	"task.delete"({ id }) {
-		const task = this.newest(this.task(id));
-		need(!isLive(task.status), "任务还没结束，先停下再删");
+	/** Closes the terminal of a finished task and removes the task and its earlier versions from the ledger. Work that is not merged stays on disk. */
+	async "task.delete"({ id }) {
+		const task = this.newest(this.task(id)), over = () => need(!isLive(this.newest(task).status), "任务还没结束，先停下再删");
+		over();
+		const agents = () => this.chain(task).flatMap((item) => this.db.all("SELECT * FROM agents WHERE task_id=?", item.id));
+		this.db.tx(() => { for (const agent of agents()) this.closeAgent(agent); });
+		for (let i = 0; i < 150 && agents().some((agent) => agent.pane_id); i++) { this.pump(); await sleep(100); }
+		need(!agents().some((agent) => agent.pane_id), "它的终端还没关掉，请再试一次");
 		this.db.tx(() => {
-			for (const { id: old } of this.chain(task)) {
+			over();
+			for (const { id: old } of this.chain(this.newest(task))) {
 				for (const table of ["reports", "decisions", "outbox", "agents", "events", "says", "routes"]) this.db.run(`DELETE FROM ${table} WHERE task_id=?`, old);
 				this.db.run("UPDATE messages SET task_id=NULL, report_id=NULL, state=CASE WHEN state IN ('pending','sent') THEN 'dropped' ELSE state END WHERE task_id=?", old);
 				this.db.run("DELETE FROM tasks WHERE id=?", old);
@@ -1512,24 +1553,13 @@ const PHONE = {
 		});
 		return { ok: true };
 	},
-	/** Reopens the agent's terminal with its own session, so the user can take over. */
+	/** Shows the terminal of a task. One that was closed comes back with its own session. */
 	async "task.open"({ id }) {
-		let opened = false;
-		for (let i = 0; i < 250; i++) {
-			opened ||= this.db.tx(() => this.openTerminal(id));
-			this.pump();
-			if (opened && this.links.has(this.partner(this.task(id)).id)) break;
-			await sleep(100);
-		}
-		need(this.links.has(this.partner(this.task(id)).id), "终端没有打开，请再试一次");
-		return { task: this.taskView(this.task(id)) };
-	},
-	/** What its agent said and did. Needs no terminal, so it takes no place from work. */
-	"task.history"({ id, before }) {
-		if (before !== undefined && (!Number.isInteger(before) || before < 0)) throw new RpcError(-32602, "before 要是非负整数");
-		const files = this.db.all("SELECT session_file FROM agents WHERE task_id=? AND started=1 AND session_file IS NOT NULL ORDER BY id", this.task(id).id).map((row) => row.session_file).filter((file) => existsSync(file));
-		need(files.length, "电脑上没有这件事的会话记录了");
-		return history(files, before);
+		this.db.tx(() => this.openTerminal(id));
+		const now = () => this.partner(this.newest(this.task(id)));
+		for (let i = 0; i < 250 && now().state === "open" && !this.links.has(now().id); i++) { this.pump(); await sleep(100); }
+		need(now().state === "open" && this.links.has(now().id), "终端没有打开，请再试一次");
+		return { task: this.taskView(this.newest(this.task(id))) };
 	},
 	async "task.diff"({ id }) {
 		const task = this.task(id);

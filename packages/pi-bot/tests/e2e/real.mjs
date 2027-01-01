@@ -68,6 +68,48 @@ try {
 		execFileSync("gh", ["seen"], { env: w.vars });
 		assert.ok(existsSync(join(w.home, "gh-calls")), "and would have been noticed");
 	});
+	await show("same-tab", async () => {
+		const agents = (title) => w.db("SELECT agents.* FROM agents JOIN tasks ON tasks.id=agents.task_id WHERE title=? ORDER BY agents.id", title), there = (pane) => w.panes().panes.some((item) => item.pane_id === pane);
+		const first = await w.task("甲件"), [agent] = agents("甲件");
+		assert.equal(first.status, "merged");
+		assert.ok(first.view.terminal && first.paneId && there(first.paneId), "the tab is still there after the merge");
+		const again = async (words) => {
+			const before = await w.task("甲件");
+			await w.call("task.message", { id: before.id, text: words, key: words });
+			await until(`${words} is done`, async () => { const item = await card("甲件"); return item && item.taskId !== before.id; });
+			return w.task("甲件");
+		};
+		const second = await again("再加一行");
+		assert.deepEqual([second.paneId, second.worktree, agents("甲件").length, agents("甲件")[0].session_file], [first.paneId, first.worktree, 1, agent.session_file]);
+		assert.notEqual(second.branch, first.branch);
+		assert.equal(w.count("甲件", "再加一行"), 1);
+		assert.equal(w.git(shop, "rev-list", "--count", "--no-merges", `main..${second.branch}`), "1", "only the new work is on the new branch");
+		await merge("甲件");
+		// The user closes the tab: it stays closed, and opens again with the same session.
+		execFileSync("herdr", ["--session", w.session, "pane", "close", second.paneId], { env: w.vars });
+		await until("it is gone for good", () => agents("甲件")[0].state === "closed" && !agents("甲件")[0].pane_id);
+		await until("the merged directory is removed", () => !existsSync(second.worktree));
+		const opened = (await w.call("task.open", { id: second.id })).task;
+		assert.ok(opened.paneId !== second.paneId && there(opened.paneId));
+		assert.equal(agents("甲件")[0].session_file, agent.session_file);
+		assert.equal((await w.task("甲件")).status, "merged", "looking changes nothing");
+		// After the service was gone too, the next round finds its way.
+		await w.kill();
+		await w.start();
+		const third = await again("第三行");
+		assert.deepEqual([third.paneId, third.worktree, agents("甲件").length], [opened.paneId, first.worktree, 1]);
+		assert.equal(w.count("甲件", "第三行"), 1);
+		// What belongs to no project works the same way.
+		await w.say("派 便签@：写一下");
+		await until("it is done", async () => await state("便签") === "done");
+		const note = await w.task("便签");
+		assert.ok(there(note.paneId));
+		await w.call("task.message", { id: note.id, text: "大一点", key: "note" });
+		await until("and again", async () => { const now = await w.task("便签"); return now.id !== note.id && now.status === "done"; });
+		assert.equal((await w.task("便签")).paneId, note.paneId);
+		await w.call("task.delete", { id: note.id });
+		assert.ok(!there(note.paneId), "removing the task closes its tab");
+	});
 	await show("shared-workspace", async () => {
 		hold("一号"); hold("二号");
 		await w.say("派 一号@docs：慢；二号@docs：慢");

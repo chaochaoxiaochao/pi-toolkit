@@ -32,6 +32,12 @@ export async function addWorktree(repo, path, branch, base) {
 	await git(repo, "worktree", "add", "--quiet", ...(exists ? [path, branch] : ["-b", branch, path, base]));
 }
 
+/**
+ * Puts a checkout on a new branch from the latest base. Changes that are not committed stay; when they are in the way, the
+ * branch begins where the checkout is.
+ */
+export const newBranch = async (path, branch, base) => { if (!(await ok(path, "switch", "--quiet", "--no-track", "-c", branch, base))) await git(path, "switch", "--quiet", "-c", branch); };
+
 /** Calls `work` while `path` is a fresh checkout of exactly this commit, on no branch. The directory is removed afterwards. */
 export async function withCheckout(repo, path, commit, work) {
 	const clear = async () => { rmSync(path, { recursive: true, force: true, maxRetries: 3 }); await git(repo, "worktree", "prune"); };

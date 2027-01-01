@@ -143,7 +143,9 @@ test("work in an ignored repository inside the project counts and is never delet
 	assert.match(diff, /manifest\.xml/);
 	await w.merge(both.id);
 	assert.equal(w.status(both.id), "merged", service.task(both.id).notice);
-	await service.syncAgent(service.db.get("SELECT id FROM agents WHERE task_id=?", both.id).id);
+	const agent = service.partner(service.task(both.id)).id;
+	service.db.update("agents", agent, { state: "closed" });
+	await service.syncAgent(agent);
 	assert.ok(existsSync(join(second, "a.c")), "unpushed work survives");
 	assert.match(service.task(both.id).notice, /还没推送/);
 });
