@@ -48,7 +48,7 @@ The scripted models are in `tests/e2e/provider.ts`. A story in `E2E_STORY` gives
 
 ## Known edges
 
-- `test:judgment` is not stable. With `openai-codex/gpt-6.3-astra` on 2027-01-01 two of four full runs failed, each on one answer of 修分页. Alone, that case failed 8 of 60 times. The model decides rightly (“不改，只修分页”) but says so in words and calls no tool, which counts as a failure. Giving the scenario `task_plan`, then also `read` and `edit`, or saying that the steps were already reported, made it fail more often, so the scenario is unchanged. Read the FAIL lines: “没有动手” is this, “问用户” or “自己定” in the wrong place is a wrong judgement.
+- `test:judgment` can still fail now and then on 修分页. The model decides rightly (“不改，只修分页”) but may say so without calling a tool. Like a real session, the test reminds it once with `REMINDER`; silence after that is a failure. With `openai-codex/gpt-6.3-astra` on 2027-01-01 that case alone failed 2 of 60 times, before the reminder 8 of 60, and five full runs passed. In the FAIL lines “没有动手” is this; “问用户” or “自己定” in the wrong place is a wrong judgement.
 - `herdr agent start` returns only when Pi is idle. A partner starts working at once, so the service treats it as started when it connects.
 
 Regenerate the media with `node scripts/capture-package-media.mjs pi-bot`. It records the real service, Herdr session, partner and reviewer; only the model is scripted.

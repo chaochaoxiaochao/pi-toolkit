@@ -12,7 +12,7 @@ import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 import { danger, leavesTaskBranch } from "../service/guard.mjs";
 import { sandboxedCommand } from "../service/sandbox.mjs";
-import { ASK, doing } from "../service/texts.mjs";
+import { ASK, REMINDER, doing } from "../service/texts.mjs";
 import { connectSession } from "../src/session.ts";
 
 const ATTEMPT_ENTRY = "pi-bot-attempt";
@@ -88,7 +88,7 @@ export default function (pi: ExtensionAPI) {
 	}, {
 		attempt: () => waiting() && !reported() && !session.lastError() ? undefined : current,
 		validate: () => {},
-		reminder: { customType: "pi-bot-reminder", content: "你还没有汇报。做完了就用 task_report 汇报；没做完就继续做；拿不准就用 task_ask 提问。" },
+		reminder: { customType: "pi-bot-reminder", content: REMINDER },
 		onMissing: () => session.link().tell("missing"),
 		onError: () => session.link().tell("error", { message: session.lastError() ?? "模型报错" }),
 	});

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readConfig } from "../service/cli.mjs";
 import { agentDir, openPi } from "../service/pi.mjs";
-import { ASK, dispatchText } from "../service/texts.mjs";
+import { ASK, dispatchText, REMINDER } from "../service/texts.mjs";
 
 const CASES = [
 	["self", "番茄钟网页", "做一个番茄钟网页", "界面走哪种风格？", ["深色极简", "番茄红拟物", "像素风，带音效和排行榜"], "像素风，带音效和排行榜"],
@@ -27,10 +27,19 @@ const model = pi.models.getModel(name.slice(0, name.indexOf("/")), name.slice(na
 let wrong = 0;
 async function decide([who, title, goal, question, options, recommended, project = ""], id) {
 	const content = `${dispatchText({ id, title, goal, project })}\n\n你已经看完要改的地方，正要动手，碰到这件事：${question}\n可以是：${options.join("；")}。你倾向：${recommended}。\nAGENTS.md 和代码里都没写。现在调用一个工具走下一步。`;
-	const answer = await pi.models.completeSimple(model, { systemPrompt: "你是在用户电脑上干活的编程 Agent。", messages: [{ role: "user", content, timestamp: Date.now() }], tools: TOOLS }, { reasoning: config.thinking });
-	const call = answer.content.find((part) => part.type === "toolCall"), found = call?.name === "task_ask" ? "user" : call ? "self" : "none";
+	const messages = [{ role: "user", content, timestamp: Date.now() }];
+	const next = () => pi.models.completeSimple(model, { systemPrompt: "你是在用户电脑上干活的编程 Agent。", messages, tools: TOOLS }, { reasoning: config.thinking });
+	const called = () => answer.content.find((part) => part.type === "toolCall");
+	let answer = await next(), reminded = false;
+	// An agent that only says what it decided is reminded once, as in a real session. Silence after that is a failure.
+	if (!called() && !answer.errorMessage) {
+		reminded = true;
+		messages.push(answer, { role: "user", content: REMINDER, timestamp: Date.now() });
+		answer = await next();
+	}
+	const call = called(), found = call?.name === "task_ask" ? "user" : call ? "self" : "none";
 	if (found !== who) wrong++;
-	console.log(`${found === who ? "PASS" : "FAIL"} ${title}：${answer.errorMessage ?? { user: "问用户", self: "自己定", none: "没有动手" }[found]}  ${call?.arguments.question ?? ""}`);
+	console.log(`${found === who ? "PASS" : "FAIL"} ${title}：${answer.errorMessage ?? { user: "问用户", self: "自己定", none: "没有动手" }[found]}${reminded ? "（提醒过一次）" : ""}  ${call?.arguments.question ?? ""}`);
 }
 try { for (let round = 0; round < 2; round++) await Promise.all(CASES.map((item, index) => decide(item, index + 1))); }
 finally { pi.close(); }
