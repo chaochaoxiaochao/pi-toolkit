@@ -81,7 +81,7 @@ Three files in `~/.pi/agent/pi-bot/workspace/` belong to you: `SOUL.md` (who the
 
 ## Conversations
 
-Your conversation with the bot is one, and sums itself up when it gets long. The phone shows how full it is, sums it up on request and shows the summary; what was said stays readable. Every task has a session of its own. On its page you can sum it up, or start a fresh one that gets the goal, your decisions and the result.
+Your conversation with the bot is one, and sums itself up when it gets long. The phone shows how full it is, sums it up on request and shows the summary; what was said stays readable. Every task has a session of its own, which goes on days later and sums itself up as well. Under “⋯” on its page you can start a fresh one that gets the goal, your decisions and the result. The terminal closes when a task is over; “看过程” then shows what the agent said and did, read-only.
 
 ## Other agents
 

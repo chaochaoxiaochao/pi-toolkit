@@ -138,7 +138,7 @@ export function taskWords(task, { answered, pushing }) {
 	}[status];
 	const changes = merges && task.diff.files > 0 && !!report;
 	return {
-		words, plan: names.map((name, i) => ({ name, state: i < at ? "done" : i === at ? now : "" })), terminal: task.started && !over && status !== "stopped", card: status === "awaiting_merge",
+		words, plan: names.map((name, i) => ({ name, state: i < at ? "done" : i === at ? now : "" })), terminal: task.started && !over && status !== "stopped", history: task.started && (over || status === "stopped"), card: status === "awaiting_merge",
 		notes: !changes ? [] : [!task.review && "没找人审查", !task.check && "没有自动检查", task.check?.later && "合入前才会跑检查", task.repos.length > 0 && `里面 ${task.repos.length} 个仓库没有自动检查`].filter(Boolean),
 	};
 }

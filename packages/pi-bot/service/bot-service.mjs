@@ -12,6 +12,7 @@ import { Bot } from "./bot.mjs";
 import { addWorktree, branchExists, branchHead, checkoutOf, fastForward, git, head, ignored, isAncestor, mergeBase, numstat, openRepository, rebasing, removeWorktree, trackedChanges, uncommitted, untracked, withCheckout } from "./git.mjs";
 import { leavesTaskBranch, NO_PUSH_ENV, noRealCheck, notACheck } from "./guard.mjs";
 import { helpers } from "./helpers.mjs";
+import { history } from "./history.mjs";
 import { Herdr } from "./herdr.mjs";
 import { Ledger } from "./ledger.mjs";
 import { names, namesAny, realName, saysAll, unclearStop } from "./names.mjs";
@@ -1495,6 +1496,13 @@ const PHONE = {
 		}
 		need(this.links.has(this.partner(this.task(id)).id), "终端没有打开，请再试一次");
 		return { task: this.taskView(this.task(id)) };
+	},
+	/** What its agent said and did. Needs no terminal, so it takes no place from work. */
+	"task.history"({ id, before }) {
+		if (before !== undefined && (!Number.isInteger(before) || before < 0)) throw new RpcError(-32602, "before 要是非负整数");
+		const files = this.db.all("SELECT session_file FROM agents WHERE task_id=? AND started=1 AND session_file IS NOT NULL ORDER BY id", this.task(id).id).map((row) => row.session_file).filter((file) => existsSync(file));
+		need(files.length, "电脑上没有这件事的会话记录了");
+		return history(files, before);
 	},
 	async "task.diff"({ id }) {
 		const task = this.task(id);

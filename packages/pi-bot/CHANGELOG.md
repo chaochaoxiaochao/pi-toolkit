@@ -12,6 +12,7 @@
 - Keep words that the model failed on visible, and answer them on request, whatever was said since.
 - Ask for a push on a card of its own after a merge, and hold everything `gh` does that is not known to only read, however its flags are written.
 - Tell an agent in three lines how to work, and ask for steps only when a task has many.
+- Look at what the agent of a finished task said and did, without opening its terminal again.
 - Keep the tool lines of models with tools of their own, such as AGY, out of the chat.
 - Put all tasks of a project into one Herdr workspace, one tab each, also when two start at once.
 - Remember things for one project only, and take back what was just remembered.

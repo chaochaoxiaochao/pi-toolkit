@@ -21,6 +21,7 @@
 | `task.stop` | `{id}`、`{ids}` 或 `{all: true}` | 停下，改动保留。`ids` 是用户确认时看到的那几件，之后新开的不受影响 |
 | `task.session` | `{id, action}` | `compact` 整理会话，`new` 换一段新会话 |
 | `task.open`、`task.diff`、`task.get`、`task.list`、`task.delete` | `{id}` | 重开终端、看改动、读任务、删掉已结束任务的记录 |
+| `task.history` | `{id, before?}` | 看过程，只读，不开终端：`{items, from}`。每项有 `kind`（`told` 交代、`user`、`agent`、`tool`、`event`）和 `text`，`tool` 还有 `output`、`failed`。一次最多 120 项，`from` 大于 0 时用它当 `before` 读更早的 |
 | `decision.answer` | `{id, option?, text?}` | 回答卡片 |
 | `decision.change` | `{id, option?, text?}` | Agent 还在做时改答案，`change` 为真才行 |
 | `memory.undo`、`memory.forget` | `{id}`、`{text, project?}` | 撤回刚记住的，删掉一条 |
@@ -37,7 +38,7 @@
 
 手机不自己推算，只显示服务给的内容：
 
-- `task.view`：`name`、`tone`（颜色）、`live`、`words`（现在怎样）、`plan`（每步的名字和状态：`done`、`now`、`wait` 或空）、`terminal`（终端能不能打开）。
+- `task.view`：`name`、`tone`（颜色）、`live`、`words`（现在怎样）、`plan`（每步的名字和状态：`done`、`now`、`wait` 或空）、`terminal`（终端能不能打开）、`history`（结束了，能看过程）。
 - `task.clock`：`{worked, since}`，毫秒。`since` 有值才在走；等用户时不走。
 - `decisions`：`kind` 是 `choice`、`confirm`、`push` 或 `memory`；`type` 是 `stop`、`which`、`error`、`limit`、`judge`，Agent 自己问的没有 `type`。`closed` 表示没等到回答就不用答了。
 - `cards`：做完的结果。`kind` 是 `merge` 或 `done`，`outcome` 是 `merged`、`again`、`stopped` 或空。
