@@ -52,6 +52,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const need = (value, message) => { if (!value) throw refuse(message); return value; };
 const text = (value, name) => { if (typeof value !== "string" || !value.trim()) throw new RpcError(-32602, `${name} 不能为空`); return value.trim(); };
 
+/** What a plan said. Its `at` is a step; on the page of a task `at` is the time, as for everything else there. */
+const planSaid = (text) => { const { at: step, ...plan } = JSON.parse(text); return { ...plan, step }; };
+
 class BranchGone extends Error {
 	constructor(branch) { super(`任务分支 ${branch} 已经不在了。恢复这个分支，或者停下任务重新派。`); }
 }
@@ -652,7 +655,7 @@ export class BotService {
 		const says = this.db.all("SELECT * FROM says WHERE task_id=? ORDER BY id", task.id).map((row) => row.kind === "agent" ? { ...row, text: say.withoutTools(row.text) } : row).filter((row) => row.text), asked = says.find((row) => row.kind === "user")?.at ?? 0;
 		return [
 			...told.map((row) => ({ id: `o${row.id}`, side: "bot", kind: row.text.startsWith(`任务 #${task.id}：`) ? "dispatch" : row.text.startsWith("退回：") ? "return" : "note", text: row.text.startsWith(`任务 #${task.id}：`) ? task.goal : row.text.replace(/^退回：/, "").split("\n\n")[0], full: row.text, at: Math.max(row.created_at, asked + 1) })), // after the words that led to it
-			...says.map((row) => ({ id: `s${row.id}`, side: { user: "user", event: "event" }[row.kind] ?? "agent", kind: row.kind, at: row.at, ...(row.kind === "plan" ? JSON.parse(row.text) : { text: row.text }) })),
+			...says.map((row) => ({ id: `s${row.id}`, side: { user: "user", event: "event" }[row.kind] ?? "agent", kind: row.kind, ...(row.kind === "plan" ? planSaid(row.text) : { text: row.text }), at: row.at })),
 			...decisions.map((row) => ({ id: `d${row.id}`, side: JSON.parse(row.source).type ? "bot" : "agent", kind: "ask", at: row.created_at, decision: this.decisionView(row) })),
 			...this.db.all("SELECT * FROM reports WHERE task_id=? AND kind='report' ORDER BY id", task.id).flatMap((row) => {
 				const { status, headline, summary: words, points = [], verification = "", deviations = "" } = JSON.parse(row.payload);
@@ -1429,7 +1432,7 @@ const PHONE = {
 		const decisions = this.db.all("SELECT * FROM decisions WHERE status='pending' UNION SELECT * FROM (SELECT * FROM decisions ORDER BY id DESC LIMIT ?) ORDER BY id", RECENT.decisions).map((row) => this.decisionView(row));
 		const cards = this.cards(), waiting = this.waiting(cards, decisions), { busy, last } = this.bot.state(), sum = summary(tasks.filter((task) => task.view.live).map((task) => task.view));
 		return {
-			protocol: PROTOCOL, version: VERSION, now: Date.now(), ready: true, tasks, decisions, cards, waiting, line: sum.line, mood: busy ? "think" : waiting.length ? "ask" : sum.mood, busy, answering: this.answering(), last: last ?? null,
+			protocol: PROTOCOL, version: VERSION, now: Date.now(), ready: true, tasks, decisions, cards, waiting, line: sum.line, mood: busy || this.db.get("SELECT 1 FROM messages WHERE kind='said' AND state='pending'") ? "think" : waiting.length ? "ask" : sum.mood, busy, answering: this.answering(), last: last ?? null,
 			schedules: this.db.all("SELECT * FROM schedules ORDER BY id").map((row) => this.scheduleView(row)), projects: this.db.all("SELECT * FROM projects ORDER BY name").map((row) => this.projectView(row)),
 			herdrSession: this.herdr.session, seq: this.lastSeq(), chat: this.chatRevision,
 		};

@@ -13,7 +13,7 @@ test("the page of a task shows what the bot told its agent and what came back", 
 	assert.deepEqual((await talk()).filter((item) => item.kind === "agent").map((item) => item.text), ["好了。"], "tool lines stored by an earlier version are gone");
 	assert.match((await talk()).find((item) => item.kind === "dispatch").full, /task_report/, "the text as it was sent");
 	for (const at of [0, 0, 1]) await service.fromAgent(partner(), "plan", { steps: ["找页面", "改颜色"], at });
-	assert.deepEqual((await talk()).filter((item) => item.kind === "plan").map(({ steps, at }) => [steps.length, at]), [[2, 0], [2, 1]], "the same step twice is one line");
+	assert.deepEqual((await talk()).filter((item) => item.kind === "plan").map(({ steps, step }) => [steps.length, step]), [[2, 0], [2, 1]], "the same step twice is one line");
 	assert.ok(!(await service.phone("chat.list", { task: id })).log.some((item) => item.kind === "plan"), "an older app gets nothing it cannot show");
 	service.accept(partner(), "q", "ask", { question: "默认哪个？", options: [{ label: "甲", detail: "一" }, { label: "乙", detail: "二" }], recommended: "乙", reason: "先定" });
 	service.answer({ id: service.pending(service.task(id), "choice")[0].id, option: "option-1" });
@@ -34,7 +34,7 @@ test("the page of a task shows what the bot told its agent and what came back", 
 
 test("a plan is told once; progress keeps it, and finished steps keep their names", async (t) => {
 	const { service, dispatch } = await world(t), id = await dispatch("修登录"), partner = service.partner(service.task(id));
-	const say = (params) => service.fromAgent(partner, "plan", params), plans = async () => (await service.phone("chat.list", { task: id })).talk.filter((item) => item.kind === "plan").map(({ how, at, note, steps }) => [how, at, note, steps.join()]);
+	const say = (params) => service.fromAgent(partner, "plan", params), plans = async () => (await service.phone("chat.list", { task: id })).talk.filter((item) => item.kind === "plan").map(({ how, step, note, steps }) => [how, step, note, steps.join()]);
 	service.links.set(partner.id, { peer: { notify() {} } });
 	await say({ at: 1, note: "没有计划" });
 	assert.deepEqual(await plans(), [], "progress without a plan says nothing");
@@ -48,4 +48,17 @@ test("a plan is told once; progress keeps it, and finished steps keep their name
 	assert.deepEqual((await plans()).slice(3), [["step", 3, "都对", "找页面,改颜色,截图看"]], "the last step can be over too, and is told once");
 	const view = service.taskView(service.task(id)).view.plan;
 	assert.deepEqual(view.slice(0, 3).map(({ name, state }) => name + ":" + state), ["找页面:done", "改颜色:done", "截图看:now"]);
+});
+
+test("steps stand where they were told, between the other things that were said", async (t) => {
+	const { service, dispatch } = await world(t), id = await dispatch("修登录"), partner = service.partner(service.task(id)), began = Date.now() - 1000;
+	service.links.set(partner.id, { peer: { notify() {} } });
+	await service.fromAgent(partner, "plan", { steps: ["看", "改"], at: 0 });
+	await service.fromAgent(partner, "plan", { at: 1, note: "看完了" });
+	service.log(id, "agent", "快好了");
+	service.db.all("SELECT id FROM says WHERE task_id=? ORDER BY id", id).forEach((row, i) => service.db.update("says", row.id, { at: Date.now() + i }));
+	const { talk } = await service.phone("chat.list", { task: id });
+	assert.ok(talk.every((item) => item.at > began), "every time is a time");
+	assert.deepEqual(talk.filter((item) => ["user", "plan", "agent"].includes(item.kind)).map((item) => item.kind), ["user", "plan", "plan", "agent"]);
+	assert.ok(talk.findIndex((item) => item.kind === "dispatch") < talk.findIndex((item) => item.kind === "plan"));
 });
