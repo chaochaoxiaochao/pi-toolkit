@@ -18,6 +18,9 @@ export function modelTrouble(message) {
 /** The tool an agent asks the user with. What it says decides what reaches the user: see tests/judgment.mjs. */
 export const ASK = "直接问用户，手机上会弹出卡片打断他。只问做错了很难改回来、并且 AGENTS.md 和代码里都没有答案的事：已经有人在用的东西要换表现、对外接口、数据怎么存、花钱。画风、文案、布局、命名、用什么写、要不要顺手多做，都不要问：选最贴近他原话、最省事的，他没提的不加。调用后这一轮结束，答案会作为新消息送来。";
 
+/** Tool lines that an earlier version stored as the agent's words. Everything else is left as it was said. */
+export const withoutTools = (words) => !/^\[(File|MCP Tool) /m.test(words) ? words : words.split("\n\n\n").filter((part) => !/^\s*\[/.test(part)).join("\n\n").trim();
+
 /** Told once to an agent that stops without a report or a question. */
 export const REMINDER = "你还没有汇报。做完了就用 task_report 汇报；没做完就继续做；拿不准就用 task_ask 提问。";
 
@@ -36,7 +39,7 @@ export function dispatchText(task, { before, resumed, preferences = [], memory =
 		block("\n用户的习惯：", bullets(preferences)),
 		block(`\n项目 ${task.project} 记住的事：`, bullets(memory)),
 		"",
-		"步骤多的事，先用 task_plan 报一下分几步。",
+		"先用 task_plan 报一次分几步，再动手；之后每做完一步报一句进度。用户在手机上靠它看进度。",
 		"好改的自己定，没提到的不加；难改回的用 task_ask 问。",
 		task.review && "提交后用 herdr_subagents 叫 reviewer 审一遍，把上面的要求给它，审完再汇报。",
 		"做完用 task_report 汇报。",
@@ -90,7 +93,8 @@ export const stuckWake = (task, why, last) => lines(
 
 export const nagWake = (wake) => lines("还没处理完，这件事要你调用工具才算数。", "", wake);
 export const wish = (words) => `用户又说：${words}\n\n先用一句话回他，再按这个做。做完用 task_report 汇报。`;
-export const retracted = (words) => `用户撤回了这句，它说的不是这件事，不要照它做：${words}\n已经照它改了的，改回来。然后接着做，做完用 task_report 汇报。`;
+export const RETRACTED = "用户撤回了这句，";
+export const retracted = (words) => `${RETRACTED}它说的不是这件事，不要照它做：${words}\n已经照它改了的，改回来。然后接着做，做完用 task_report 汇报。`;
 export const decidedText = (question, answer) => `用户决定了：${answer}\n\n问题是：${question}\n按这个继续，做完用 task_report 汇报。`;
 export const changedText = (question, answer) => `用户改主意了，现在选：${answer}\n\n问题是：${question}\n之前按旧答案做的要改过来，做完用 task_report 汇报。`;
 export const returned = (reason) => `退回：${reason}\n\n改完后重新用 task_report 汇报。`;

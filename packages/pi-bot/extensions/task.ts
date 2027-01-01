@@ -38,12 +38,13 @@ const AskParameters = Type.Object({
 	recommended: Type.String({ description: "你建议的那个 label" }),
 });
 const PlanParameters = Type.Object({
-	steps: Type.Array(Type.String({ minLength: 1, maxLength: 12 }), { minItems: 1, maxItems: 6, description: "每步两到四个字，例如 找页面、改颜色、测试" }),
-	at: Type.Integer({ minimum: 0, description: "现在做到第几步，从 0 开始" }),
+	steps: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 12 }), { minItems: 1, maxItems: 6, description: "只在开始时给，每步两到四个字，例如 找页面、改颜色、测试。之后不用再给；后面的步骤真的要变才给完整的新列表" })),
+	at: Type.Integer({ minimum: 0, description: "现在做到第几步，从 0 开始；全做完了就等于步数" }),
+	note: Type.Optional(Type.String({ maxLength: 80, description: "刚做完的那一步做成了什么，一句话" })),
 });
 
 const REPORT = "交活：汇报这次做的结果。只有调用它才算完成，调用后这一轮就结束。自己建的临时文件不用清理：删除目录要等用户点头，会一直停在那里。";
-const PLAN = "告诉用户分几步做、做到哪一步。一两步就能做完的事不用。开始时报一次，每换一步再报一次。";
+const PLAN = "告诉用户分几步做、做到哪一步。要做东西或改东西就先报，再动手；只回答问题或只交付现成文件时不用。开始时给 steps；之后每做完一步只给 at 和 note，不要重写 steps。";
 const OWN_TOOLS = /\bpi-bot\s+(merge|project|install|uninstall)\b|\b(bot|agents)\.sock\b|\bherdr\b.*\b(agent|pane)\s+(prompt|send-keys|send-text|run)\b/;
 
 export default function (pi: ExtensionAPI) {

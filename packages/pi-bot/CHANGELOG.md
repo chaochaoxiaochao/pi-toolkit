@@ -11,7 +11,8 @@
 - Go on with a finished or stopped task: it keeps its goal, your decisions, the result and its session.
 - Keep words that the model failed on visible, and answer them on request, whatever was said since.
 - Ask for a push on a card of its own after a merge, and hold everything `gh` does that is not known to only read, however its flags are written.
-- Tell an agent in three lines how to work, and ask for steps only when a task has many.
+- Tell an agent in three lines how to work, and ask for its steps before it starts. Steps are told once; after that the agent only says how far it is, and finished steps keep their names.
+- See on a task's page what the bot told its agent and what the agent answered: steps, questions and full reports, also those sent back.
 - Look at what the agent of a finished task said and did, without opening its terminal again.
 - Keep the tool lines of models with tools of their own, such as AGY, out of the chat.
 - Put all tasks of a project into one Herdr workspace, one tab each, also when two start at once.

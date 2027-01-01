@@ -11,7 +11,7 @@
 | `bot.main` | | `{ready, protocol, herdrSession}` |
 | `bot.overview` | | 各页面要的数据：`{protocol, version, now, tasks, decisions, cards, waiting, line, mood, busy, answering, last, schedules, projects, herdrSession, seq, chat}` |
 | `chat.list` | | 主对话：`{messages, routes, busy}` |
-| `chat.list` | `{task}` | 任务页：`{task, log, helpers}`。`task` 是它最新一版的编号 |
+| `chat.list` | `{task}` | 任务页：`{task, versions, log, talk, helpers}`。`task` 是它最新一版的编号，`talk` 见下 |
 | `chat.send` | `{text, key, project?}` | 对 bot 说话。文字和唯一一张卡片的唯一一个选项完全相同时，就是选它 |
 | `chat.stop` | | 停止 bot 正在说的回答，不影响任务 |
 | `chat.retry` | `{id}` | 模型报错没处理的那句，再处理一次 |
@@ -39,6 +39,7 @@
 手机不自己推算，只显示服务给的内容：
 
 - `task.view`：`name`、`tone`（颜色）、`live`、`words`（现在怎样）、`plan`（每步的名字和状态：`done`、`now`、`wait` 或空）、`terminal`（终端能不能打开）、`history`（结束了，能看过程）。
+- `talk`：Bot 和这件任务的 Agent 来回说的，按时间排。`side` 是谁说的：`bot`、`user`、`agent`、`event`。`kind`：`dispatch`、`return`、`note`（`full` 是发出去的原文）、`pass`、`user`、`event`、`agent`、`plan`（`steps`、`at`、`note`，`at` 等于步数就是全做完了，`how` 是 `new`、`step` 或 `changed`）、`ask`（`decision`）、`report`（`report`、`checking`，给用户看过的还有 `card`）。答案在提问的卡片上，不另出一条。
 - `task.clock`：`{worked, since}`，毫秒。`since` 有值才在走；等用户时不走。
 - `decisions`：`kind` 是 `choice`、`confirm`、`push` 或 `memory`；`type` 是 `stop`、`which`、`error`、`limit`、`judge`，Agent 自己问的没有 `type`。`closed` 表示没等到回答就不用答了。
 - `cards`：做完的结果。`kind` 是 `merge` 或 `done`，`outcome` 是 `merged`、`again`、`stopped` 或空。

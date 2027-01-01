@@ -623,12 +623,32 @@ export class BotService {
 	taskTalk(id) {
 		const newest = this.newest(this.task(id)), all = this.chain(newest).reverse();
 		const log = all.flatMap((task) => [
-			...this.db.all("SELECT * FROM says WHERE task_id=? ORDER BY id", task.id).map((row) => ({ id: `s${row.id}`, kind: row.kind, text: row.text, at: row.at })),
+			...this.db.all("SELECT * FROM says WHERE task_id=? AND kind<>'plan' ORDER BY id", task.id).map((row) => ({ id: `s${row.id}`, kind: row.kind, text: row.kind === "agent" ? say.withoutTools(row.text) : row.text, at: row.at })).filter((row) => row.text),
 			...this.db.all("SELECT * FROM decisions WHERE task_id=? AND kind IN ('choice','confirm') ORDER BY id", task.id).map((row) => ({ id: `d${row.id}`, kind: "ask", at: row.created_at, decision: this.decisionView(row) })),
 			...this.db.all("SELECT * FROM reports WHERE task_id=? AND shown_at IS NOT NULL ORDER BY id", task.id).map((row) => ({ id: `r${row.id}`, kind: "result", at: row.shown_at, card: this.cardView(row) })),
 		]).sort((a, b) => a.at - b.at);
 		const place = this.place(newest), plan = JSON.parse(newest.plan), found = place && existsSync(place) ? helpers(place, newest.created_at) : [];
-		return { task: newest.id, versions: all.map((task) => task.id), log: log.slice(-200), helpers: found.map((item) => ({ ...item, step: Math.max(0, plan.findLastIndex((step) => step.began && step.began <= item.at)) })) };
+		return { task: newest.id, versions: all.map((task) => task.id), log: log.slice(-200), talk: all.flatMap((task) => this.dialogue(task)).sort((a, b) => a.at - b.at).slice(-200), helpers: found.map((item) => ({ ...item, step: Math.max(0, plan.findLastIndex((step) => step.began && step.began <= item.at)) })) };
+	}
+	/**
+	 * What went back and forth between the bot and the agent of one task, in full. `side` is who spoke: `bot` and `user` told
+	 * the agent something, `agent` answered with its steps, questions and reports.
+	 */
+	dialogue(task) {
+		const decisions = this.db.all("SELECT * FROM decisions WHERE task_id=? AND kind IN ('choice','confirm') ORDER BY id", task.id), sources = decisions.map((row) => JSON.parse(row.source));
+		// An answer stands on the card of its question, and the user's own words are in `says`, also that they were taken back.
+		const told = this.db.all("SELECT * FROM outbox WHERE task_id=? AND words IS NULL AND state<>'dropped' ORDER BY id", task.id).filter((row) => !row.text.startsWith(say.RETRACTED) && !sources.some((source) => source.outbox === row.id || source.result === row.text));
+		const says = this.db.all("SELECT * FROM says WHERE task_id=? ORDER BY id", task.id).map((row) => row.kind === "agent" ? { ...row, text: say.withoutTools(row.text) } : row).filter((row) => row.text), asked = says.find((row) => row.kind === "user")?.at ?? 0;
+		return [
+			...told.map((row) => ({ id: `o${row.id}`, side: "bot", kind: row.text.startsWith(`任务 #${task.id}：`) ? "dispatch" : row.text.startsWith("退回：") ? "return" : "note", text: row.text.startsWith(`任务 #${task.id}：`) ? task.goal : row.text.replace(/^退回：/, "").split("\n\n")[0], full: row.text, at: Math.max(row.created_at, asked + 1) })), // after the words that led to it
+			...says.map((row) => ({ id: `s${row.id}`, side: { user: "user", event: "event" }[row.kind] ?? "agent", kind: row.kind, at: row.at, ...(row.kind === "plan" ? JSON.parse(row.text) : { text: row.text }) })),
+			...decisions.map((row) => ({ id: `d${row.id}`, side: JSON.parse(row.source).type ? "bot" : "agent", kind: "ask", at: row.created_at, decision: this.decisionView(row) })),
+			...this.db.all("SELECT * FROM reports WHERE task_id=? AND kind='report' ORDER BY id", task.id).flatMap((row) => {
+				const { status, headline, summary: words, points = [], verification = "", deviations = "" } = JSON.parse(row.payload);
+				const report = { id: `r${row.id}`, side: "agent", kind: "report", at: row.created_at, report: { status, headline: headline ?? "", summary: words ?? "", points, verification, deviations }, checking: row.state === "waiting", card: row.shown_at ? this.cardView(row) : null };
+				return row.shown_at ? [report, { id: `p${row.id}`, side: "bot", kind: "pass", text: "核对过了，没问题。", at: Math.max(row.shown_at, row.created_at + 1) }] : [report];
+			}),
+		];
 	}
 	async chat({ task: id, limit = 200 }) {
 		if (id) return this.taskTalk(id);
@@ -735,11 +755,18 @@ export class BotService {
 		throw new RpcError(-32601, `没有方法 ${method}`);
 	}
 	/** The steps the agent works by, and the one it is at. Each remembers when it began, so a helper finds its step. */
-	plan(agent, { steps, at = 0 }) {
-		const now = Date.now(), old = JSON.parse(this.task(agent.task_id).plan);
-		const list = steps.slice(0, 6).map((name, index) => ({ name: oneLine(String(name)).slice(0, 12), began: old[index]?.began ?? (index <= at ? now : null) }));
-		this.setTask(agent.task_id, { plan: list, plan_at: Math.max(0, Math.min(at, list.length - 1)) });
+	plan(agent, { steps, at = 0, note = "" }) {
+		const task = this.task(agent.task_id), old = JSON.parse(task.plan), now = Date.now();
+		if (!steps && !old.length) return;
+		// The plan is told once. What is behind the agent keeps its name, whatever it calls it later.
+		const fixed = Math.min(task.plan_at, at), names = steps ? [...old.slice(0, fixed).map((step) => step.name), ...steps.slice(fixed).map((name) => oneLine(String(name)).slice(0, 12))].slice(0, 6) : old.map((step) => step.name);
+		const place = Math.max(0, Math.min(at, names.length - 1)), list = names.map((name, index) => ({ name, began: old[index]?.began ?? (index <= place ? now : null) }));
+		this.setTask(task.id, { plan: list, plan_at: place });
+		const reached = Math.max(0, Math.min(at, names.length)), before = this.db.get("SELECT text FROM says WHERE task_id=? AND kind='plan' ORDER BY id DESC", task.id);
+		const said = { steps: names, at: reached, note: oneLine(String(note)).slice(0, 80), how: !old.length ? "new" : names.join("\n") !== old.map((step) => step.name).join("\n") ? "changed" : "step" };
+		if (said.how !== "step" || said.note || reached !== json(before?.text, {}).at) this.log(task.id, "plan", JSON.stringify(said));
 	}
+
 	/**
 	 * Does what a bot tool asks. A key is done once: after a crash pi-durable may run the call again, and gets the first result.
 	 * The call tells what the bot is at: `said` and `message` are the user's words in this turn, `tasks` the ones it was woken for.
