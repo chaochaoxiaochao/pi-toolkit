@@ -22,7 +22,7 @@ const READ_TOOLS = new Set(["read", "grep", "find", "ls", "bash", "task_report",
 const ReportParameters = Type.Object({
 	status: StringEnum(["done", "partial", "blocked"] as const, { description: "done 完成；partial 部分完成；blocked 做不了" }),
 	headline: Type.String({ minLength: 1, maxLength: 60, description: "一句话的结论，例如“找到了：测试写死了年份”。用户在手机上先看到它" }),
-	summary: Type.String({ minLength: 1, description: "补充说明，一两句。不重复 headline 和 points" }),
+	summary: Type.String({ minLength: 1, description: "补充说明，一两句，可以用 Markdown。不重复 headline 和 points。要画图就写 ```mermaid 代码块（sequenceDiagram、flowchart TD 等），手机上会画成真的图；名字写短，不要用字符拼图" }),
 	points: Type.Optional(Type.Array(Type.String(), { description: "给用户看的改动要点，最多四条，每条十几个字。没有就不填" })),
 	code: Type.Optional(Type.Object({ file: Type.String({ description: "文件:行号" }), text: Type.String({ description: "最多八行。改动用 - 和 + 开头" }) }, { description: "一眼就能看懂结论的那几行代码。没有就不填" })),
 	next: Type.Optional(Type.String({ description: "只查不改时，建议的下一步，写成用户会说的一句话，例如“修一下 CI 的测试”" })),
