@@ -1,3 +1,7 @@
+## 2027-01-01 - v0.23.5
+
+- pi-bot v0.3.0, acp v0.2.1: Pi Bot rebuilt: one agent per task, phone protocol 3, models and context settings on the phone; AGY does read-only tasks
+
 ## 2026-12-31 - v0.23.4
 
 - pi-bot v0.2.0, acp v0.2.0, goal v0.1.17: Pi Bot 0.2 on pi-durable with persona files, swipe-to-delete and openai-cache-12h, ACP startup model fix and supervisor mode, Goal live log widget and background-job check deferral

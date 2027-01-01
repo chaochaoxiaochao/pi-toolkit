@@ -1,5 +1,6 @@
-## Unreleased
+## 2027-01-01 - v0.2.1
 
+- Pi Bot rebuilt: one agent per task, phone protocol 3, models and context settings on the phone; AGY does read-only tasks
 - Let a supervisor such as Pi Bot ask for a read-only session: AGY then starts as an agent whose only native tool is `read_file`, next to the tools the supervisor gives it. A session that could write is never resumed for it.
 
 ## 2026-12-31 - v0.2.0

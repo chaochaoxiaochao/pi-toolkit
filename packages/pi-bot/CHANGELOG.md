@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2027-01-01 - v0.3.0
 
+- Pi Bot rebuilt: one agent per task, phone protocol 3, models and context settings on the phone; AGY does read-only tasks
 - **Breaking:** the phone protocol is 3. Update Heeler for Android together with this version; each side offers the update when the other is newer.
 - Coming from 0.2.0 or earlier: persona files, projects and schedules stay. Tasks and the conversation start empty, and the old files are kept in `backup-0.2/`.
 - Give every task one agent and its own page. What you say there reaches the agent directly, and its questions reach you directly, with the reason and what each choice leads to.
