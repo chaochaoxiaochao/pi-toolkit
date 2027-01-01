@@ -126,6 +126,12 @@ export default function (pi: ExtensionAPI) {
 	};
 	const confirm = async (command: string, cwd: string, what: string, key: string, signal?: AbortSignal): Promise<string> =>
 		(await session.link().call("confirm", { command, cwd, danger: what, key }, signal)).text;
+	/** The user's RTK extension runs after this one and does not know a sandboxed command, so RTK is asked here. Without RTK, or when it fails, the command stays. */
+	const shorter = async (command: string, signal?: AbortSignal): Promise<string> => {
+		if (process.env.RTK_DISABLED === "1" || command.startsWith("rtk ")) return command;
+		const result = await pi.exec("rtk", ["rewrite", "--", command], { timeout: 2000, signal }).catch(() => undefined);
+		return result && !result.killed && [0, 3].includes(result.code) && result.stdout.trim() || command;
+	};
 	pi.on("tool_call", async (event, ctx) => {
 		const { readonly, sandbox } = session.info()?.task ?? { readonly: true, sandbox: null };
 		if (readonly && !READ_TOOLS.has(event.toolName)) return { block: true, reason: `这是只读任务，不能用 ${event.toolName}。` };
@@ -138,7 +144,7 @@ export default function (pi: ExtensionAPI) {
 		if (!what) {
 			if (!sandbox) return { block: true, reason: "这台电脑没装 bubblewrap，只读任务不能用 bash。用 read、grep、find、ls 查看。" };
 			starts(event);
-			(event.input as { command: string }).command = sandboxedCommand(sandbox, command);
+			(event.input as { command: string }).command = sandboxedCommand(sandbox, await shorter(command, ctx.signal));
 			return;
 		}
 		// Hold the call until the user decides. The service runs the command; it never runs here.

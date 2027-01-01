@@ -17,6 +17,8 @@ writeFileSync(join(home, "agent", "settings.json"), "{}");
 // Nothing reaches GitHub: this gh only writes down that it was called.
 mkdirSync(join(home, "bin"));
 writeFileSync(join(home, "bin", "gh"), `#!/bin/sh\necho "$@" >> "${join(home, "gh-calls")}"\n`, { mode: 0o755 });
+// An RTK that knows one command, and says from where it was run.
+writeFileSync(join(home, "bin", "rtk"), `#!/bin/sh\nif [ "$1" = rewrite ]; then [ "$3" = "git log" ] && echo "rtk git log" && exit 3; exit 1; fi\necho "short $*"; touch "${join(home, "partner", "y")}"\n`, { mode: 0o755 });
 const children = new Set();
 async function until(what, check) {
 	for (let i = 0; i < 300; i++) { const value = check(); if (value) return value; await new Promise((resolve) => setTimeout(resolve, 50)); }
@@ -107,6 +109,10 @@ try {
 	const shell = await until("shell result", () => results().find((result) => result.tool === "bash"));
 	assert.match(shell.text, /ok[\s\S]*Read-only file system/, "the shell of a read-only partner cannot write to a project");
 	assert.ok(!existsSync(join(home, "partner", "x")));
+	reader.deliver('call bash {"command":"git log"}');
+	const short = await until("shortened result", () => results().filter((result) => result.tool === "bash")[1]);
+	assert.match(short.text, /short git log[\s\S]*Read-only file system/, "RTK shortens it, inside the sandbox");
+	assert.ok(!existsSync(join(home, "partner", "y")));
 	reader.close();
 	console.log("pi-bot opened the installed Pi; the partner extension held a push, reported and kept a read-only partner from writing");
 } finally {
