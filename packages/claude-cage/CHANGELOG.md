@@ -1,3 +1,7 @@
+## Unreleased
+
+- Support the Bash that comes with macOS in the guest installer.
+
 ## 2026-12-23 - v0.4.5
 
 - fix guest committed state leak on write error and prune redundant logic

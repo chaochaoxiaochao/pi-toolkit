@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Bundle the current shared session runtime, which can tell other extensions whether background jobs are still active.
+
 ## 2026-12-28 - v0.9.0
 
 - Allow remapping or disabling shortcuts in background-tasks.json (#40)

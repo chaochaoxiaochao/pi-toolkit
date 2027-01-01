@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Describe the load check of Pi without a terminal.
+
 ## 2026-12-28 - v0.5.5
 
 - Make review/cleanup skills manual, narrow pi-worktree trigger, and audit over-broad triggers

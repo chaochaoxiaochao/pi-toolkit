@@ -4,7 +4,7 @@ import { retracted } from "../service/texts.mjs";
 import { world } from "./world.mjs";
 
 test("the page of a task shows what the bot told its agent and what came back", async (t) => {
-	const { service, dispatch } = await world(t), id = await dispatch("修登录"), partner = () => service.partner(service.task(id));
+	const { service, dispatch, tool } = await world(t), id = await dispatch("修登录"), partner = () => service.partner(service.task(id));
 	const talk = async () => (await service.phone("chat.list", { task: id })).talk, kinds = async () => (await talk()).map((item) => `${item.side}:${item.kind}`);
 	service.links.set(partner().id, { peer: { notify() {} } });
 	assert.ok((await kinds()).includes("bot:dispatch"));
@@ -30,6 +30,11 @@ test("the page of a task shows what the bot told its agent and what came back", 
 	assert.deepEqual([back.side, back.text], ["bot", "少了一页"]);
 	assert.ok(all.some((item) => item.report?.headline === "第一次" && !item.checking), "a report that was sent back stays to be read");
 	assert.deepEqual([...all].sort((a, b) => a.at - b.at).map((item) => item.id), all.map((item) => item.id));
+	service.db.run("UPDATE outbox SET state='done' WHERE task_id=?", id);
+	report("r2", "第二次");
+	service.db.run("UPDATE reports SET state='waiting' WHERE attempt_id='r2'"); // the service has looked at it, now the bot does
+	await tool("task_judge", { task: id, report: service.waitingReport(service.task(id)).id, verdict: "pass", reason: "两页都改了，测试也过了" });
+	assert.equal((await talk()).find((item) => item.kind === "pass").reason, "两页都改了，测试也过了", "why it passed can be read");
 });
 
 test("a plan is told once; progress keeps it, and finished steps keep their names", async (t) => {

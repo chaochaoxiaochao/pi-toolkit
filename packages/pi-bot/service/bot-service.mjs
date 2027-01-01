@@ -474,12 +474,13 @@ export class BotService {
 		const repos = this.lastReport(task)?.evidence.repos;
 		return repos?.length ? `改动在这些仓库的分支上：\n${repos.map((repo) => `${repo.path}：${repo.branch || repo.to.slice(0, 10)}${repo.pushed ? "，已推送" : "，还没推送"}`).join("\n")}\n目录保留在 ${task.worktree}` : null;
 	}
-	pass(task, report) {
+	/** `reason` is why the bot let it through. Without one the user did. */
+	pass(task, report, reason) {
 		need(!this.unread(task), "用户又补充了要求，它还没看到，先不能通过");
 		const finished = task.readonly || task.dir, where = this.innerWork(task), nothing = where && !JSON.parse(this.task(task.id).diff).files;
 		// Work in repositories inside the project has nothing to merge here. It stays on their branches, and the directory stays too.
 		this.move(task.id, finished || nothing ? "finish" : "pass", { notice: where });
-		this.db.update("reports", report.id, { state: "handled", shown_at: Date.now(), evidence: { ...report.evidence, worked: this.task(task.id).worked } });
+		this.db.update("reports", report.id, { state: "handled", shown_at: Date.now(), evidence: { ...report.evidence, worked: this.task(task.id).worked, ...(reason ? { passed: reason } : {}) } });
 		if (finished || nothing) this.finish(this.task(task.id), "做完了");
 		else this.fillSlots();
 	}
@@ -680,7 +681,7 @@ export class BotService {
 			...this.db.all("SELECT * FROM reports WHERE task_id=? AND kind='report' ORDER BY id", task.id).flatMap((row) => {
 				const { status, headline, summary: words, points = [], verification = "", deviations = "" } = JSON.parse(row.payload);
 				const report = { id: `r${row.id}`, side: "agent", kind: "report", at: row.created_at, report: { status, headline: headline ?? "", summary: words ?? "", points, verification, deviations }, checking: row.state === "waiting", card: row.shown_at ? this.cardView(row) : null };
-				return row.shown_at ? [report, { id: `p${row.id}`, side: "bot", kind: "pass", text: "核对过了，没问题。", at: Math.max(row.shown_at, row.created_at + 1) }] : [report];
+				return row.shown_at ? [report, { id: `p${row.id}`, side: "bot", kind: "pass", text: "核对过了，没问题。", reason: JSON.parse(row.evidence).passed ?? "", at: Math.max(row.shown_at, row.created_at + 1) }] : [report];
 			}),
 		];
 	}
@@ -1752,7 +1753,7 @@ const TOOLS = {
 		need(waiting?.id === Number(reportId), waiting ? `任务 #${id} 等着判断的是编号 ${waiting.id}，不是 ${reportId}` : `任务 #${id} 现在没有等着判断的汇报`);
 		if (verdict === "pass") {
 			need(waiting.payload.status === "done", "没有做完，不能通过。用 return 说明还要做什么");
-			this.pass(task, waiting);
+			this.pass(task, waiting, String(reason ?? "").trim());
 			return `「${task.title}」通过了，结果卡片已经给用户，不用再说。`;
 		}
 		this.giveBack(task, text(reason, "reason"));

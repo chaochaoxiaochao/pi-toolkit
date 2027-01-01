@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Keep why the bot let a report pass, for the page of the task.
+
 ## 2027-01-01 - v0.3.0
 
 - Pi Bot rebuilt: one agent per task, phone protocol 3, models and context settings on the phone; AGY does read-only tasks

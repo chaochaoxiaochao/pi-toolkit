@@ -1,3 +1,7 @@
+## Unreleased
+
+- Run the load check of Pi without a terminal.
+
 ## 2026-12-23 - v0.2.2
 
 - fix edge-case bugs and prune redundant logic

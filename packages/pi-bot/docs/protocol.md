@@ -41,7 +41,7 @@
 手机不自己推算，只显示服务给的内容：
 
 - `task.view`：`name`、`tone`（颜色）、`live`、`words`（现在怎样）、`plan`（每步的名字和状态：`done`、`now`、`wait` 或空）、`terminal`（开始过，能打开终端）。任务还有 `model`、`modelName`、`thinking`，等着换的在 `nextModel`；Bot 自己的在 `bot.overview` 的 `model`。
-- `talk`：Bot 和这件任务的 Agent 来回说的，按时间排。`side` 是谁说的：`bot`、`user`、`agent`、`event`。`kind`：`dispatch`、`return`、`note`（`full` 是发出去的原文）、`pass`、`user`、`event`、`agent`、`plan`（`steps`、`step`、`note`，`step` 等于步数就是全做完了，`how` 是 `new`、`step` 或 `changed`）、`ask`（`decision`）、`report`（`report`、`checking`，给用户看过的还有 `card`）。答案在提问的卡片上，不另出一条。
+- `talk`：Bot 和这件任务的 Agent 来回说的，按时间排。`side` 是谁说的：`bot`、`user`、`agent`、`event`。`kind`：`dispatch`、`return`、`note`（`full` 是发出去的原文）、`pass`（`reason` 是 Bot 核对后写的理由，可能为空）、`user`、`event`、`agent`、`plan`（`steps`、`step`、`note`，`step` 等于步数就是全做完了，`how` 是 `new`、`step` 或 `changed`）、`ask`（`decision`）、`report`（`report`、`checking`，给用户看过的还有 `card`）。答案在提问的卡片上，不另出一条。
 - `task.clock`：`{worked, since}`，毫秒。`since` 有值才在走；等用户时不走。
 - `decisions`：`kind` 是 `choice`、`confirm`、`push` 或 `memory`；`type` 是 `stop`、`which`、`error`、`limit`、`judge`，Agent 自己问的没有 `type`。`closed` 表示没等到回答就不用答了。
 - `cards`：做完的结果。`kind` 是 `merge` 或 `done`，`outcome` 是 `merged`、`again`、`stopped` 或空。

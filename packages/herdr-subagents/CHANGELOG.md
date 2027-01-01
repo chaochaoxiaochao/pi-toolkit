@@ -1,3 +1,7 @@
+## Unreleased
+
+- Bundle the current shared session runtime, which can tell other extensions whether background jobs are still active.
+
 ## 2026-12-31 - v0.14.12
 
 - expand personal-setup examples with sanitized ~/.pi reference configs
