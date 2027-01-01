@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2027-01-01 - v0.9.1
 
+- Release what changed since each package's last version; see the entries below
 - Bundle the current shared session runtime, which can tell other extensions whether background jobs are still active.
 
 ## 2026-12-28 - v0.9.0

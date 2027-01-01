@@ -1,3 +1,7 @@
+## 2027-01-01 - v0.23.6
+
+- pi-bot v0.3.1, openai-account-pool v0.1.13, claude-cage v0.4.6, background-tasks v0.9.1, herdr-subagents v0.14.13, codex-edit v0.2.5, cache-export v0.1.6, scheduler v0.2.3, worktree v0.5.6: Release what changed since each package's last version; see the entries below
+
 ## 2027-01-01 - v0.23.5
 
 - pi-bot v0.3.0, acp v0.2.1: Pi Bot rebuilt: one agent per task, phone protocol 3, models and context settings on the phone; AGY does read-only tasks

@@ -1,5 +1,6 @@
-## Unreleased
+## 2027-01-01 - v0.4.6
 
+- Release what changed since each package's last version; see the entries below
 - Support the Bash that comes with macOS in the guest installer.
 
 ## 2026-12-23 - v0.4.5

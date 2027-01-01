@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2027-01-01 - v0.3.1
 
+- Release what changed since each package's last version; see the entries below
 - Keep why the bot let a report pass, for the page of the task.
 
 ## 2027-01-01 - v0.3.0

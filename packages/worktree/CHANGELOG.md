@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2027-01-01 - v0.5.6
 
+- Release what changed since each package's last version; see the entries below
 - Describe the load check of Pi without a terminal.
 
 ## 2026-12-28 - v0.5.5
