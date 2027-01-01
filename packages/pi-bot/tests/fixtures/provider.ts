@@ -12,6 +12,8 @@ export default function (pi: any) {
 				const textOf = (m: any) => typeof m.content === "string" ? m.content : m.content.map((part: any) => part.text ?? "").join("");
 				const call = last.role === "user" && /^call (\w+) (.*)$/s.exec(textOf(last));
 				const content = call ? [{ type: "toolCall", id: `call-${Date.now()}`, name: call[1], arguments: JSON.parse(call[2]) }]
+					// As pi-acp leaves them: a line for each tool that the model ran by itself.
+					: last.role === "user" && textOf(last).startsWith("own tools") ? [{ type: "text", text: "\n[File ../secret.json]\n", acp: { id: "1", title: "File" } }, { type: "text", text: "画好了。" }, { type: "text", text: "\n[ls -la]\n", acp: { id: "2", title: "ls" } }]
 					: [{ type: "text", text: "echo" }];
 				const message: any = { role: "assistant", api: model.api, provider: model.provider, model: model.id, timestamp: Date.now(), content, stopReason: call ? "toolUse" : "stop",
 					usage: { input: 1000, output: 10, cacheRead: 0, cacheWrite: 0, totalTokens: 1010, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } };

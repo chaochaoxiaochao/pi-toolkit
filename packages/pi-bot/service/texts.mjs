@@ -16,7 +16,7 @@ export function modelTrouble(message) {
 }
 
 /** The tool an agent asks the user with. What it says decides what reaches the user: see tests/judgment.mjs. */
-export const ASK = "直接问用户，手机上会弹出卡片打断他。只问做错了很难改回来的事，并且 AGENTS.md 和代码里都没有答案。画风、文案、布局、命名、用什么写、要不要顺手多做，都不要问：选最贴近他原话、最省事的，他没提的不加。调用后这一轮结束，答案会作为新消息送来。";
+export const ASK = "直接问用户，手机上会弹出卡片打断他。只问做错了很难改回来、并且 AGENTS.md 和代码里都没有答案的事：已经有人在用的东西要换表现、对外接口、数据怎么存、花钱。画风、文案、布局、命名、用什么写、要不要顺手多做，都不要问：选最贴近他原话、最省事的，他没提的不加。调用后这一轮结束，答案会作为新消息送来。";
 
 /** Told once to an agent that stops without a report or a question. */
 export const REMINDER = "你还没有汇报。做完了就用 task_report 汇报；没做完就继续做；拿不准就用 task_ask 提问。";
@@ -36,10 +36,8 @@ export function dispatchText(task, { before, resumed, preferences = [], memory =
 		block("\n用户的习惯：", bullets(preferences)),
 		block(`\n项目 ${task.project} 记住的事：`, bullets(memory)),
 		"",
-		"开始前用 task_plan 写下三到五步，每步两到四个字；做到下一步时再报一次。",
-		"拿不准时只看一条：做错了好不好改。",
-		"- 好改的自己定，不要问：画风、文案、布局、命名、用什么写、怎么实现。选最贴近原话的，没提到的功能和改动不加，也不用问要不要加。",
-		"- 不好改的用 task_ask 问用户：已经有人在用的东西要换表现、对外接口、数据怎么存、花钱。",
+		"步骤多的事，先用 task_plan 报一下分几步。",
+		"好改的自己定，没提到的不加；难改回的用 task_ask 问。",
 		task.review && "提交后用 herdr_subagents 叫 reviewer 审一遍，把上面的要求给它，审完再汇报。",
 		"做完用 task_report 汇报。",
 	);

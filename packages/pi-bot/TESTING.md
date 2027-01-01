@@ -26,7 +26,7 @@ node scripts/pack-package.mjs ./packages/pi-bot --dry-run
 
 ## Changes to what the bot is told
 
-`npm --prefix packages/pi-bot run test:judgment` puts the real model from `~/.pi/agent/pi-bot.json` (or `PI_BOT_TEST_MODEL`) in the place of an agent, in nine situations, twice each, and uses quota. What is easy to change later it must settle itself; what is hard to undo must reach the user. Nobody stands in between any more, so run it after any change to `dispatchText` or `ASK` in `service/texts.mjs`.
+`npm --prefix packages/pi-bot run test:judgment` gives nine tasks, twice each, to real Pi sessions with the partner extension, in temporary directories. It uses your default Pi model, or `PI_BOT_TEST_MODEL`, and quota; `PI_BOT_RUNS` sets the rounds. What is easy to change later an agent must settle itself and finish; what is hard to undo must reach the user. Nobody stands in between, so run it after any change to `dispatchText` or `ASK` in `service/texts.mjs` or to the tools in `extensions/task.ts`, with each model you use for agents.
 
 After a change to `prompts/bot.md`, `service/tools.mjs` or `service/names.mjs`, run the ten mixed runs below.
 
@@ -48,7 +48,7 @@ The scripted models are in `tests/e2e/provider.ts`. A story in `E2E_STORY` gives
 
 ## Known edges
 
-- `test:judgment` can still fail now and then on 修分页. The model decides rightly (“不改，只修分页”) but may say so without calling a tool. Like a real session, the test reminds it once with `REMINDER`; silence after that is a failure. With `openai-codex/gpt-6.3-astra` on 2027-01-01 that case alone failed 2 of 60 times, before the reminder 8 of 60, and five full runs passed. In the FAIL lines “没有动手” is this; “问用户” or “自己定” in the wrong place is a wrong judgement.
+- Judge prompts only in a real session. An earlier `test:judgment` called the model without tools to read files, and it then failed for asking for the code, not for its judgement.
 - `herdr agent start` returns only when Pi is idle. A partner starts working at once, so the service treats it as started when it connects.
 
 Regenerate the media with `node scripts/capture-package-media.mjs pi-bot`. It records the real service, Herdr session, partner and reviewer; only the model is scripted.

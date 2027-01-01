@@ -43,7 +43,7 @@ const PlanParameters = Type.Object({
 });
 
 const REPORT = "交活：汇报这次做的结果。只有调用它才算完成，调用后这一轮就结束。自己建的临时文件不用清理：删除目录要等用户点头，会一直停在那里。";
-const PLAN = "告诉用户分几步做、做到哪一步。开始时报一次，每换一步再报一次。";
+const PLAN = "告诉用户分几步做、做到哪一步。一两步就能做完的事不用。开始时报一次，每换一步再报一次。";
 const OWN_TOOLS = /\bpi-bot\s+(merge|project|install|uninstall)\b|\b(bot|agents)\.sock\b|\bherdr\b.*\b(agent|pane)\s+(prompt|send-keys|send-text|run)\b/;
 
 export default function (pi: ExtensionAPI) {

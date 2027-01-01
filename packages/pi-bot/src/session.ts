@@ -22,6 +22,8 @@ interface Options {
 	waiting?(): boolean;
 }
 
+/** What the model said. A model with tools of its own (pi-acp) also leaves a line of text per tool it ran, marked `acp`. */
+const wordsOf = (message: any) => message.content.filter((part: any) => part.type === "text" && !part.acp).map((part: any) => part.text).join("\n").trim();
 const nameOf = (model: { provider: string; id: string } | undefined) => model && `${model.provider}/${model.id}`;
 
 /**
@@ -115,8 +117,8 @@ export function connectSession(pi: ExtensionAPI, options: Options = {}): BotSess
 		const message = event.message as any;
 		if (message.role === "assistant") {
 			lastError = message.stopReason === "error" ? message.errorMessage || "模型报错" : undefined;
-			lastText = message.content.filter((part: any) => part.type === "text").map((part: any) => part.text).join("\n") || lastText;
-			const said = message.content.filter((part: any) => part.type === "text").map((part: any) => part.text).join("\n").trim();
+			const said = wordsOf(message);
+			lastText = said || lastText;
 			if (said && replyTo !== undefined && !lastError) { options.onReply?.(said, String(replyTo)); replyTo = undefined; }
 		}
 		if (message.role === "custom" && message.customType === MESSAGE_TYPE && unconfirmed.delete(message.details?.id)) link?.tell("delivered", { id: message.details.id });

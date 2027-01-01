@@ -74,6 +74,9 @@ try {
 	const plan = await until("plan", () => partner.calls.find(([method]) => method === "plan"));
 	assert.deepEqual(plan[1], { steps: ["看", "改"], at: 1 });
 	await until("its words", () => partner.calls.some(([method, params]) => method === "said" && params.text === "echo"));
+	partner.deliver("own tools");
+	const own = await until("its words without its tools", () => partner.calls.findLast(([method, params]) => method === "said" && params.text !== "echo"));
+	assert.equal(own[1].text, "画好了。");
 	partner.close();
 	// The user's default model is listed late, and another provider is there from the start: Pi starts with the wrong one.
 	writeFileSync(join(home, "agent", "settings.json"), JSON.stringify({ defaultProvider: "late", defaultModel: "echo" }));
