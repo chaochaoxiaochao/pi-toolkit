@@ -10,6 +10,7 @@ import { publishReport, readReport, registerAgentReport, type ReportAttempt } fr
 import { bindSessionJobRuntime, cacheRefreshFromPi } from "@maxiaochao/pi-toolkit-core/session-jobs";
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
+import { badDiagram } from "../service/diagrams.mjs";
 import { danger, leavesTaskBranch } from "../service/guard.mjs";
 import { sandboxedCommand } from "../service/sandbox.mjs";
 import { ASK, REMINDER, doing } from "../service/texts.mjs";
@@ -76,7 +77,12 @@ export default function (pi: ExtensionAPI) {
 		session.link().tell("report");
 	};
 
-	const report = (params: Static<typeof ReportParameters>) => { publish("task_report", "report", params); return "已汇报，等结果。"; };
+	const report = (params: Static<typeof ReportParameters>) => {
+		const wrong = badDiagram(params.summary);
+		if (wrong) throw new Error(wrong);
+		publish("task_report", "report", params);
+		return "已汇报，等结果。";
+	};
 	const ask = (params: Static<typeof AskParameters>) => { publish("task_ask", "ask", params); return "已提问，等回答。回答会作为新消息送来，这一轮到此为止。"; };
 
 	const plan = (params: Static<typeof PlanParameters>) => { session.link().tell("plan", params); return "好。"; };

@@ -85,7 +85,7 @@ test("words that got no answer stay marked until they get one, whatever is said 
 	assert.equal(w.requests.length, count);
 });
 test("the conversation tells how full it is and can be summed up; people still read everything", async (t) => {
-	const w = await ready(t, plain);
+	const w = await ready(t, (request) => request.last.startsWith("<conversation>") ? fauxAssistantMessage("<summary>six long messages</summary>") : plain(request));
 	for (let i = 1; i < 7; i++) await w.bot.answered(await w.bot.say(w.bot.main, { id: i, kind: "said", text: `${i} ${"long ".repeat(1800)}` }));
 	const before = await w.bot.usage();
 	assert.ok(before.percent > 40 && before.percent <= 100, `${before.percent}%`);
@@ -96,6 +96,50 @@ test("the conversation tells how full it is and can be summed up; people still r
 	assert.ok(after.summary.length > 0 && !/<\/?summary>/.test(after.summary));
 	assert.equal(read.filter(({ role }) => role === "user").length, 6);
 	assert.equal(read.filter(({ role }) => role === "event").length, 1);
+});
+test("its size is what the provider counted, and its parts add up to it", async (t) => {
+	const w = await ready(t, ({ last }) => ({ ...fauxAssistantMessage(`re: ${last}`) }));
+	assert.ok((await w.bot.usage()).tokens > 500, "the rules are read from the first message on");
+	await w.bot.answered(await w.bot.say(w.bot.main, { id: 1, kind: "said", text: "hi\n——\n- #1 A task", words: "hi" }));
+	const { entries, contributions } = await w.bot.main.context((await import("@earendil-works/chord/context")).BACKGROUND_CONTEXT), counted = contributions[entries.length - 1].at(-1).usage.totalTokens, one = await w.bot.usage();
+	assert.equal(one.tokens, counted);
+	assert.equal(one.percent, Math.round(counted / one.limit * 100));
+	assert.ok(Math.abs(Object.values(one.parts).reduce((a, b) => a + b) - one.tokens) <= 2, JSON.stringify(one.parts));
+	await w.bot.say(w.bot.main, { id: 2, kind: "note", text: "字".repeat(300) });
+	const two = await w.bot.usage();
+	assert.equal(two.tokens, counted + 300, "what came after it is estimated");
+	assert.ok(two.parts.tasks > one.parts.tasks + 100, JSON.stringify(two.parts));
+	assert.ok(two.at > 0);
+});
+test("the user sets when it is summed up; it counts at once", async (t) => {
+	const w = await ready(t, (request) => request.last.startsWith("<conversation>") ? fauxAssistantMessage("<summary>short</summary>") : plain(request)), said = (i) => w.bot.say(w.bot.main, { id: i, kind: "said", text: `${i} ${"long ".repeat(1800)}` }).then((x) => w.bot.answered(x));
+	const summed = async () => (await w.bot.usage()).summary !== null;
+	assert.deepEqual([(await w.bot.usage()).auto, (await w.bot.usage()).rest], [30_000, { tokens: 20_000, minutes: 60 }]);
+	w.bot.setLimits({ auto: 100_000 });
+	for (let i = 1; i < 11; i++) await said(i);
+	const before = await w.bot.usage();
+	assert.ok(before.tokens > 42_000 && before.limit === 110_000 && !await summed(), JSON.stringify(before));
+	w.bot.setLimits({ auto: 20_000, minutes: 0 });
+	assert.deepEqual([(await w.bot.usage()).limit, (await w.bot.usage()).rest], [30_000, { tokens: 15_000, minutes: 0 }]);
+	await said(11);
+	assert.ok(await summed(), "without starting again");
+	for (const bad of [{ auto: 19_999 }, { auto: 190_000 }, { auto: 30_000.5 }, { rest: 1 }, { minutes: -1 }, { minutes: "60" }]) assert.throws(() => w.bot.setLimits(bad), /范围/, JSON.stringify(bad));
+	assert.equal(w.bot.limits.auto, 20_000);
+});
+test("a new conversation leaves the old one to people, and the model starts afresh", async (t) => {
+	const w = await ready(t, plain);
+	assert.equal(await w.bot.startOver(), false, "nothing to leave behind");
+	await w.bot.answered(await w.bot.say(w.bot.main, { id: 1, kind: "said", text: "secret plan" }));
+	assert.ok((await w.bot.usage()).parts.chat > 0);
+	assert.equal(await w.bot.startOver(), true);
+	assert.equal(await w.bot.startOver(), false, "twice is once");
+	await w.reopen();
+	const after = await w.bot.usage();
+	assert.deepEqual([after.parts, after.summary], [{ rules: after.tokens, summary: 0, chat: 0, tasks: 0 }, null], "only what every conversation begins with");
+	await w.bot.answered(await w.bot.say(w.bot.main, { id: 2, kind: "said", text: "next" }));
+	assert.doesNotMatch(w.requests.at(-1).text, /secret plan/);
+	assert.match(w.requests.at(-1).text, /FILE-USER\.md/, "rules and habits are still there");
+	assert.deepEqual((await w.bot.messages(w.bot.main.id, 50)).map(({ role, text }) => role === "event" ? role : text), ["secret plan", "re: secret plan", "event", "next", "re: next"]);
 });
 test("bot rewrites openai gpt-6 30m cache ttl to 12h when PI_CACHE_RETENTION=long", async (t) => {
 	const model = { provider: "openai", api: "openai-responses", id: "gpt-6.3" };

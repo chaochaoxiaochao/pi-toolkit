@@ -7,8 +7,19 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { modelTrouble } from "./texts.mjs";
 import { BOT_TOOLS } from "./tools.mjs";
 
-/** What matters is in the ledger, and a small context is cheap to read again: compact long before the model's limit. */
-const COMPACT_TOKENS = 40_000;
+/**
+ * When the conversation is summed up; the user can change it. What matters is in the ledger, and a small context is cheap to
+ * read again: at `auto` tokens, long before the model's limit, or from `rest` tokens on once nobody spoke for `minutes` (0: never).
+ */
+export const LIMITS = { auto: 30_000, rest: 20_000, minutes: 60 };
+/** The least that leaves something to sum up besides the rules and the latest words, which stay as they are. */
+const LEAST = { auto: 20_000, rest: 15_000 };
+/** It begins this much earlier than it has to, in the background, so that nobody waits for it. */
+const BACKGROUND_TOKENS = 10_000;
+/** Room for the answer. */
+const RESERVE_TOKENS = 16_384;
+/** A rough count: a Chinese character is about a token, of other text four characters are. */
+const tokensOf = (text) => { const wide = (text.match(/[\u2e80-\uffef]/g) ?? []).length; return wide + (text.length - wide) / 4; };
 const RULES = readFileSync(new URL("../prompts/bot.md", import.meta.url), "utf8");
 const wrote = (message) => (typeof message.content === "string" ? message.content : message.content.filter((part) => part.type === "text").map((part) => part.text).join("\n")).trim();
 const reference = (name) => ({ provider: name.slice(0, name.indexOf("/")), modelId: name.slice(name.indexOf("/") + 1) });
@@ -17,9 +28,9 @@ export class Bot {
 	/**
 	 * `host` is the service: `tool(call)` does what a tool asks, `changed()` says that a phone has something new to read.
 	 */
-	static async open({ file, config, pi, persona, host, storage }) {
+	static async open({ file, config, pi, persona, host, storage, limits = {} }) {
 		const bot = new Bot();
-		Object.assign(bot, { host, config, states: new Map(), saying: new Map() });
+		Object.assign(bot, { host, config, persona, models: pi.models, toolText: JSON.stringify([...BOT_TOOLS, ...pi.readOnlyTools].map(({ name, description, parameters }) => ({ name, description, parameters }))), states: new Map(), saying: new Map() });
 		const run = (tool) => defineTool({
 			name: tool.name, description: tool.description, parameters: tool.parameters,
 			// The service remembers the result under this key, so a call that a crash cut off is never done twice.
@@ -41,15 +52,18 @@ export class Bot {
 			hooks: [hook(GenerationTask, { beforeProviderRequest: ({ model, payload }) => openaiCache12h(model, payload) })],
 		}));
 		const model = reference(config.model), size = pi.models.getModel(model.provider, model.modelId)?.contextWindow ?? 0;
+		bot.size = size;
+		bot.limits = { ...LIMITS, ...limits };
 		bot.harness = await Harness.open(storage ?? await openNodeSqliteStorage(file), {
 			models: pi.models, registry,
-			settings: {
+			// Read at each use, so a change counts at once.
+			settings: () => ({
 				// One failed answer must not hold back what waits behind it.
 				afterFailedRun: "continue",
-				compaction: { keepRecentTokens: 8000, backgroundTokens: 10_000, ...(size > 2 * COMPACT_TOKENS ? { reserveTokens: size - COMPACT_TOKENS } : {}) },
+				compaction: { keepRecentTokens: 8000, backgroundTokens: BACKGROUND_TOKENS, reserveTokens: bot.size ? bot.size - bot.auto - BACKGROUND_TOKENS : RESERVE_TOKENS },
 				// Nobody watches an answer grow, so it is stored less often.
 				progress: { partialIntervalMs: 2000 },
-			},
+			}),
 			onReport: (report) => console.error(`bot 对话 ${report.kind}：${report.error?.stack ?? report.error}`),
 		}, context);
 		if (file) chmodSync(file, 0o600);
@@ -59,6 +73,24 @@ export class Bot {
 		await bot.follow(bot.main);
 		bot.harness.resume();
 		return bot;
+	}
+	/** The most `auto` can be with this model. */
+	get most() { return this.size ? Math.max(1, this.size - RESERVE_TOKENS - BACKGROUND_TOKENS) : 200_000; }
+	get auto() { return Math.min(this.limits.auto, this.most); }
+	/** Below `auto`, or it would never come to it. */
+	get rest() { return { tokens: Math.min(this.limits.rest, this.auto - 5000), minutes: this.limits.minutes }; }
+	/** Checks and takes new limits. Returns all of them. */
+	setLimits({ auto = this.limits.auto, rest = this.limits.rest, minutes = this.limits.minutes }) {
+		const whole = (value, from, to) => Number.isInteger(value) && value >= from && value <= to;
+		if (!whole(auto, LEAST.auto, Math.max(LEAST.auto, this.most)) || !whole(rest, LEAST.rest, 1_000_000) || !whole(minutes, 0, 24 * 60)) throw new RangeError("这个数不在能选的范围里");
+		return this.limits = { auto, rest, minutes };
+	}
+	/** Another model from the next answer on. The conversation stays; the new model reads it again. */
+	async setModel({ model: name, thinking }) {
+		const model = reference(name);
+		this.agent = { model, thinkingLevel: thinking };
+		this.size = this.models.getModel(model.provider, model.modelId)?.contextWindow ?? 0;
+		await this.main.configure(this.agent, context);
 	}
 	/** Settles when the storage failed; the service has to start again then. */
 	get failed() { return this.harness.closed.then((end) => end.kind === "failed" ? end.error : new Promise(() => {})); }
@@ -139,6 +171,7 @@ export class Bot {
 			for (const entry of page.items) {
 				if (entry.kind === "bot.mark") { if (!marks.has(entry.data.message)) marks.set(entry.data.message, entry.data.error); continue; }
 				if (CompactionEntry.is(entry)) { hidden.push({ id: entry.id, role: "event", text: "整理了前面的对话，记录都在上面", at: entry.model?.[0]?.timestamp ?? 0 }); continue; }
+				if (entry.kind === "bot.fresh") { hidden.push({ id: entry.id, role: "event", text: "开了新会话，前面的聊天 Bot 不再带着", at: entry.data.at }); continue; }
 				const answer = spoken(entry);
 				if (answer) { hidden.push(answer); continue; }
 				if (!["bot.said", "bot.wake", "bot.answered", "bot.retry"].includes(entry.kind)) continue;
@@ -158,11 +191,40 @@ export class Bot {
 		messages.forEach((message, index) => { message.at ||= messages[index - 1]?.at ?? messages[index + 1]?.at ?? Date.now(); });
 		return messages;
 	}
-	/** How full the conversation is, in percent of where it gets summed up by itself, and the last summary. */
+	/**
+	 * How much the model reads with the next message: what the provider counted last, and an estimate of what came after.
+	 * `parts` tells what it is made of. Nobody counts those one by one, so they are estimates that add up to the whole.
+	 */
 	async usage() {
-		const { messages, head } = await this.main.context(context), text = JSON.stringify(messages), wide = (text.match(/[\u2e80-\uffef]/g) ?? []).length;
+		const view = await this.main.context(context), { head } = view, after = head?.id ?? -Infinity, parts = { rules: this.fixed(), summary: 0, chat: 0, tasks: 0 };
+		let measured, later = 0;
+		view.entries.forEach((entry, index) => {
+			const messages = (view.contributions[index] ?? []).filter((message) => message.role !== "system");
+			let size = 0;
+			for (const message of messages) {
+				const content = typeof message.content === "string" ? [{ type: "text", text: message.content }] : message.content;
+				const text = tokensOf(content.map((part) => part.text ?? "").join("\n")), calls = tokensOf(content.filter((part) => part.type === "toolCall").map((part) => part.name + JSON.stringify(part.arguments)).join("\n"));
+				// The tasks stand below the user's words in every message.
+				const words = ["bot.said", "bot.answered", "bot.retry"].includes(entry.kind) ? Math.min(text, tokensOf(entry.data.words ?? "")) : message.role === "assistant" ? text : 0;
+				if (CompactionEntry.is(entry)) parts.summary += text; else { parts.chat += words; parts.tasks += text - words + calls; }
+				size += text + calls;
+			}
+			const used = entry.id > after && messages.findLast((message) => message.role === "assistant" && message.usage?.totalTokens > 0);
+			if (used) { measured = used.usage.totalTokens; later = 0; } else later += size;
+		});
+		const sum = parts.rules + parts.summary + parts.chat + parts.tasks, tokens = Math.round(measured === undefined ? sum : measured + later);
+		for (const name in parts) parts[name] = Math.round(parts[name] * tokens / sum);
 		const summary = head && CompactionEntry.is(head) ? wrote(head.model[0]).replace(/^The conversation history before[^\n]*\n/, "").replace(/<\/?[a-z_-]+>/gi, "").trim() : null;
-		return { percent: Math.min(100, Math.round((RULES.length + wide + (text.length - wide) / 4) / COMPACT_TOKENS * 100)), summary };
+		const limit = this.auto + BACKGROUND_TOKENS;
+		return { percent: Math.min(100, Math.round(tokens / limit * 100)), tokens, limit, auto: this.auto, most: this.most, rest: this.rest, parts, summary, at: view.messages.at(-1)?.timestamp ?? null };
+	}
+	/** What every request begins with: the rules, the user's files and the tools. */
+	fixed() { return tokensOf(RULES + ["SOUL.md", "USER.md", "AGENTS.md"].map((name) => this.persona.read(name)).join("\n") + this.toolText); }
+	/** The model starts afresh. What people read, the tasks and what was remembered stay. False when there is nothing to leave behind. */
+	async startOver() {
+		if (!(await this.main.context(context)).messages.some((message) => message.role !== "system")) return false;
+		await (await this.main.submit({ type: "write", entry: { kind: "bot.fresh", head: "self", data: { at: Date.now() } } }, context)).wait(context);
+		return true;
 	}
 	/** Sums up the older part now. False when there is too little to sum up. */
 	async compact() {

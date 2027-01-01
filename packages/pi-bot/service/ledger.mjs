@@ -75,6 +75,8 @@ export class Ledger {
 			if (old) this.bringOver(old);
 			this.db.exec(`PRAGMA user_version=${VERSION}`);
 		});
+		// Later additions. An earlier service does not mind them, so the version stays.
+		for (const [table, column] of [["tasks", "thinking"], ["agents", "thinking"], ["agents", "want"]]) if (!this.db.prepare(`PRAGMA table_info(${table})`).all().some(({ name }) => name === column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
 	}
 	/** Projects and schedules stay. Tasks and conversations start afresh; the old terminals get closed. */
 	bringOver(path) {

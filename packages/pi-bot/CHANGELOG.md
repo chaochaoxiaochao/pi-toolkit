@@ -14,7 +14,9 @@
 - Tell an agent in three lines how to work, and ask for its steps before it starts. Steps are told once; after that the agent only says how far it is, and finished steps keep their names.
 - See on a task's page what the bot told its agent and what the agent answered: steps, questions and full reports, also those sent back.
 - Keep the terminal of a finished task, the five used last. One that was closed opens again with its session.
-- Ask agents for Mermaid diagrams, which the phone draws, instead of drawings made of characters.
+- Ask agents for Mermaid diagrams, which the phone draws, instead of drawings made of characters. A report whose diagram cannot be drawn goes back with the line that is wrong.
+- Choose the model and how deep it thinks for the bot, for new tasks and for one task, on the phone. The conversation goes on with the new one.
+- Show how full the conversation with the bot is as the model counts it, and with what. Start a new one on request, and sum a long one up after an hour of silence. All three numbers can be changed on the phone.
 - Keep the tool lines of models with tools of their own, such as AGY, out of the chat.
 - Put all tasks of a project into one Herdr workspace, one tab each, also when two start at once.
 - Remember things for one project only, and take back what was just remembered.

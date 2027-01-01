@@ -24,7 +24,10 @@
 | `decision.answer` | `{id, option?, text?}` | 回答卡片 |
 | `decision.change` | `{id, option?, text?}` | Agent 还在做时改答案，`change` 为真才行 |
 | `memory.undo`、`memory.forget` | `{id}`、`{text, project?}` | 撤回刚记住的，删掉一条 |
-| `bot.context`、`bot.compact` | | `{percent, summary}`；马上整理主对话 |
+| `model.list` | | 登录过的模型 `models`（`model`、`name`、`provider`、`levels`、`own`），和现在选的 `bot`、`tasks`（`null` 是跟随 Pi）、`pi`。`own` 的不能当 Bot，也不能做只读任务 |
+| `model.set` | `{of, model, thinking}` | `of` 是 `bot`（下一句起）、`tasks`（以后新派的，`model: null` 跟随 Pi）或任务编号（在做的话，这一轮完了才换） |
+| `bot.limits` | `{auto?, rest?, minutes?}` | 主对话什么时候自动整理，返回和 `bot.context` 一样。`minutes` 是 0 就不管闲置 |
+| `bot.context`、`bot.compact`、`bot.new` | | 主对话用了多少：`{percent, tokens, limit, auto, most, rest, parts, summary}`。`most` 是 `auto` 在这个模型上最大能设多少。`tokens` 以模型返回的用量为准，`parts`（`rules`、`summary`、`chat`、`tasks`）是估算，到 `auto` 开始自动整理，闲置 `rest.minutes` 分钟且超过 `rest.tokens` 也会；马上整理；开新会话，任务、项目、记住的事和聊天记录都留着 |
 | `persona.list`、`persona.save`、`persona.tone` | | 三个文件、说话方式和记住的事；保存时带 `before`，电脑上改过就拒绝 |
 | `project.list`、`project.get`、`project.add`、`project.remove` | `{name, …}` | 项目。`project.get` 还有 `memory` 和 `AGENTS.md` 里的 `rules` |
 | `schedule.list`、`schedule.toggle`、`schedule.delete` | `{id, …}` | 定时 |
@@ -37,7 +40,7 @@
 
 手机不自己推算，只显示服务给的内容：
 
-- `task.view`：`name`、`tone`（颜色）、`live`、`words`（现在怎样）、`plan`（每步的名字和状态：`done`、`now`、`wait` 或空）、`terminal`（开始过，能打开终端）。
+- `task.view`：`name`、`tone`（颜色）、`live`、`words`（现在怎样）、`plan`（每步的名字和状态：`done`、`now`、`wait` 或空）、`terminal`（开始过，能打开终端）。任务还有 `model`、`modelName`、`thinking`，等着换的在 `nextModel`；Bot 自己的在 `bot.overview` 的 `model`。
 - `talk`：Bot 和这件任务的 Agent 来回说的，按时间排。`side` 是谁说的：`bot`、`user`、`agent`、`event`。`kind`：`dispatch`、`return`、`note`（`full` 是发出去的原文）、`pass`、`user`、`event`、`agent`、`plan`（`steps`、`step`、`note`，`step` 等于步数就是全做完了，`how` 是 `new`、`step` 或 `changed`）、`ask`（`decision`）、`report`（`report`、`checking`，给用户看过的还有 `card`）。答案在提问的卡片上，不另出一条。
 - `task.clock`：`{worked, since}`，毫秒。`since` 有值才在走；等用户时不走。
 - `decisions`：`kind` 是 `choice`、`confirm`、`push` 或 `memory`；`type` 是 `stop`、`which`、`error`、`limit`、`judge`，Agent 自己问的没有 `type`。`closed` 表示没等到回答就不用答了。

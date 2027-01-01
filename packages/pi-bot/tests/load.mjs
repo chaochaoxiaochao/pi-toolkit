@@ -66,6 +66,10 @@ try {
 	assert.equal(held[1].danger, "对外发送");
 	assert.ok(!existsSync(join(home, "gh-calls")), "gh was not started");
 	await until("one reminder, then missing", () => partner.calls.some(([method]) => method === "missing"));
+	// A diagram the phone could not draw: the agent hears which line is wrong, and nothing is reported.
+	partner.deliver(`call task_report ${JSON.stringify({ status: "done", headline: "h", summary: "```mermaid\nflowchart TD\n A[x(1)] --> B\n```", verification: "v", deviations: "" })}`);
+	await until("the diagram goes back", () => partner.events.some((event) => event.type === "tool_execution_end" && event.isError && JSON.stringify(event.result).includes("第 2 行")));
+	assert.ok(!partner.calls.some(([method]) => method === "report"));
 	partner.deliver('call task_report {"status":"done","headline":"h","summary":"s","verification":"v","deviations":""}');
 	await until("report", () => partner.calls.some(([method]) => method === "report"));
 	assert.ok(readdirSync(join(home, "partner-attempts")).some((name) => name.endsWith(".report.json")));

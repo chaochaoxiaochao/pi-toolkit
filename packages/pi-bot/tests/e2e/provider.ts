@@ -63,7 +63,7 @@ async function agent(messages: any[]) {
 export default function (pi: any) {
 	pi.registerProvider("offline", {
 		name: "Offline", baseUrl: "http://127.0.0.1:1", api: "pi-bot-e2e", apiKey: "fixture-not-a-secret",
-		models: ["bot", "agent"].map((id) => ({ id, name: id, reasoning: false, input: ["text"], contextWindow: 100000, maxTokens: 4000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } })),
+		models: ["bot", "agent", "other"].map((id) => ({ id, name: id, reasoning: id === "other", input: ["text"], contextWindow: 100000, maxTokens: 4000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } })),
 		streamSimple(model: any, context: any, options: any) {
 			const stream = createAssistantMessageEventStream();
 			void (async () => {

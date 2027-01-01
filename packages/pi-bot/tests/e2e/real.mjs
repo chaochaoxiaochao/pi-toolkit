@@ -1,7 +1,7 @@
 // Real service, Herdr and Pi with scripted models: the worst mix of three tasks, and the service killed in the middle.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { results, sleep, until, world } from "./fixture.mjs";
 
@@ -109,6 +109,41 @@ try {
 		assert.equal((await w.task("便签")).paneId, note.paneId);
 		await w.call("task.delete", { id: note.id });
 		assert.ok(!there(note.paneId), "removing the task closes its tab");
+	});
+	await show("other-model", async () => {
+		const spoke = (title) => w.db("SELECT agents.session_file FROM agents JOIN tasks ON tasks.id=agents.task_id WHERE title=?", title).flatMap(({ session_file: file }) => readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line))).filter((entry) => entry.message?.role === "assistant").map((entry) => entry.message.model);
+		const again = async (title, words) => { const before = await w.task(title); await w.call("task.message", { id: before.id, text: words, key: words }); await until(`${words} is done`, async () => { const now = await w.task(title); return now.id !== before.id && now.status === "done"; }); };
+		await w.say("派 换脑@：写一下");
+		await until("it is done", async () => await state("换脑") === "done");
+		const first = await w.task("换脑");
+		assert.deepEqual([first.model, new Set(spoke("换脑")).size], ["offline/agent", 1]);
+		await assert.rejects(w.call("model.set", { of: first.id, model: "offline/none", thinking: "low" }), /没有这个模型/);
+		await w.call("model.set", { of: first.id, model: "offline/other", thinking: "low" });
+		await until("the open session changes", async () => { const now = await w.task("换脑"); return now.model === "offline/other" && now.thinking === "low" && !now.nextModel; });
+		await again("换脑", "大一点");
+		assert.deepEqual([spoke("换脑").at(-1), (await w.task("换脑")).paneId], ["other", first.paneId], "the same session goes on with it");
+		// Chosen while it works: this turn ends with the old one.
+		hold("换脑二");
+		await w.say("派 换脑二@：慢");
+		await until("it works", async () => (await w.task("换脑二"))?.steps.length === 3);
+		const slow = await w.task("换脑二");
+		await w.call("model.set", { of: slow.id, model: "offline/other", thinking: "high" });
+		await sleep(700);
+		assert.equal((await w.task("换脑二")).nextModel?.model, "offline/other");
+		go("换脑二");
+		await until("it is done and changed", async () => { const now = await w.task("换脑二"); return now.status === "done" && now.model === "offline/other" && !now.nextModel; });
+		assert.deepEqual([...new Set(spoke("换脑二"))], ["agent"]);
+		// The choice for new tasks, and for the bot, outlives the service.
+		await w.call("model.set", { of: "tasks", model: "offline/other", thinking: "medium" });
+		await w.call("model.set", { of: "bot", model: "offline/bot", thinking: "off" });
+		await w.kill(); await w.start();
+		assert.deepEqual((await w.call("model.list")).tasks, { model: "offline/other", thinking: "medium" });
+		await w.say("派 换脑三@：写一下");
+		await until("it is done", async () => await state("换脑三") === "done");
+		const third = await w.task("换脑三");
+		assert.deepEqual([[...new Set(spoke("换脑三"))], third.model, third.thinking], [["other"], "offline/other", "medium"]);
+		await w.call("model.set", { of: "tasks", model: null });
+		assert.equal((await w.call("model.list")).tasks, null);
 	});
 	await show("shared-workspace", async () => {
 		hold("一号"); hold("二号");

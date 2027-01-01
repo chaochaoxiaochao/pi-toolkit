@@ -46,6 +46,7 @@ export async function openPi(cwd) {
 			const [provider, model] = [settings.getDefaultProvider(), settings.getDefaultModel()];
 			return provider && model ? `${provider}/${model}` : undefined;
 		},
+		defaultThinking: (dir) => pi.SettingsManager.create(dir, agentDir()).getDefaultThinkingLevel() ?? null,
 		/** An ACP model runs its own tools, which nobody can hold to reading only. */
 		usesOwnTools: (name) => !!models.getProvider(name.slice(0, name.indexOf("/")))?.baseUrl?.startsWith("stdio:"),
 		close: () => session.dispose(),
