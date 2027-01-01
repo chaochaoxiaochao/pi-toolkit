@@ -111,3 +111,7 @@ A partner may only change its task branch. Switching to or moving `main`, or Git
 A read-only task gets only reading tools and a shell in which every project is read-only. Without bubblewrap it has no shell.
 
 You can type into a partner's terminal at any time while its task is not over. It keeps its session and still reports.
+
+## Looking back
+
+Type `/skill:bot-retro` in any Pi on the computer, with `--days 7` or the name of a task if you like. It only reads what is stored here, counts which tasks were sent back, asked a lot, were mixed up or got stuck, reads the worst ones and proposes changes to prompts and tools. It changes them only when you say so. Deleted tasks are not there. The service keeps every version of its prompts in `~/.pi/agent/pi-bot/prompts/`, so that before and after can be compared.

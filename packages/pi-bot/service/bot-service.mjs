@@ -10,6 +10,7 @@ import { basename, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Bot } from "./bot.mjs";
 import { Choices, splitModel, usableModels } from "./models.mjs";
+import { keepPrompts } from "./prompts.mjs";
 import { addWorktree, branchExists, branchHead, checkoutOf, fastForward, git, head, ignored, isAncestor, mergeBase, newBranch, numstat, openRepository, rebasing, removeWorktree, trackedChanges, uncommitted, untracked, withCheckout } from "./git.mjs";
 import { leavesTaskBranch, NO_PUSH_ENV, noRealCheck, notACheck } from "./guard.mjs";
 import { helpers } from "./helpers.mjs";
@@ -86,6 +87,7 @@ export class BotService {
 
 	// ---- start and stop ----
 	async start() {
+		try { keepPrompts(this.home); } catch (error) { console.error(`没记下提示词的版本：${error.message}`); } // only a later look back needs it
 		this.canSandbox = await sandboxWorks();
 		if (!this.canSandbox) console.error(NEEDS_SANDBOX);
 		for (const item of this.config.projects ?? []) {

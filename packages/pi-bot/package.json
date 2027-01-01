@@ -22,6 +22,7 @@
     "extensions",
     "src",
     "prompts",
+    "skills",
     "docs",
     "README.md",
     "README.zh-CN.md",
@@ -38,6 +39,9 @@
     "video": "https://github.com/chaochaoxiaochao/pi-toolkit/raw/refs/heads/main/packages/pi-bot/docs/demo.mp4",
     "extensions": [
       "./extensions/pi-bot.ts"
+    ],
+    "skills": [
+      "./skills"
     ]
   },
   "engines": {
