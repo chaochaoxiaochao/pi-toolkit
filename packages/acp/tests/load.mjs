@@ -84,6 +84,17 @@ try {
   const forkSwitched = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)).slice(beforeForkSwitch);
   assert.deepEqual(forkSwitched.map(r => r.method), ['initialize', 'session/new', 'session/set_config_option', 'session/set_config_option', 'session/prompt']);
   assert.match(forkSwitched.at(-1).params.prompt[0].resource.text, /inspect/);
+  // AGY keeps the tools a session began with, so one that could write is never resumed to read only, nor the other way round.
+  const host = join(cwd, 'read-only-host.ts');
+  writeFileSync(host, "export default pi => pi.events.on('acp:host-request', request => request.bind({ readOnly: true, tools: [], command: async () => 'no', running() {} }));");
+  const opened = args => {
+    const logged = () => readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)), before = logged().length;
+    run([...args, '--approve', '-c', '-p', 'look']);
+    return [logged().slice(before).map(r => r.method).find(method => /^session\/(new|resume|fork)$/.test(method)), JSON.parse(readFileSync(env.ACP_ARGV_LOG, 'utf8').trim().split('\n').at(-1))[1]];
+  };
+  assert.deepEqual([opened(['-e', host]), opened(['-e', host]), opened([])],
+    [['session/new', '--agent'], ['session/resume', '--agent'], ['session/new', '--dangerously-skip-permissions']]);
+  assert.deepEqual(readdirSync(join(cwd, '.gemini', 'config', 'agents')), []);
   // An incomplete switch marker blocks AGY turns instead of silently resuming.
   writeFileSync(generation, 'pending');
   const blocked = reply(turnEvents('blocked'));

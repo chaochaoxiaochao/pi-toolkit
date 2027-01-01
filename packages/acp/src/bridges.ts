@@ -66,6 +66,16 @@ export function serveReport(binding: Binding) {
     inputSchema: binding.parameters, call(args) { binding.submit(args); return 'Report saved. End the turn now.'; } });
 }
 
+/** An AGY agent with only these native tools, for `--agent`. What is not listed does not exist for the model. */
+function writeAgent(description: string, tools: string[], prompt: string) {
+  const name = `pi-${crypto.randomUUID()}`;
+  const folder = join(homedir(), '.gemini', 'config', 'agents');
+  const file = join(folder, `${name}.md`);
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  writeFileSync(file, `---\nname: ${name}\ndescription: ${description}\nmainAgent: true\nsubagent: false\ntools: ${JSON.stringify(tools)}\n---\n${prompt}`, { flag: 'wx', mode: 0o600 });
+  return { name, remove() { rmSync(file, { force: true }); } };
+}
+
 export async function herdrChild(pi: ExtensionAPI, directory: string) {
   const task = z.object({ access: z.enum(['read', 'write']), systemPrompt: z.string().min(1), projectTrusted: z.boolean(), tools: z.array(z.string()) })
     .parse(JSON.parse(readFileSync(join(directory, 'task.json'), 'utf8')));
@@ -75,15 +85,11 @@ export async function herdrChild(pi: ExtensionAPI, directory: string) {
   if (!binding) throw new Error('Herdr report extension unavailable; update Herdr Subagents');
   const tools = nativeTools(task.access, task.tools);
   const bridge = await serveReport(binding);
-  const name = `pi-${crypto.randomUUID()}`;
-  const folder = join(homedir(), '.gemini', 'config', 'agents');
-  const file = join(folder, `${name}.md`);
-  const readOnly = task.access === 'read';
+  let agent: ReturnType<typeof writeAgent>;
   try {
-    mkdirSync(folder, { recursive: true, mode: 0o700 });
-    writeFileSync(file, `---\nname: ${name}\ndescription: Delegated Pi task\nmainAgent: true\nsubagent: false\ntools: ${JSON.stringify(tools)}\n---\n${task.systemPrompt}\nUse the ${bridge.mcp.name} MCP server for subagent_report.`, { flag: 'wx', mode: 0o600 });
+    agent = writeAgent('Delegated Pi task', tools, `${task.systemPrompt}\nUse the ${bridge.mcp.name} MCP server for subagent_report.`);
   } catch (error) { bridge.close(); throw error; }
-  return { ...bridge, name, readOnly, close() { bridge.close(); rmSync(file, { force: true }); } };
+  return { ...bridge, name: agent.name, readOnly: task.access === 'read', close() { bridge.close(); agent.remove(); } };
 }
 
 export function nativeTools(access: 'read' | 'write', selected: string[]) {
@@ -118,7 +124,9 @@ export async function worktreeBridge(pi: ExtensionAPI, ctx: ExtensionContext, on
 
 type Running = { tool: string; input: object };
 type Host = {
-  tools: { name: string; description: string; parameters: object; call(params: unknown): string }[];
+  tools: { name: string; description: string; parameters: object; call(params: unknown): Promise<string> | string }[];
+  /** AGY gets no native tool that writes or runs anything: it reads, and has `tools`. */
+  readOnly?: boolean;
   /** Undefined lets a command run. Otherwise AGY must not run it, and the text says what came of it. */
   command(command: string, cwd: string, key: string, signal: AbortSignal): Promise<string | undefined>;
   running(calls: Running[]): void;
@@ -130,14 +138,19 @@ type Host = {
  */
 export async function hostBridge(pi: ExtensionAPI, cwd: string) {
   let host: Host | undefined;
-  pi.events.emit('acp:host-request', { bind(value: Host) { host = value; } });
+  // `readOnly` tells the host that it can ask for that; earlier versions ignored it.
+  pi.events.emit('acp:host-request', { readOnly: true, bind(value: Host) { host = value; } });
   if (!host) return;
   const bound = host;
   const bridge = await serveTools('pi_host_', bound.tools.map(tool => ({ name: tool.name, description: tool.description, inputSchema: tool.parameters, call: args => tool.call(args) })));
+  let agent: ReturnType<typeof writeAgent> | undefined;
+  if (bound.readOnly) try {
+    agent = writeAgent('Read-only Pi session', nativeTools('read', ['read']), `You look things up in the working directory for the user. This session is read-only: you cannot run commands or change files. Besides read_file you have the ${bridge.mcp.name} MCP server with ${bound.tools.map(tool => tool.name).join(', ')}.`);
+  } catch (error) { bridge.close(); throw error; }
   // AGY ends its turn after a refused command, without telling the model why.
   let refused: string[] = [];
   return {
-    mcp: bridge.mcp, close: bridge.close,
+    mcp: bridge.mcp, agent: agent?.name, close() { bridge.close(); agent?.remove(); },
     async permission(request: RequestPermissionRequest, signal: AbortSignal) {
       const option = (kind: string) => request.options.find(o => o.kind === kind)?.optionId;
       const input = request.toolCall.rawInput as Record<string, unknown> | undefined;

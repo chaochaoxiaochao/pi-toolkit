@@ -378,11 +378,13 @@ export class BotService {
 		if (writes) this.db.update("tasks", id, { worktree: from?.worktree, ...(from?.worktree && stopped ? { branch: from.branch, base_commit: from.base_commit } : { branch: `bot/${short}` }) });
 		else if (!project) this.db.update("tasks", id, { dir: dir ?? from?.dir ?? join(this.home, "files", short) });
 		mkdirSync(join(this.home, "tasks", String(id)), { recursive: true, mode: 0o700 });
-		const old = from && this.partner(from), kept = !!old?.session_file && from.fresh !== 1 && existsSync(old.session_file);
+		const old = from && this.partner(from), stored = !!old?.session_file && existsSync(old.session_file);
+		// Pi finds a session by its directory, and a running one keeps its model: with another of these it goes on in a copy.
+		// A running one may not be stored yet: Pi writes it with the first whole answer, and for AGY that is a whole turn.
+		const same = !!old?.started && from.fresh !== 1 && (stored || this.links.has(old.id)) && this.place(this.task(id)) === this.place(from) && !!readonly === !!from.readonly && (!model || model === from.model);
+		const kept = same || stored && from.fresh !== 1;
 		const before = from && say.story({ task: from, moved: writes && !!from.worktree && !stopped, decisions: this.chain(from).reverse().flatMap((task) => this.decided(task)), report: this.lastReport(from)?.payload });
 		if (from?.fresh === 2 && kept) this.db.update("tasks", id, { fresh: 2 });
-		// Pi finds a session by its directory, and a running one keeps its model: with another of these it goes on in a copy.
-		const same = kept && !!old.started && this.place(this.task(id)) === this.place(from) && !!readonly === !!from.readonly && (!model || model === from.model);
 		if (same) {
 			this.collectReports(old); // one that nobody read yet belongs to the round before
 			this.db.run("UPDATE outbox SET state='dropped' WHERE agent_id=? AND state IN ('pending','sent')", old.id);
@@ -1088,10 +1090,7 @@ export class BotService {
 		// A session that goes on elsewhere is copied, so the old one stays as it was.
 		const args = ["--approve", "-e", join(PACKAGE, "extensions", "task.ts"), ...(kept && !resuming ? ["--fork", agent.session_file] : []), "--session-id", agent.session_id, "--name", label];
 		if (!resuming) {
-			const model = task.model ?? this.pi.defaultModel(cwd);
-			// Nobody can hold a model that brings its own tools to reading only.
-			if (task.readonly && model && this.pi.usesOwnTools(model)) args.push("--model", this.config.bot.model, "--thinking", this.config.bot.thinking);
-			else if (task.model) args.push("--model", task.model, ...(task.thinking ? ["--thinking", task.thinking] : []));
+			if (task.model) args.push("--model", task.model, ...(task.thinking ? ["--thinking", task.thinking] : []));
 		}
 		const env = { PI_BOT_TOKEN: agent.token, PI_BOT_AGENT_SOCK: join(this.home, "agents.sock"), PI_BOT_ATTEMPTS: attempts, ...(args.includes("--model") ? { PI_BOT_MODEL_GIVEN: "1" } : {}), ...NO_PUSH_ENV };
 		const pane = await this.locked(project?.name ?? `agent-${agent.id}`, async () => {
@@ -1521,7 +1520,6 @@ const PHONE = {
 		} else if (of === "tasks") this.choices.save({ tasks: { model, thinking } });
 		else this.db.tx(() => {
 			const task = this.newest(this.task(of)), partner = this.partner(task);
-			need(!task.readonly || !choice.own, `这件事只看不改，${choice.name} 管不住，换一个`);
 			this.setTask(task.id, { model, thinking });
 			if (partner.started) { this.db.update("agents", partner.id, { want: { model, thinking } }); this.askModel(this.agent(partner.id)); }
 		});

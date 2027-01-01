@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import type { Message } from '@earendil-works/pi-ai';
 import type { ContentBlock } from '@agentclientprotocol/sdk/unstable';
 
-export type Checkpoint = { sessionId: string; count: number; hash: string; reply: string; generation?: string };
+/** `readOnly`: made by an agent that can only read. AGY keeps the tools a session began with, whoever resumes it. */
+export type Checkpoint = { sessionId: string; count: number; hash: string; reply: string; generation?: string; readOnly?: true };
 export type ForkPoint = { sessionId: string; messageId: string; generation?: string };
 
 // Resolve only a locally recorded, unchanged branch tip. Never trust a native session ID

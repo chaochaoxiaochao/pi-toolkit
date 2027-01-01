@@ -147,15 +147,24 @@ export default function (pi: ExtensionAPI) {
 
 	// A model that brings its own tools (pi-acp) gets the task tools and the same rules for its commands.
 	pi.events.on("acp:host-request", (request) => {
-		const tool = <T extends TSchema>(name: string, description: string, parameters: T, run: (params: Static<T>) => string) => ({
+		const tool = <T extends TSchema>(name: string, description: string, parameters: T, run: (params: Static<T>) => string | Promise<string>) => ({
 			name, description, parameters,
 			call(params: unknown) {
 				if (!Value.Check(parameters, params)) throw new Error(`${name} 的参数不对：${[...Value.Errors(parameters, params)].slice(0, 3).map((error: any) => `${error.instancePath || error.path} ${error.message}`).join("；")}`);
 				return run(params as Static<T>);
 			},
 		});
-		(request as { bind(host: unknown): void }).bind({
-			tools: [tool("task_report", REPORT, ReportParameters, report), tool("task_ask", ASK, AskParameters, ask), tool("task_plan", PLAN, PlanParameters, plan)],
+		const { readOnly: canReadOnly, bind } = request as { readOnly?: boolean; bind(host: unknown): void };
+		const task = session.info()?.task, readOnly = !!task?.readonly, cwd = session.context()?.cwd ?? process.cwd();
+		// Throwing here would leave the model without a supervisor, so the host itself refuses when it is used.
+		const wrong = !task ? "还没连上 bot 服务，先不能开始。" : readOnly && !canReadOnly ? "pi-acp 太旧，管不住只读任务。更新 pi-acp 再试，或者给这件事换个模型。" : undefined;
+		if (wrong) return bind({ get tools() { throw new Error(wrong); } });
+		// Its own search would come with a shell. These are the ones that a read-only Pi model has.
+		const look = !readOnly ? [] : [piCodingAgent.createGrepTool(cwd), piCodingAgent.createFindTool(cwd), piCodingAgent.createLsTool(cwd)].map((own: any) =>
+			tool(own.name, own.description, own.parameters, async (params) => (await own.execute(randomUUID(), params)).content.map((part: any) => part.text ?? "").join("\n")));
+		bind({
+			readOnly,
+			tools: [...look, tool("task_report", REPORT, ReportParameters, report), tool("task_ask", ASK, AskParameters, ask), tool("task_plan", PLAN, PlanParameters, plan)],
 			/** Undefined lets the command run. Otherwise it does not run there, and the text says what came of it. */
 			async command(command: string, cwd: string, key: string, signal: AbortSignal) {
 				if (session.info()?.task?.readonly) return "这是只读任务，不能用命令。";

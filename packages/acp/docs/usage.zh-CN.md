@@ -20,7 +20,7 @@
 - **Herdr Subagents：** 在 `~/.pi/agent/herdr-subagents.json` 的 Persona 中配置 `"packages": ["@maxiaochao/pi-acp"]`，子会话通过回环 MCP 暴露 `subagent_report`（只读角色仅开放 `read_file`，worker 开放读写与命令）。
 - **插话：** Enter 让消息在 Pi 排队，不取消 AGY。没有工具调用时，等当前回答完成；有工具时，等已知工具全部结束，再向同一 AGY 会话发送下一条 `session/prompt`。此时 AGY 可能已开始下一步。Alt+Enter 等整轮结束，Esc 取消。Herdr 子会话不走这条插话路径。
 - **用量：** 窗口大小在 AGY 首次上报前暂按 1M 计算，之后采用当前模型的 `usage_update.size`。Pi 把 input 加 cache read 当作上下文大小，超过窗口就会启动溢出压缩。AGY 的整轮用量是多次模型调用的累计值，所以 Pi ACP 把 AGY 最近报告的上下文大小填为 input，cache 计数为 0；Pi 因此不显示 AGY 的缓存命中率。整轮累计值保留在消息的 `acpTurnUsage` 中。被截断的 AGY 回合（`max_tokens`）仍显示截断提示，但不会被压缩重试。
-- **由其他程序看管：** 扩展在 `pi.events` 上回应 `acp:host-request`，就能通过本机 MCP 给 AGY 加工具，并决定它的命令能不能跑，不限时。Pi Bot 用它提供 `task_report`、`task_ask`，并拦下推送。AGY 的命令被拒后会直接结束这一轮，适配器会把结果告诉它，让它在同一轮里接着做。没有看管时一切照旧。
+- **由其他程序看管：** 扩展在 `pi.events` 上回应 `acp:host-request`，就能通过本机 MCP 给 AGY 加工具，并决定它的命令能不能跑，不限时。Pi Bot 用它提供 `task_report`、`task_ask`，并拦下推送。带上 `readOnly` 时，AGY 自带的工具只剩 `read_file`；能写的旧会话不会拿来接着用，因为 AGY 会保留会话开始时的工具。AGY 的命令被拒后会直接结束这一轮，适配器会把结果告诉它，让它在同一轮里接着做。没有看管时一切照旧。
 - **Worktree：** 加载了 worktree Extension（完整工具包，或 `@maxiaochao/pi-worktree` 0.5.2 及以上）时，主会话通过本机 MCP 桥只向 AGY 提供 `enter_worktree` 一个工具。AGY 调用后，Pi ACP 结束本回合，Pi 像其他模型一样切换到 worktree 中 fork 出的会话。下一回合在 worktree 中新开 AGY 会话并交接有限历史：AGY 会话不能换目录，所以切换后的首个回合会一次性未缓存地发送 AGY 系统提示词和交接历史。没有该 Extension 时 AGY 看不到这个工具。Herdr 子会话不会获得它。
 
 ## 常见问题

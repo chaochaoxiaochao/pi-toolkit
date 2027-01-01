@@ -125,6 +125,14 @@ test("the user sets when it is summed up; it counts at once", async (t) => {
 	assert.ok(await summed(), "without starting again");
 	for (const bad of [{ auto: 19_999 }, { auto: 190_000 }, { auto: 30_000.5 }, { rest: 1 }, { minutes: -1 }, { minutes: "60" }]) assert.throws(() => w.bot.setLimits(bad), /范围/, JSON.stringify(bad));
 	assert.equal(w.bot.limits.auto, 20_000);
+	// A model with a small window: what is set for the others stays, and the rest can still be changed.
+	w.bot.setLimits({ auto: 100_000, rest: 50_000 });
+	for (const size of [45_000, 30_000]) {
+		w.bot.size = size;
+		assert.equal(w.bot.setLimits({ minutes: 30 }).auto, 100_000);
+		const { auto, rest } = await w.bot.usage();
+		assert.ok(auto > 0 && rest.tokens > 0 && rest.tokens <= auto, JSON.stringify({ size, auto, rest }));
+	}
 });
 test("a new conversation leaves the old one to people, and the model starts afresh", async (t) => {
 	const w = await ready(t, plain);

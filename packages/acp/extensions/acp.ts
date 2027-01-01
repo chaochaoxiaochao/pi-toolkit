@@ -66,7 +66,8 @@ async function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
       writeFileSync(temp, JSON.stringify(value), { mode: 0o600 });
       renameSync(temp, path);
     }
-    function save(next: Checkpoint) {
+    function save(value: Checkpoint) {
+      const next: Checkpoint = supervisor?.agent ? { ...value, readOnly: true } : value;
       if (persist) store(file, next);
       else if (!child) memory = next;
     }
@@ -87,16 +88,21 @@ async function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
     }
     return { saved, save, invalidate, forkPoint };
   }
-  async function open(host: ExtensionContext, delegated: boolean, resume?: string, signal?: AbortSignal, fork?: ForkPoint) {
+  async function open(host: ExtensionContext, delegated: boolean, saved?: Checkpoint, signal?: AbortSignal, fork?: ForkPoint) {
+    let resume = saved?.sessionId;
     if (resume && current === resume && live && !live.closed) return live;
     reset();
     if (delegated) {
       const dir = process.env.PI_HERDR_SUBAGENTS_TASK_DIR;
       if (!dir) throw new Error('Missing Herdr task directory');
-      if (launch.args.some(arg => arg.startsWith('--agent'))) throw new Error('Herdr selects its own ACP agent');
       child = await herdrChild(pi, dir);
     } else if (!(supervisor = await hostBridge(pi, host.cwd))) worktree = await worktreeBridge(pi, host, () => { switching = true; live?.stopForSwitch(); });
-    live = connect(child ? { ...launch, args: [...launch.args, '--agent', child.name] } : supervisor ? { ...launch, args: askingFirst(launch.args) } : launch, host.cwd);
+    const agent = child?.name ?? supervisor?.agent;
+    // A session that could write would still write. A fork gets the tools of the new agent.
+    if (!child && !!saved?.readOnly !== !!supervisor?.agent) resume = undefined;
+    if (agent && launch.args.some(arg => arg.startsWith('--agent'))) throw new Error('This session selects its own ACP agent');
+    const args = supervisor ? askingFirst(launch.args) : launch.args;
+    live = connect({ ...launch, args: agent ? [...args, '--agent', agent] : args }, host.cwd);
     const servers = [child, supervisor, worktree].flatMap(bridge => bridge ? [bridge.mcp] : []);
     current = await live.open(resume, servers, signal, fork);
     const offered = sessionModels(provider, live.sessionInfo);
@@ -129,7 +135,7 @@ async function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
       if (!saved || saved.generation !== generation || !history.length || unseen(history, saved) !== history.length) {
         throw new Error('Send a message to AGY before compacting this branch.');
       }
-      const connection = await open(host, false, saved.sessionId, event.signal);
+      const connection = await open(host, false, saved, event.signal);
       if (current !== saved.sessionId) throw new Error('The saved AGY conversation is unavailable.');
       // AGY treats trailing text as a new task, not as summary instructions.
       if (event.customInstructions) host.ui.notify('AGY /compact ignores Pi summary instructions.', 'warning');
@@ -203,7 +209,7 @@ async function runtime(pi: ExtensionAPI, provider: string, launch: Launch) {
         const { prefix, cancelled } = !start ? forkPrefix(history) : { prefix: [], cancelled: false };
         const candidate = !start ? forkPoint(prefix) : undefined;
         const point = candidate?.generation === generation ? candidate : undefined;
-        const connection = await open(host, delegated, start && !delegated ? saved?.sessionId : undefined, options.signal, point);
+        const connection = await open(host, delegated, start && !delegated ? saved : undefined, options.signal, point);
         if (point && connection.forked) start = history.length - 1;
         else if (current !== saved?.sessionId) start = 0;
         if (cancelled && !delegated && prefix.length > 0 && !connection.forked) {

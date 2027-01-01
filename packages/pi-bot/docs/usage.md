@@ -67,7 +67,7 @@ A merge is refused while your `main` checkout has uncommitted changes, new files
 
 `projects` is optional. These directories are registered when the service starts. The bot works only in registered projects; you can also add one by telling the bot or with `project add`. A new project gets an empty Git repository next to your other projects, unless you name a place.
 
-Run `/pi-bot install` again after a change. A new model applies to the running conversation too. Partners use Pi's default model unless you name one, as in “use openai-codex/gpt-6.3-astra for the partner”. A model that brings its own tools, such as AGY, gets no read-only task: nobody can hold it to reading. The bot's model does those.
+Run `/pi-bot install` again after a change. A new model applies to the running conversation too. Partners use Pi's default model unless you name one, as in “use openai-codex/gpt-6.3-astra for the partner”. Read-only tasks follow the same rule. For those AGY needs a current `pi-acp`: it gets tools to read, search and list files and no shell, so it cannot look at Git history. Choose another model for a task that needs that.
 
 ## Schedules
 

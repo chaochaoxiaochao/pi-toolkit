@@ -24,7 +24,7 @@
 | `decision.answer` | `{id, option?, text?}` | 回答卡片 |
 | `decision.change` | `{id, option?, text?}` | Agent 还在做时改答案，`change` 为真才行 |
 | `memory.undo`、`memory.forget` | `{id}`、`{text, project?}` | 撤回刚记住的，删掉一条 |
-| `model.list` | | 登录过的模型 `models`（`model`、`name`、`provider`、`levels`、`own`），和现在选的 `bot`、`tasks`（`null` 是跟随 Pi）、`pi`。`own` 的不能当 Bot，也不能做只读任务 |
+| `model.list` | | 登录过的模型 `models`（`model`、`name`、`provider`、`levels`、`own`），和现在选的 `bot`、`tasks`（`null` 是跟随 Pi）、`pi`。`own` 的不能当 Bot |
 | `model.set` | `{of, model, thinking}` | `of` 是 `bot`（下一句起）、`tasks`（以后新派的，`model: null` 跟随 Pi）或任务编号（在做的话，这一轮完了才换） |
 | `bot.limits` | `{auto?, rest?, minutes?}` | 主对话什么时候自动整理，返回和 `bot.context` 一样。`minutes` 是 0 就不管闲置 |
 | `bot.context`、`bot.compact`、`bot.new` | | 主对话用了多少：`{percent, tokens, limit, auto, most, rest, parts, summary}`。`most` 是 `auto` 在这个模型上最大能设多少。`tokens` 以模型返回的用量为准，`parts`（`rules`、`summary`、`chat`、`tasks`）是估算，到 `auto` 开始自动整理，闲置 `rest.minutes` 分钟且超过 `rest.tokens` 也会；马上整理；开新会话，任务、项目、记住的事和聊天记录都留着 |

@@ -47,7 +47,7 @@ export async function openPi(cwd) {
 			return provider && model ? `${provider}/${model}` : undefined;
 		},
 		defaultThinking: (dir) => pi.SettingsManager.create(dir, agentDir()).getDefaultThinkingLevel() ?? null,
-		/** An ACP model runs its own tools, which nobody can hold to reading only. */
+		/** An ACP model runs its own tools. It cannot be the bot, which needs the ones here. */
 		usesOwnTools: (name) => !!models.getProvider(name.slice(0, name.indexOf("/")))?.baseUrl?.startsWith("stdio:"),
 		close: () => session.dispose(),
 	};

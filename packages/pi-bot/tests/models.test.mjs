@@ -66,5 +66,6 @@ test("a task changes its model once, whenever its session can", async (t) => {
 	await service.fromAgent(agent(id), "activity", { model: "agy/neon" });
 	assert.equal(view().model, "agy/neon", "changed in the terminal");
 	const reads = await dispatch("B", { readonly: true });
-	await assert.rejects(service.phone("model.set", { of: reads, model: "agy/neon", thinking: "high" }), /只看不改/);
+	await service.phone("model.set", { of: reads, model: "agy/neon", thinking: "high" });
+	assert.equal(row(reads).model, "agy/neon", "reading only is no reason for another model");
 });

@@ -1,3 +1,7 @@
+## Unreleased
+
+- Let a supervisor such as Pi Bot ask for a read-only session: AGY then starts as an agent whose only native tool is `read_file`, next to the tools the supervisor gives it. A session that could write is never resumed for it.
+
 ## 2026-12-31 - v0.2.0
 
 - Pi Bot 0.2 on pi-durable with persona files, swipe-to-delete and openai-cache-12h, ACP startup model fix and supervisor mode, Goal live log widget and background-job check deferral

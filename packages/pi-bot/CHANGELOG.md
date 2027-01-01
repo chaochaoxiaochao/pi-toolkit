@@ -18,6 +18,9 @@
 - Look back with `/skill:bot-retro`: it counts what was returned, asked, moved or stuck, reads the worst cases and proposes changes to the prompts. The service keeps every version of them.
 - Choose the model and how deep it thinks for the bot, for new tasks and for one task, on the phone. The conversation goes on with the new one.
 - Show how full the conversation with the bot is as the model counts it, and with what. Start a new one on request, and sum a long one up after an hour of silence. All three numbers can be changed on the phone.
+- Let AGY do read-only tasks, so they follow Pi's default model like all others. It can read, search and list files, and has no tool that writes or runs anything. This needs the pi-acp of the same release; with an older one the task stops and says so.
+- Go on in the same session when a follow-up comes before Pi has stored it.
+- Let the summary limits be changed with a model whose window is small.
 - Keep the tool lines of models with tools of their own, such as AGY, out of the chat.
 - Put all tasks of a project into one Herdr workspace, one tab each, also when two start at once.
 - Remember things for one project only, and take back what was just remembered.

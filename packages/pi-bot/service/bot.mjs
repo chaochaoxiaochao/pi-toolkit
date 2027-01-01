@@ -78,12 +78,13 @@ export class Bot {
 	get most() { return this.size ? Math.max(1, this.size - RESERVE_TOKENS - BACKGROUND_TOKENS) : 200_000; }
 	get auto() { return Math.min(this.limits.auto, this.most); }
 	/** Below `auto`, or it would never come to it. */
-	get rest() { return { tokens: Math.min(this.limits.rest, this.auto - 5000), minutes: this.limits.minutes }; }
+	get rest() { return { tokens: Math.min(this.limits.rest, Math.max(this.auto - 5000, Math.ceil(this.auto / 2))), minutes: this.limits.minutes }; }
 	/** Checks and takes new limits. Returns all of them. */
-	setLimits({ auto = this.limits.auto, rest = this.limits.rest, minutes = this.limits.minutes }) {
-		const whole = (value, from, to) => Number.isInteger(value) && value >= from && value <= to;
+	setLimits({ auto, rest, minutes }) {
+		// What was not touched stays, also when it is more than this model can: another one may follow.
+		const whole = (value, from, to) => value === undefined || Number.isInteger(value) && value >= from && value <= to;
 		if (!whole(auto, LEAST.auto, Math.max(LEAST.auto, this.most)) || !whole(rest, LEAST.rest, 1_000_000) || !whole(minutes, 0, 24 * 60)) throw new RangeError("这个数不在能选的范围里");
-		return this.limits = { auto, rest, minutes };
+		return this.limits = { auto: auto ?? this.limits.auto, rest: rest ?? this.limits.rest, minutes: minutes ?? this.limits.minutes };
 	}
 	/** Another model from the next answer on. The conversation stays; the new model reads it again. */
 	async setModel({ model: name, thinking }) {

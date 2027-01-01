@@ -352,6 +352,19 @@ test("a finished task goes on with the same agent, which hears of the new round 
 	assert.equal(service.attemptDir(service.agent(agent.id)), join(service.home, "tasks", String(id), "attempts", String(agent.id)), "the place it was told when it started");
 });
 
+test("a running session that Pi has not stored yet goes on too; one that is gone does not", async (t) => {
+	const { service, home, dispatch, put } = await world(t);
+	for (const running of [true, false]) {
+		const id = await dispatch(running ? "A" : "B"), agent = service.partner(service.task(id));
+		await service.worktree(service.task(id), service.project("shop"));
+		service.db.update("agents", agent.id, { started: 1, session_file: join(home, "not-yet.jsonl"), pane_id: "p" });
+		if (running) service.links.set(agent.id, { task: id, activeAt: 0, peer: { notify() {}, socket: { destroy() {} } } });
+		put(id, "merged");
+		const { task } = await service.phone("task.message", { id, text: "again" });
+		assert.equal(service.partner(service.task(task)).id === agent.id, running);
+	}
+});
+
 test("another model goes on in a copy of the session", async (t) => {
 	const { service, tool, home, dispatch, put } = await world(t), id = await dispatch("A"), old = service.partner(service.task(id)), file = join(home, "s.jsonl");
 	writeFileSync(file, "{}");

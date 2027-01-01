@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { resolve } from 'node:path';
 import { models, sessionModels, settings } from '../src/catalog.ts';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { buildPrompt, checkpoint, forkKey, forkPrefix, unseen } from '../src/context.ts';
 import { connect } from '../src/connection.ts';
@@ -420,6 +420,22 @@ test('supervisor bridge: absent when nobody answers; its tools, commands held as
   bridge.update({ sessionUpdate: 'tool_call', kind: 'execute', toolCallId: 'c', title: 'x' });
   bridge.idle();
   assert.deepEqual(doing, [['bash'], []]);
+});
+
+test('a read-only supervisor: AGY starts as an agent that can only read, and its tools may take a while', async t => {
+  const home = mkdtempSync(resolve(tmpdir(), 'acp-home-')), before = process.env.HOME;
+  process.env.HOME = home;
+  t.after(() => { process.env.HOME = before; rmSync(home, { recursive: true, force: true }); });
+  const offers = [];
+  const pi = { events: { emit: (_, request) => { offers.push(request.readOnly); request.bind({ readOnly: true, tools: [{ name: 'grep', description: 'g', parameters: { type: 'object' }, call: async () => 'found' }], command: async () => 'no', running() {} }); } } };
+  const bridge = await hostBridge(pi, '/work');
+  const file = resolve(home, '.gemini/config/agents', `${bridge.agent}.md`);
+  assert.match(readFileSync(file, 'utf8'), /\nmainAgent: true\nsubagent: false\ntools: \["read_file"\]\n---\n[\s\S]*grep/);
+  assert.deepEqual(offers, [true]);
+  const reply = await fetch(bridge.mcp.url, { method: 'POST', headers: { Authorization: bridge.mcp.headers[0].value }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'grep', arguments: {} } }) });
+  assert.equal((await reply.json()).result.content[0].text, 'found');
+  bridge.close();
+  assert.equal(existsSync(file), false);
 });
 
 test('what AGY hears next in the same Pi turn, and only a supervised launch asks first', async t => {
